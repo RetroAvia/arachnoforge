@@ -1429,3 +1429,33 @@ Deno.test('V44 buildWeeklyUserPrompt — fase della settimana, sintesi, appunti 
   assertEquals(p.lezioni.sintesi_attesa_minuti, 180);
   assertEquals(buildWeeklySystemPrompt().includes('SETTIMANA SECONDO LA SUA FASE'), true);
 });
+
+Deno.test('V45 sanitizePlanContext — include esercizi_hours e lo passa al prompt', () => {
+  const materie = normalizeMaterie([mkMateria({ id: 'm1', nome: 'Analisi 1' })]);
+  const plan = sanitizePlanContext(
+    {
+      date: '2026-09-28',
+      subjects_today: [{ materia_id: 'm1', target_hours: 3, min_hours: 2, sintesi_hours: 0.5, studio_hours: 1, esercizi_hours: 1.5, finale_hours: 0 }]
+    },
+    materie,
+    '2026-09-28'
+  )!;
+  assertEquals(plan.subjects_today[0].esercizi_hours, 1.5);
+
+  const rawPrompt = buildUserPrompt({
+    date: '2026-09-28',
+    readiness: { score: 80, band: 'OTTIMALE', breakdown: {} },
+    band: 'OTTIMALE',
+    bio: null,
+    subjective: null,
+    previousBriefing: null,
+    historicalWindow: null,
+    studyFocus: EMPTY_STUDY_FOCUS,
+    yesterdayOutcome: null,
+    plan
+  });
+  const parsed = JSON.parse(rawPrompt);
+  assertEquals(parsed.piano_di_oggi.materie_di_oggi[0].esercizi_oggi, 1.5);
+  assertEquals(buildQuizSystemPrompt(true).includes('3 o 4'), true);
+  assertEquals(buildOralSystemPrompt(true).includes('Sprint Orale'), true);
+});

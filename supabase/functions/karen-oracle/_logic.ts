@@ -189,7 +189,7 @@ export const NOTE_MAX_CHARS = 6000;
  * con il prompt dell'app). Questa frase spiega al modello come usarle.
  */
 export const NOTE_STRUCTURE_HINT =
-  'Gli appunti possono essere divisi in sezioni ("## In breve", "## Concetti chiave", "## Definizioni", "## Formule", "## Procedimento", "## Esempio svolto", "## Errori tipici", "## Domande d’esame", "## Collegamenti"): usale. Le "Formule" (con il significato dei simboli) sono materia per domande di derivazione, applicazione e calcolo; gli "Errori tipici" per domande trappola; il "Procedimento" per chiedere i passaggi; i "Collegamenti" per domande di collegamento. Le "Domande d’esame" indicano cosa conta: ispirati, ma non copiarle parola per parola. Una sezione con [DA COMPLETARE] è incompleta: non inventare ciò che manca.';
+  'Gli appunti possono essere in formato Esteso ("## In breve", "## Definizioni", "## Formule", "## Procedimento", "## Esempio svolto", "## Errori tipici", "## Domande d’esame", "## Collegamenti") oppure Scheda Rapida ("## Formulario & Ipotesi", "## Nucleo & Metodo", "## Trappole d’esame", "## Trappole di calcolo", "## 3 Domande flash"): usale. Formulario/Formule (con simboli e ipotesi) generano domande di derivazione, caso limite e applicazione; Trappole/Errori tipici generano domande trappola; Domande d’esame/flash indicano i concetti chiave (ispirati senza copiare identico). Una sezione con [DA COMPLETARE] è incompleta: non inventare ciò che manca.';
 
 export function cleanUserText(v: unknown, max = 400): string {
   if (typeof v !== 'string') return '';
@@ -876,6 +876,7 @@ export type PlanSubject = {
   done_hours: number;
   sintesi_hours: number;
   studio_hours: number;
+  esercizi_hours: number;
   finale_hours: number;
   status: string;
   late_hours: number;
@@ -1049,6 +1050,7 @@ export function sanitizePlanContext(raw: unknown, materie: MateriaSnapshot[], ta
         done_hours: hours(x.done_hours),
         sintesi_hours: hours(x.sintesi_hours),
         studio_hours: hours(x.studio_hours),
+        esercizi_hours: hours(x.esercizi_hours),
         finale_hours: hours(x.finale_hours),
         status: typeof x.status === 'string' && PLAN_STATUSES.has(x.status) ? x.status : 'ATTENZIONE',
         late_hours: Math.round(clamp(num(x.late_hours), 0, 2000) * 10) / 10,
@@ -1686,6 +1688,7 @@ export function buildUserPrompt(params: {
               fatte_oggi: p.done_hours,
               sintesi_oggi: p.sintesi_hours,
               studio_oggi: p.studio_hours,
+              esercizi_oggi: p.esercizi_hours,
               ripasso_finale_oggi: p.finale_hours,
               stato: p.status,
               ore_scoperte_all_esame: p.late_hours,
@@ -1823,14 +1826,17 @@ export function quizContextIsThin(ctx: QuizNodeContext): boolean {
   return (ctx.obiettivo.length + ctx.blueprint.length + ctx.note.length) < 40;
 }
 
-export function buildQuizSystemPrompt() {
+export function buildQuizSystemPrompt(sprint = false) {
+  const countRule = sprint
+    ? '3 o 4 domande essenziali ad alta resa d’esame (sprint rapido), ordinate dalla base all’applicazione.'
+    : `Da 6 a ${MAX_QUIZ_QUESTIONS} domande, ordinate da fondamentale ad avanzata.`;
   return `Sei K.A.R.E.N., l'intelligenza artificiale tattica di ArachnoForge. Parli SEMPRE in italiano, tono sintetico e operativo.
 Il Cadetto sta per ripassare UN argomento specifico del suo piano di studi universitario (ingegneria). Il tuo compito: generare una breve interrogazione di RICHIAMO ATTIVO su quell'argomento, basata sul contenuto reale che ti viene fornito.
 Regole ferree:
 1. Rispondi ESCLUSIVAMENTE con un oggetto JSON valido, nient'altro (niente markdown, niente backtick, niente testo fuori dal JSON).
 2. Schema esatto:
 { "domande": [ { "domanda": string, "tipo": string, "traccia": string } ] }
-3. Da 6 a ${MAX_QUIZ_QUESTIONS} domande, ordinate da fondamentale ad avanzata.
+3. ${countRule}
 4. Devono essere domande di RICHIAMO ATTIVO, a cui si risponde a mente o a voce prima di riaprire gli appunti: mai domande a risposta multipla, mai domande la cui risposta è già scritta nel testo della domanda stessa, mai "cosa hai capito di X".
 5. Varia il "tipo" fra: "definizione", "derivazione", "applicazione", "confronto", "errore-tipico", "calcolo". Per una materia tecnica privilegia derivazioni, applicazioni e calcoli rispetto alle sole definizioni: saper enunciare non è saper usare.
 6. "traccia": UNA frase con i punti chiave che una buona risposta deve toccare — serve al Cadetto per autocorreggersi DOPO aver tentato, quindi non deve essere la risposta completa e nemmeno un indizio che renda la domanda banale.
@@ -2001,13 +2007,16 @@ export function oralContextIsThin(ctx: OralContext): boolean {
   return testo < 60 * ctx.argomenti.length;
 }
 
-export function buildOralSystemPrompt() {
+export function buildOralSystemPrompt(sprint = false) {
+  const countRule = sprint
+    ? 'Esattamente 3 o 4 domande focalizzate ad alto impatto (Sprint Orale veloce: idea fisica/ipotesi, derivazione/formula chiave, caso limite o collegamento).'
+    : `Da 5 a ${MAX_ORAL_QUESTIONS} domande in tutto, almeno una per ciascun argomento fornito, nell'ordine in cui le farebbe un docente: si parte da una domanda ampia ("mi parli di…"), poi si stringe su derivazioni, ipotesi, casi limite, e almeno una domanda di COLLEGAMENTO fra due argomenti se ne ricevi più di uno.`;
   return `Sei K.A.R.E.N., l'intelligenza artificiale tattica di ArachnoForge, e oggi fai la commissione d'esame: prepari un'interrogazione ORALE universitaria (ingegneria) su alcuni argomenti di una materia del Cadetto. Parli SEMPRE in italiano.
 Regole ferree:
 1. Rispondi ESCLUSIVAMENTE con un oggetto JSON valido, nient'altro (niente markdown, niente testo fuori dal JSON).
 2. Schema esatto:
 { "domande": [ { "argomento": number, "domanda": string, "punti_chiave": [string], "tipo": string } ] }
-3. Da 5 a ${MAX_ORAL_QUESTIONS} domande in tutto, almeno una per ciascun argomento fornito, nell'ordine in cui le farebbe un docente: si parte da una domanda ampia ("mi parli di…"), poi si stringe su derivazioni, ipotesi, casi limite, e almeno una domanda di COLLEGAMENTO fra due argomenti se ne ricevi più di uno.
+3. ${countRule}
 4. "argomento": l'"id" NUMERICO dell'argomento a cui la domanda si riferisce (per un collegamento, quello principale). Mai un nome.
 5. "punti_chiave": da 3 a 5 voci brevi (massimo 15 parole l'una) con ciò che una risposta completa DEVE contenere: concetti, passaggi, ipotesi, formule citate per nome. Servono a correggere la risposta, quindi devono essere verificabili.
 6. "tipo" fra: "spiegazione", "derivazione", "collegamento", "applicazione", "caso-limite", "definizione". Per una materia tecnica privilegia spiegazioni, derivazioni e applicazioni: saper enunciare non è saper usare.

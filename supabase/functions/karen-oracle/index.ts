@@ -306,7 +306,8 @@ async function handleQuiz({ req, body, userId, admin, appState }: Ctx) {
   // V44 — con appunti strutturati più ricchi le domande si allungano: un
   // secondo tentativo con più spazio, come per orale e bilancio (prima una
   // risposta tagliata finiva in errore e consumava la quota del giorno).
-  const result = await callClaudeJson(buildQuizSystemPrompt(), buildQuizUserPrompt(nodeCtx), 1200, 2000);
+  const sprint = body.sprint === true;
+  const result = await callClaudeJson(buildQuizSystemPrompt(sprint), buildQuizUserPrompt(nodeCtx), 1200, 2000);
   const quiz = result.ok ? sanitizeQuiz(result.parsed) : null;
   if (!quiz) {
     // Nessun ripiego inventato: niente domande generiche spacciate per mirate.
@@ -330,7 +331,8 @@ async function handleOral({ req, body, userId, admin, appState }: Ctx) {
   const usage = await bumpUsage(admin, userId, 'oral');
   if (overLimit(usage, 'oral')) return limitResponse(req, 'oral');
 
-  const result = await callClaudeJson(buildOralSystemPrompt(), buildOralUserPrompt(ctx), 2200, 3200);
+  const sprint = body.sprint === true;
+  const result = await callClaudeJson(buildOralSystemPrompt(sprint), buildOralUserPrompt(ctx), 2200, 3200);
   const oral = result.ok ? sanitizeOral(result.parsed, ctx) : null;
   if (!oral) return jsonResponse(req, { error: "K.A.R.E.N. non è riuscita a preparare l'interrogazione orale. Riprova." }, 502);
   return jsonResponse(req, { oral: { ...oral, materia: ctx.materia, generatedAt: new Date().toISOString() }, thin_context: oralContextIsThin(ctx) });
