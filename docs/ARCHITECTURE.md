@@ -1,0 +1,49 @@
+# ArachnoForge V46 — Architettura della Codebase
+
+## 1. Struttura delle Cartelle (`src/`)
+
+| Cartella | Responsabilità |
+|---|---|
+| `src/data/` | Schema dati e migrazioni (`defaultSchema.js`, schema `15.0.0`), piano Vanvitelli (`vanvitelliCourseMap.js`), Skill Tree passivo (`techTree.js`), Trofei (`trophies.js`), Tecniche (`studyTechniques.js`). |
+| `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` (`materieHandlers.js`, `sfideHandlers.js`, `campusHandlers.js`, `focusHandlers.js`, `profileHandlers.js`), oltre a `v45Handlers.js` e `v46Handlers.js`. |
+| `src/context/` | Stato globale e sincronizzazione (`ArachnoForgeContext.jsx`), calcolo derivati (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
+| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, planner globale ALAP/EDF `studyPlanner.js`, Dossier & Patch `dossierPatch.js`). |
+| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx`, `DebriefModal.jsx`, `AiNotesModal.jsx`, `AiEnrichNodesModal.jsx`, `ManualSessionModal.jsx`). |
+| `src/pages/` | Pagine dell'app e rispettivi sottomoduli (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx`). |
+| `src/services/` | Client AI & Cloud (`karenEngine/useSuitTelemetry.js`, `geminiByokClient.js`). |
+
+---
+
+## 2. DAG dei Motori Puri (Zero Dipendenze Circolari)
+
+```
+dateUtils.js / planningConstants.js
+        │
+        ▼
+  skillTree.js  (parentIdsSet, isContainerBoss, deriveNodeStatus)
+        │
+        ├──▶ sintesiEngine.js (nodeWorkBreakdown, materiaWorkBreakdown)
+        │          │
+        │          ├──▶ materiaMeta.js (computeRemainingHours)
+        │          │
+        │          └──▶ nodeGraph.js (resolveEffectiveSources, computeBossRollup,
+        │                             planDistributeBossToChildren, buildBacklinkIndex)
+        │
+        └──▶ studyPlanner.js / quotaEngine.js (ALAP + EDF, recoveryDay)
+```
+
+---
+
+## 3. Invarianti Chiave V46 ("Nodi Vivi & Comunicanti")
+
+1. **Zero doppio conteggio Boss ↔ Sotto-argomenti**:
+   - Se un nodo ha almeno un figlio diretto (`parentIdsSet(sfide)`), `isContainerBoss(sfida, pSet)` è `true` a meno che l'utente attivi esplicitamente `sfida.bossCountOwnStudio = true`.
+   - Un Boss contenitore conta sempre le **proprie fonti** (`fonti`) ed eventuali **esercizi target** (`eserciziMinimi`), mentre azzera le proprie `oreStimate` teoriche nei calcoli di `sintesiEngine`, `materiaMeta` e `studyPlanner` perché lo studio teorico vive nei sotto-argomenti.
+2. **Ereditarietà fonti Padre → Figli (`resolveEffectiveSources`)**:
+   - Se un sotto-argomento non ha fonti proprie, risale la catena `parentId` fino al Boss del capitolo.
+   - `DebriefModal` / `FOCUS_COMPLETED` e `NodeDetailPanel` (`UPDATE_INHERITED_FONTI`) aggiornano direttamente `sourceOwnerId` (il Boss), tenendo però i minuti di Focus sul sotto-argomento studiato (che risalgono nel rollup del Boss).
+3. **Promemoria d'esame & Error Log**:
+   - `sfida.examReminders[]` conserva note brevi (`text`, `pinned`, `done`), raccolte e filtrate da `errorNotebook.js`.
+   - `sfida.esercizi[].errorTags[]` registra fino a 5 tag di errore per generare la Checklist Pre-Scritto.
+4. **Autopilot Anti-Burnout**:
+   - `settings.recoveryDayKey === todayKey` riduce la capacità pianificata odierna al **35%** (`computeStudyPlan({ recoveryDay: true })`) ridistribuendo il residuo sui giorni successivi.
