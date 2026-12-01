@@ -27,7 +27,7 @@ import {
 } from './sintesiEngine.js';
 import { todayDateOnlyKey, addDaysToDateOnly, isoWeekdayOfDateKey } from './dateUtils.js';
 import { detectPhase } from './campusEngine.js';
-import { DEFAULT_PAGES_PER_HOUR } from './planningConstants.js';
+import { DEFAULT_PAGES_PER_HOUR, DEFAULT_EXERCISE_MINUTES } from './planningConstants.js';
 import { PERSISTED_STATUS } from './skillTree.js';
 
 /** Finestra di osservazione della capacità giornaliera. */
@@ -58,6 +58,12 @@ export const DEFAULT_REVIEW_MINUTES = 15;
 export const REVIEW_MINUTES_MIN = 5;
 export const REVIEW_MINUTES_MAX = 60;
 export const REVIEW_MIN_SAMPLES = 3;
+
+/** V45 — Ritmo di risoluzione esercizi (minuti medi per esercizio), finché non è misurato. */
+export { DEFAULT_EXERCISE_MINUTES };
+export const EXERCISE_MINUTES_MIN = 2;
+export const EXERCISE_MINUTES_MAX = 120;
+export const EXERCISE_MIN_SAMPLES = 3;
 
 function median(values) {
   if (!values.length) return null;
@@ -255,6 +261,52 @@ export function computeReviewMinutes(starLog) {
 }
 
 /**
+ * V45 — Ritmo di risoluzione degli esercizi: minuti medi per esercizio
+ * (mediana delle sessioni ESERCIZI con `eserciziFatti > 0`, outlier scartati).
+ * Calcola anche una taratura per singola materia quando ha almeno 3 sessioni valide.
+ */
+export function computeExerciseMinutes(starLog) {
+  const globalRates = [];
+  const ratesByMateria = new Map();
+  (Array.isArray(starLog) ? starLog : []).forEach((e) => {
+    if (!e || e.type !== 'FOCUS_SESSION' || e.workMode !== 'ESERCIZI') return;
+    const min = Number(e.minutes);
+    const fatti = Number(e.eserciziFatti);
+    if (!Number.isFinite(min) || min < 3 || !Number.isFinite(fatti) || fatti <= 0) return;
+    const rate = min / fatti;
+    if (rate < EXERCISE_MINUTES_MIN || rate > EXERCISE_MINUTES_MAX) return;
+    globalRates.push(rate);
+    if (e.materiaId) {
+      if (!ratesByMateria.has(e.materiaId)) ratesByMateria.set(e.materiaId, []);
+      ratesByMateria.get(e.materiaId).push(rate);
+    }
+  });
+
+  const byMateria = {};
+  ratesByMateria.forEach((vals, mId) => {
+    if (vals.length >= EXERCISE_MIN_SAMPLES) {
+      byMateria[mId] = {
+        minutes: clamp(round1(median(vals)), EXERCISE_MINUTES_MIN, EXERCISE_MINUTES_MAX),
+        confident: true,
+        sampleSize: vals.length
+      };
+    } else {
+      byMateria[mId] = { minutes: DEFAULT_EXERCISE_MINUTES, confident: false, sampleSize: vals.length };
+    }
+  });
+
+  if (globalRates.length < EXERCISE_MIN_SAMPLES) {
+    return { minutes: DEFAULT_EXERCISE_MINUTES, confident: false, sampleSize: globalRates.length, byMateria };
+  }
+  return {
+    minutes: clamp(round1(median(globalRates)), EXERCISE_MINUTES_MIN, EXERCISE_MINUTES_MAX),
+    confident: true,
+    sampleSize: globalRates.length,
+    byMateria
+  };
+}
+
+/**
  * Fattore di calibrazione delle stime: mediana di (ore reali / ore
  * stimate) sui nodi già completati che portano entrambi i dati.
  *
@@ -301,7 +353,11 @@ export function computeEstimateBias(materie) {
       // le ore di sintesi vengono già sommate a parte da nodeWorkBreakdown.
       // Usare il totale le contava due volte (verificato: 2h stimate, 2h
       // di studio e 4h di sintesi davano fattore 3 invece di 1).
-      const actual = minutiStudio(s) / 60;
+      // V45 — se disponibile, legge `oreEffettiveStudio` (snapshot puro al completamento).
+      const actual =
+        Number.isFinite(Number(s.oreEffettiveStudio)) && Number(s.oreEffettiveStudio) > 0
+          ? Number(s.oreEffettiveStudio)
+          : minutiStudio(s) / 60;
       if (!Number.isFinite(estimated) || estimated <= 0) return;
       if (!Number.isFinite(actual) || actual <= 0) return;
       const r = actual / estimated;
@@ -435,6 +491,7 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
   const sintesi = computeSintesiPagesPerHour(state?.starLog);
   const resa = computeResaSintesi(state?.materie);
   const review = computeReviewMinutes(state?.starLog);
+  const exercise = computeExerciseMinutes(state?.starLog);
   // V42 — impostazioni che il piano deve rispettare: capacità decisa a
   // mano (vince sulla misura) e giorni di riposo fissi.
   const manual = Number(state?.settings?.capacitaManuale);
@@ -487,7 +544,12 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
     resaPerTipo: perTipoResa,
     // V42 — durata di un ripasso, per mettere i ripassi nel piano.
     reviewMinutes: review.minutes,
-    reviewMinutesConfident: review.confident
+    reviewMinutesConfident: review.confident,
+    // V45 — ritmo di risoluzione esercizi (minuti/esercizio, globale e per materia).
+    exerciseMinutes: exercise.minutes,
+    exerciseConfident: exercise.confident,
+    exerciseSampleSize: exercise.sampleSize,
+    exerciseMinutesByMateria: exercise.byMateria
   };
 }
 
@@ -528,5 +590,9 @@ export const NEUTRAL_CALIBRATION = {
   resaSampleSize: 0,
   resaPerTipo: {},
   reviewMinutes: DEFAULT_REVIEW_MINUTES,
-  reviewMinutesConfident: false
+  reviewMinutesConfident: false,
+  exerciseMinutes: DEFAULT_EXERCISE_MINUTES,
+  exerciseConfident: false,
+  exerciseSampleSize: 0,
+  exerciseMinutesByMateria: {}
 };

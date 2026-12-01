@@ -33,6 +33,7 @@ export const SNAPSHOT_REASON = {
   PRE_CONFLICT: 'pre-conflict',
   PRE_RESTORE: 'pre-restore',
   PRE_DELETE: 'pre-delete',
+  PRE_PATCH: 'pre-patch',
   MANUAL: 'manual'
 };
 
@@ -43,6 +44,7 @@ export const SNAPSHOT_REASON_LABEL = {
   'pre-conflict': 'Prima di risolvere un conflitto',
   'pre-restore': 'Prima di un ripristino',
   'pre-delete': 'Prima di un’eliminazione',
+  'pre-patch': 'Prima di una patch K.A.R.E.N.',
   manual: 'Copia manuale'
 };
 

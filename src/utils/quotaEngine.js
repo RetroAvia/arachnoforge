@@ -135,6 +135,7 @@ export function computeDailyPlan(
   {
     calibration = null,
     loadAdjustmentPct = 0,
+    recoveryDay = false,
     sintesiLezioni = null,
     lessonQueue = null,
     lessonPhase = null,
@@ -151,6 +152,7 @@ export function computeDailyPlan(
     ...(todayKey ? { todayKey } : {}),
     doneToday,
     loadAdjustmentPct,
+    recoveryDay,
     lessonQueue: queue,
     // Chi passa la coda delle lezioni la passa solo in periodo di lezioni
     // (vedi ArachnoForgeContext): senza indicazione esplicita vale quello.

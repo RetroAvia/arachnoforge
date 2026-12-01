@@ -290,8 +290,16 @@ describe('materie particolari', () => {
 });
 
 test('timelineDayTotals somma le ore di una giornata per materia e per tipo', () => {
-  const tot = timelineDayTotals({ items: [{ materiaId: 'a', kind: 'T', hours: 1 }, { materiaId: 'a', kind: 'T', hours: 0.5 }, { materiaId: 'a', kind: 'F', hours: 0.25 }, { materiaId: 'b', kind: 'S', hours: 2 }] });
-  assert.deepEqual(tot.get('a'), { S: 0, T: 1.5, F: 0.25 });
-  assert.deepEqual(tot.get('b'), { S: 2, T: 0, F: 0 });
+  const tot = timelineDayTotals({
+    items: [
+      { materiaId: 'a', kind: 'T', hours: 1 },
+      { materiaId: 'a', kind: 'T', hours: 0.5 },
+      { materiaId: 'a', kind: 'F', hours: 0.25 },
+      { materiaId: 'b', kind: 'S', hours: 2 },
+      { materiaId: 'b', kind: 'E', hours: 0.75 }
+    ]
+  });
+  assert.deepEqual(tot.get('a'), { S: 0, T: 1.5, E: 0, F: 0.25 });
+  assert.deepEqual(tot.get('b'), { S: 2, T: 0, E: 0.75, F: 0 });
   assert.equal(timelineDayTotals(null).size, 0);
 });

@@ -42,8 +42,8 @@
 // costruito sul nulla.
 // =====================================================================
 import { addDaysToDateOnly, daysUntilDateOnly } from './dateUtils.js';
-import { PERSISTED_STATUS } from './skillTree.js';
-import { HOURS_PER_NODE_DAY, DEFAULT_PAGES_PER_HOUR } from './planningConstants.js';
+import { PERSISTED_STATUS, parentIdsSet, isContainerBoss } from './skillTree.js';
+import { HOURS_PER_NODE_DAY, DEFAULT_PAGES_PER_HOUR, DEFAULT_EXERCISE_MINUTES } from './planningConstants.js';
 
 /** Tipi di fonte. `etichetta` libera resta comunque disponibile sul dato. */
 export const FONTE_TIPO = {
@@ -436,6 +436,15 @@ export function resolveSintesiCalibration(calibration) {
     ritmoTipo[t] = positiveOrNull(calibration?.sintesiRitmoPerTipo?.[t]);
     resaTipo[t] = positiveOrNull(calibration?.resaPerTipo?.[t]);
   });
+  const exMin = positiveOrNull(calibration?.exerciseMinutes) || DEFAULT_EXERCISE_MINUTES;
+  const exByMateria = {};
+  if (calibration?.exerciseMinutesByMateria && typeof calibration.exerciseMinutesByMateria === 'object') {
+    Object.entries(calibration.exerciseMinutesByMateria).forEach(([id, v]) => {
+      if (v && Number.isFinite(Number(v.minutes)) && Number(v.minutes) > 0) {
+        exByMateria[id] = { minutes: Number(v.minutes), confident: !!v.confident, sampleSize: Number(v.sampleSize) || 0 };
+      }
+    });
+  }
   return {
     biasFactor,
     // `null` = non misurato: vedi il caso 3 della metà studio in
@@ -447,8 +456,22 @@ export function resolveSintesiCalibration(calibration) {
     resaMisurata: !!resaGlobale,
     ritmoTipo,
     resaTipo,
+    exerciseMinutes: exMin,
+    exerciseConfident: !!calibration?.exerciseConfident,
+    exerciseMinutesByMateria: exByMateria,
     _risolta: true
   };
+}
+
+/**
+ * Minuti medi calibrati per esercizio (globale, oppure tarati sulla singola
+ * materia se questa ha almeno `EXERCISE_MIN_SAMPLES` sessioni valide).
+ */
+export function exerciseMinutesFor(calibration, materiaId = null) {
+  const cal = risolta(calibration);
+  const perMat = materiaId && cal.exerciseMinutesByMateria?.[materiaId];
+  if (perMat && perMat.confident && perMat.minutes > 0) return perMat.minutes;
+  return cal.exerciseMinutes || DEFAULT_EXERCISE_MINUTES;
 }
 
 function risolta(calibration) {
@@ -503,7 +526,7 @@ export const RESIDUO_MINIMO_QUOTA = 0.25;
  * produrre il materiale". Le ore di sintesi sono lavoro che prima
  * semplicemente non veniva contato da nessuna parte.
  */
-export function nodeWorkBreakdown(sfida, calibration = null) {
+export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null, containerBoss = false } = {}) {
   const cal = risolta(calibration);
   const src = nodeSources(sfida);
   const notes = nodeNotes(sfida, cal);
@@ -521,57 +544,78 @@ export function nodeWorkBreakdown(sfida, calibration = null) {
   oreSintesiResidue = round2(oreSintesiResidue);
 
   // --- metà STUDIO --------------------------------------------------
-  //
-  // Tre casi:
-  //  1. ritmo di studio MISURATO e pagine note -> pagine / ritmo;
-  //  2. nessuna pagina -> le "Ore previste" dichiarate, corrette dal bias;
-  //  3. pagine note ma ritmo NON ancora misurato: la stima più PRUDENTE
-  //     fra le ore dichiarate e le pagine a un ritmo standard
-  //     (DEFAULT_PAGES_PER_HOUR). Il risultato si marca `studioStimato`.
-  const oreDichiarate = round2(Math.max(0.5, Number(sfida?.oreStimate) || 0) * cal.biasFactor);
-  let oreStudioTotali;
+  // V46 — Zero doppio conteggio: un Boss con figli funge da contenitore di
+  // capitolo e non somma la propria stima teorica sopra quella dei sotto-argomenti
+  // (a meno che `bossCountOwnStudio` non sia esplicito -> containerBoss = false).
+  const oreDichiarate = containerBoss ? 0 : round2(Math.max(0.5, Number(sfida?.oreStimate) || 0) * cal.biasFactor);
+  let oreStudioTotali = 0;
   let studioDaPagine = false;
   let studioStimato = false;
-  if (notes.proiettate > 0 && cal.studioPerOra) {
-    oreStudioTotali = Math.max(0.5, round2(notes.proiettate / cal.studioPerOra));
-    studioDaPagine = true;
-  } else if (notes.proiettate > 0) {
-    const oreDaPagine = round2(notes.proiettate / DEFAULT_PAGES_PER_HOUR);
-    oreStudioTotali = Math.max(0.5, oreDichiarate, oreDaPagine);
-    studioDaPagine = oreDaPagine > oreDichiarate;
-    studioStimato = true;
-  } else {
-    oreStudioTotali = oreDichiarate;
+  if (!containerBoss) {
+    if (notes.proiettate > 0 && cal.studioPerOra) {
+      oreStudioTotali = Math.max(0.5, round2(notes.proiettate / cal.studioPerOra));
+      studioDaPagine = true;
+    } else if (notes.proiettate > 0) {
+      const oreDaPagine = round2(notes.proiettate / DEFAULT_PAGES_PER_HOUR);
+      oreStudioTotali = Math.max(0.5, oreDichiarate, oreDaPagine);
+      studioDaPagine = oreDaPagine > oreDichiarate;
+      studioStimato = true;
+    } else {
+      oreStudioTotali = oreDichiarate;
+    }
   }
-  const oreStudioResidue = completato ? 0 : oreStudioTotali;
+  const oreStudioResidue = completato || containerBoss ? 0 : oreStudioTotali;
 
-  // Ore di studio GIÀ fatte su questo nodo: solo il tempo speso
-  // studiando, mai quello speso a snellire (già contato in pagine) né a
-  // ripassare (V42: `minutiRipasso` vive a parte). I nodi salvati prima
-  // della separazione non hanno il campo: se dichiarano fonti non si può
-  // sapere come quelle ore siano state spese e non si sottrae niente
-  // (prudente); se non ne dichiarano, tutte le loro ore sono di studio.
   const minutiStudio = Number.isFinite(Number(sfida?.focusMinutesStudio))
     ? Math.max(0, Number(sfida.focusMinutesStudio))
     : src.totali > 0
     ? 0
     : Math.max(0, Number(sfida?.focusMinutes) || 0);
   const oreStudioTracciate = round2(minutiStudio / 60);
-  const residuoMinimo = Math.max(RESIDUO_MINIMO_ORE, round2(oreStudioTotali * RESIDUO_MINIMO_QUOTA));
-  const oreStudioResidueNette = completato
-    ? 0
-    : Math.max(Math.min(oreStudioResidue, residuoMinimo), round2(oreStudioResidue - oreStudioTracciate));
-  const oltreStima = !completato && oreStudioTracciate >= oreStudioResidue;
+  const residuoMinimo = containerBoss ? 0 : Math.max(RESIDUO_MINIMO_ORE, round2(oreStudioTotali * RESIDUO_MINIMO_QUOTA));
+  const oreStudioResidueNette =
+    completato || containerBoss
+      ? 0
+      : Math.max(Math.min(oreStudioResidue, residuoMinimo), round2(oreStudioResidue - oreStudioTracciate));
+  const oltreStima = !completato && !containerBoss && oreStudioTracciate >= oreStudioResidue;
 
-  const oreTotali = round2(oreSintesiTotali + oreStudioTotali);
-  const oreResidue = round2(oreSintesiResidue + oreStudioResidueNette);
+  // --- terza componente V45: ESERCIZI ---------------------------------
+  const exLog = Array.isArray(sfida?.esercizi) ? sfida.esercizi : [];
+  let eserciziSvolti = 0;
+  let eserciziCorretti = 0;
+  let eserciziMinutiLog = 0;
+  exLog.forEach((e) => {
+    if (!e) return;
+    eserciziSvolti += Math.max(0, Math.round(Number(e.fatti) || 0));
+    eserciziCorretti += Math.max(0, Math.round(Number(e.corretti) || 0));
+    eserciziMinutiLog += Math.max(0, Number(e.minuti) || 0);
+  });
+  const eserciziMinimi = Math.max(0, Math.round(Number(sfida?.eserciziMinimi) || 0));
+  const eserciziMancanti = Math.max(0, eserciziMinimi - eserciziSvolti);
+  const minutiPerEsercizioUsati = exerciseMinutesFor(cal, materiaId);
+  const oreEserciziTotali = eserciziMinimi > 0 ? round2((eserciziMinimi * minutiPerEsercizioUsati) / 60) : 0;
+  const minutiEserciziTracciati = Math.max(Math.max(0, Number(sfida?.minutiEsercizi) || 0), eserciziMinutiLog);
+  const oreEserciziTracciate = round2(minutiEserciziTracciati / 60);
+  // Invariante: un nodo COMPLETED ha sempre oreResidue === 0, mentre
+  // `eserciziMancanti` resta visibile nel dossier e nel logger esercizi.
+  const oreEserciziResidue = completato ? 0 : round2((eserciziMancanti * minutiPerEsercizioUsati) / 60);
+  const oreEffettiveStudio =
+    Number.isFinite(Number(sfida?.oreEffettiveStudio)) && Number(sfida.oreEffettiveStudio) > 0
+      ? Math.round(Number(sfida.oreEffettiveStudio) * 100) / 100
+      : null;
+  const deltaOreStima =
+    completato && oreEffettiveStudio != null ? round2(oreEffettiveStudio - (Number(sfida?.oreStimate) || 0)) : null;
 
-  // Quale dei due lavori ha senso fare su questo nodo, adesso.
-  //  - resta fonte da snellire e gli appunti non bastano ancora a
-  //    riempire una sessione -> SINTESI (non puoi studiare ciò che non
-  //    hai ancora scritto);
-  //  - altrimenti STUDIO.
-  const modo = !completato && src.residue > 0 && !src.conclusa ? WORK_MODE.SINTESI : WORK_MODE.STUDIO;
+  const oreTotali = round2(oreSintesiTotali + oreStudioTotali + oreEserciziTotali);
+  const oreResidue = round2(oreSintesiResidue + oreStudioResidueNette + oreEserciziResidue);
+
+  // Quale lavoro conviene fare sul nodo adesso.
+  const modo =
+    !completato && src.residue > 0 && !src.conclusa
+      ? WORK_MODE.SINTESI
+      : !completato && oreStudioResidueNette <= RESIDUO_MINIMO_ORE && eserciziMancanti > 0
+      ? WORK_MODE.ESERCIZI
+      : WORK_MODE.STUDIO;
 
   return {
     // fonti
@@ -589,6 +633,16 @@ export function nodeWorkBreakdown(sfida, calibration = null) {
     pagineAppuntiStimate: notes.stimaAttuali,
     pagineAppuntiPreviste: notes.previste,
     pagineDichiarate: notes.dichiarate,
+    // esercizi V45
+    eserciziMinimi,
+    eserciziSvolti,
+    eserciziCorretti,
+    eserciziMancanti,
+    oreEserciziTotali,
+    oreEserciziTracciate,
+    oreEserciziResidue,
+    minutiPerEsercizioUsati,
+    eserciziStimati: eserciziMinimi > 0 && !cal.exerciseConfident,
     // ore
     oreSintesiTotali,
     oreSintesiResidue,
@@ -596,6 +650,8 @@ export function nodeWorkBreakdown(sfida, calibration = null) {
     oreStudioResidue,
     oreStudioTracciate,
     oreStudioResidueNette,
+    oreEffettiveStudio,
+    deltaOreStima,
     oreTotali,
     oreResidue,
     oltreStima,
@@ -604,8 +660,78 @@ export function nodeWorkBreakdown(sfida, calibration = null) {
     studioStimato,
     sintesiStimata: src.totali > 0 && !cal.sintesiMisurato && !Object.keys(src.perTipo).every((t) => cal.ritmoTipo[t]),
     proiezioneStimata: notes.daProdurre > 0 && !cal.resaMisurata && notes.previste <= 0,
+    containerBoss: Boolean(containerBoss),
     modo,
     completato
+  };
+}
+
+/**
+ * V45 — Scomposizione a 3 vie per l'intera Materia: Sintesi / Studio Teorico / Esercizi (+ Ripasso).
+ * Alimenta la testata visiva di `MateriaHeader.jsx` e il Dossier accademico.
+ */
+export function materiaWorkBreakdown(materia, calibration = null) {
+  const sfide = Array.isArray(materia?.sfide) ? materia.sfide.filter(Boolean) : [];
+  const materiaId = materia?.id || null;
+  const pSet = parentIdsSet(sfide);
+  let oreSintesiTotali = 0;
+  let oreSintesiFatte = 0;
+  let oreSintesiResidue = 0;
+  let oreStudioTotali = 0;
+  let oreStudioFatte = 0;
+  let oreStudioResidue = 0;
+  let oreEserciziTotali = 0;
+  let oreEserciziFatte = 0;
+  let oreEserciziResidue = 0;
+  let oreRipassoFatte = 0;
+  let eserciziSvolti = 0;
+  let eserciziCorretti = 0;
+  let eserciziMinimi = 0;
+  let eserciziMancanti = 0;
+  let nodiConTargetEsercizi = 0;
+
+  sfide.forEach((s) => {
+    const b = nodeWorkBreakdown(s, calibration, { materiaId, containerBoss: isContainerBoss(s, pSet) });
+    oreSintesiTotali += b.oreSintesiTotali;
+    oreSintesiFatte += Math.max(0, Number(s.focusMinutesSintesi) || 0) / 60;
+    oreSintesiResidue += b.oreSintesiResidue;
+    oreStudioTotali += b.oreStudioTotali;
+    oreStudioFatte += b.oreStudioTracciate;
+    oreStudioResidue += b.oreStudioResidueNette;
+    oreEserciziTotali += b.oreEserciziTotali;
+    oreEserciziFatte += b.oreEserciziTracciate;
+    oreEserciziResidue += b.oreEserciziResidue;
+    oreRipassoFatte += Math.max(0, Number(s.minutiRipasso) || 0) / 60;
+    eserciziSvolti += b.eserciziSvolti;
+    eserciziCorretti += b.eserciziCorretti;
+    eserciziMinimi += b.eserciziMinimi;
+    eserciziMancanti += b.eserciziMancanti;
+    if (b.eserciziMinimi > 0) nodiConTargetEsercizi += 1;
+  });
+
+  if (sfide.length === 0) {
+    oreStudioFatte += Math.max(0, Number(materia?.focusMinutesLibere) || 0) / 60;
+  }
+
+  return {
+    oreSintesiTotali: round2(oreSintesiTotali),
+    oreSintesiFatte: round2(oreSintesiFatte),
+    oreSintesiResidue: round2(oreSintesiResidue),
+    oreStudioTotali: round2(oreStudioTotali),
+    oreStudioFatte: round2(oreStudioFatte),
+    oreStudioResidue: round2(oreStudioResidue),
+    oreEserciziTotali: round2(oreEserciziTotali),
+    oreEserciziFatte: round2(oreEserciziFatte),
+    oreEserciziResidue: round2(oreEserciziResidue),
+    oreRipassoFatte: round2(oreRipassoFatte),
+    eserciziSvolti,
+    eserciziCorretti,
+    eserciziMinimi,
+    eserciziMancanti,
+    nodiConTargetEsercizi,
+    oreTotali: round2(oreSintesiTotali + oreStudioTotali + oreEserciziTotali),
+    oreResidue: round2(oreSintesiResidue + oreStudioResidue + oreEserciziResidue),
+    oreTracciateTotali: round2(oreSintesiFatte + oreStudioFatte + oreEserciziFatte + oreRipassoFatte)
   };
 }
 
@@ -696,8 +822,9 @@ export function materiaSintesiPlan(materia, calibration = null, { chiusuraAppunt
   let nodiPronti = 0;
   let sintesiStimata = false;
 
+  const pSet = parentIdsSet(sfide);
   sfide.forEach((s) => {
-    const b = nodeWorkBreakdown(s, calibration);
+    const b = nodeWorkBreakdown(s, calibration, { materiaId: materia?.id || null, containerBoss: isContainerBoss(s, pSet) });
     fontiTotali += b.fontiTotali;
     fontiFatte += b.fontiFatte;
     pagineAppunti += b.pagineAppunti;

@@ -108,6 +108,16 @@ export function pickNode(materia, modo, todayKey = todayDateOnlyKey()) {
     return st === NODE_STATUS.AVAILABLE || st === NODE_STATUS.IN_PROGRESS;
   });
   const pronti = liberi.filter(appuntiPronti);
+  if (modo === WORK_MODE.ESERCIZI) {
+    const gapOf = (s) => {
+      const svolti = (Array.isArray(s.esercizi) ? s.esercizi : []).reduce((acc, e) => acc + (Number(e?.fatti) || 0), 0);
+      return Math.max(0, (Number(s.eserciziMinimi) || 0) - svolti);
+    };
+    const pool = pronti.length > 0 ? pronti : liberi;
+    const conGap = pool.filter((s) => gapOf(s) > 0).sort((a, b) => gapOf(b) - gapOf(a));
+    if (conGap[0]) return conGap[0];
+    return pool[0] || null;
+  }
   const avviato = pronti.find((s) => Number(s.focusMinutesStudio) > 0 || (Number(s.focusMinutes) > 0 && !(Number(s.focusMinutesSintesi) > 0)));
   return avviato || pronti[0] || liberi[0] || null;
 }
@@ -134,14 +144,16 @@ function giorniEsame(p) {
   return `Esame fra ${p.daysRemaining} giorni.`;
 }
 
-/** Il lavoro che resta OGGI su una materia del piano, nell'ordine sintesi -> studio -> finale. */
+/** Il lavoro che resta OGGI su una materia del piano, nell'ordine sintesi -> studio -> esercizi -> finale. */
 export function subjectWorkNow(p) {
   if (!p) return null;
   const sintesi = Math.max(0, (p.todaySintesiHours || 0) - (p.doneTodaySintesiHours || 0));
   const studio = Math.max(0, (p.todayStudioHours || 0) - (p.doneTodayStudioHours || 0));
+  const esercizi = Math.max(0, (p.todayEserciziHours || 0) - (p.doneTodayEserciziHours || 0));
   const finale = Math.max(0, (p.todayFinalReviewHours || 0) - (p.doneTodayRipassoHours || 0));
   if (sintesi > EPS_H) return { modo: WORK_MODE.SINTESI, ore: sintesi, kind: 'S' };
   if (studio > EPS_H) return { modo: WORK_MODE.STUDIO, ore: studio, kind: 'T' };
+  if (esercizi > EPS_H) return { modo: WORK_MODE.ESERCIZI, ore: esercizi, kind: 'E' };
   if (finale > EPS_H) return { modo: WORK_MODE.RIPASSO, ore: finale, kind: 'F' };
   return null;
 }
@@ -299,10 +311,24 @@ export function computeTodaySequence({
     // Studio richiesto ma nessun argomento ha gli appunti pronti: si fa
     // prima la sintesi che manca.
     let modo = lavoro.modo;
-    if (modo === WORK_MODE.STUDIO && nodo && !appuntiPronti(nodo)) modo = WORK_MODE.SINTESI;
-    const label = lavoro.kind === 'F' ? 'Ripasso finale' : modo === WORK_MODE.SINTESI ? 'Sintesi' : 'Studio';
+    if ((modo === WORK_MODE.STUDIO || modo === WORK_MODE.ESERCIZI) && nodo && !appuntiPronti(nodo)) modo = WORK_MODE.SINTESI;
+    const label =
+      lavoro.kind === 'F'
+        ? 'Ripasso finale'
+        : modo === WORK_MODE.SINTESI
+        ? 'Sintesi'
+        : modo === WORK_MODE.ESERCIZI
+        ? 'Esercizi'
+        : 'Studio';
     items.push({
-      kind: lavoro.kind === 'F' ? 'FINALE' : modo === WORK_MODE.SINTESI ? 'SINTESI' : 'STUDIO',
+      kind:
+        lavoro.kind === 'F'
+          ? 'FINALE'
+          : modo === WORK_MODE.SINTESI
+          ? 'SINTESI'
+          : modo === WORK_MODE.ESERCIZI
+          ? 'ESERCIZI'
+          : 'STUDIO',
       materiaId: p.materiaId,
       sfidaId: nodo?.id || null,
       intent: modo,
@@ -316,7 +342,14 @@ export function computeTodaySequence({
       daKaren,
       breve: nodo ? `${materia.nome} · ${nodo.nome}` : materia.nome,
       oreOggi: lavoro.ore,
-      etichettaOre: lavoro.kind === 'F' ? 'di ripasso finale' : modo === WORK_MODE.SINTESI ? 'di sintesi oggi' : 'di studio oggi',
+      etichettaOre:
+        lavoro.kind === 'F'
+          ? 'di ripasso finale'
+          : modo === WORK_MODE.SINTESI
+          ? 'di sintesi oggi'
+          : modo === WORK_MODE.ESERCIZI
+          ? 'di esercizi oggi'
+          : 'di studio oggi',
       status: p.status
     });
   });
@@ -349,7 +382,7 @@ export function computeTodaySequence({
  * IL PIANO DI DOMANI (per "Chiudi la giornata")
  * ------------------------------------------------------------------ */
 
-const KIND_TO_MODE = { S: WORK_MODE.SINTESI, T: WORK_MODE.STUDIO, F: WORK_MODE.RIPASSO };
+const KIND_TO_MODE = { S: WORK_MODE.SINTESI, T: WORK_MODE.STUDIO, E: WORK_MODE.ESERCIZI, F: WORK_MODE.RIPASSO };
 
 /**
  * Le voci del piano di domani dalla timeline del planner: per materia, il
@@ -362,7 +395,7 @@ export function tomorrowPlanDraft({ timeline = [], materie = [], allTrackedRevie
   const giorno = (Array.isArray(timeline) ? timeline : []).find((d) => d && d.dateKey === domani) || null;
   const perMateria = new Map();
   (giorno?.items || []).forEach((it) => {
-    const x = perMateria.get(it.materiaId) || { S: 0, T: 0, F: 0 };
+    const x = perMateria.get(it.materiaId) || { S: 0, T: 0, E: 0, F: 0 };
     x[it.kind] = (x[it.kind] || 0) + (Number(it.hours) || 0);
     perMateria.set(it.materiaId, x);
   });
@@ -370,17 +403,17 @@ export function tomorrowPlanDraft({ timeline = [], materie = [], allTrackedRevie
   perMateria.forEach((ore, materiaId) => {
     const m = byId.get(materiaId);
     if (!m || m.examPassed) return;
-    const totale = ore.S + ore.T + ore.F;
+    const totale = ore.S + ore.T + ore.E + ore.F;
     if (totale <= EPS_H) return;
-    // Il lavoro con cui si parte: la sintesi se c'è, poi lo studio, poi il finale.
-    const kind = ore.S > EPS_H ? 'S' : ore.T > EPS_H ? 'T' : 'F';
+    // Il lavoro con cui si parte: sintesi -> studio -> esercizi -> finale.
+    const kind = ore.S > EPS_H ? 'S' : ore.T > EPS_H ? 'T' : ore.E > EPS_H ? 'E' : 'F';
     const modo = KIND_TO_MODE[kind];
     const nodo = pickNode(m, modo, domani);
     items.push({
       materiaId,
       nome: m.nome,
       minuti: Math.max(5, Math.round((totale * 60) / 5) * 5),
-      ore: { sintesi: ore.S, studio: ore.T, finale: ore.F },
+      ore: { sintesi: ore.S, studio: ore.T, esercizi: ore.E, finale: ore.F },
       modo,
       sfidaId: nodo?.id || null,
       sfidaNome: nodo?.nome || null

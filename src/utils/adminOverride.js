@@ -34,12 +34,47 @@ export function isAdminPassphraseConfigured() {
   return typeof ADMIN_PASSPHRASE === 'string' && ADMIN_PASSPHRASE.length > 0;
 }
 
+const SANDBOX_URL_LATCH_KEY = 'arachnoforge_sandbox_url_latch';
+
+/**
+ * Controlla `?sandbox=1` sia nella query string prima dell'hash (`search`)
+ * sia dentro l'hash di HashRouter (`/#/quadrant-hub?sandbox=1`). Pura, testata.
+ */
+export function isSandboxInLocation(search = '', hash = '') {
+  try {
+    if (new URLSearchParams(search || '').get('sandbox') === '1') return true;
+    const h = String(hash || '');
+    const qIdx = h.indexOf('?');
+    if (qIdx >= 0) {
+      const hashQuery = h.slice(qIdx + 1);
+      if (new URLSearchParams(hashQuery).get('sandbox') === '1') return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /** Via d'uscita esplicita: `?sandbox=1` apre la Sandbox anche senza
  * passphrase configurata. È locale, isolata dal Cloud e reversibile —
- * non dà accesso a nulla che l'utente non abbia già. */
+ * non dà accesso a nulla che l'utente non abbia già.
+ * Salva un latch per la sessione tab così la navigazione fra rotte hash
+ * (`#/quadrant-hub?sandbox=1` -> `#/core-config`) non perde il parametro. */
 export function sandboxRequestedByUrl() {
   try {
-    return new URLSearchParams(window.location.search).get('sandbox') === '1';
+    if (isSandboxInLocation(window.location.search, window.location.hash)) {
+      try {
+        window.sessionStorage?.setItem(SANDBOX_URL_LATCH_KEY, '1');
+      } catch {
+        /* sessionStorage non disponibile (privacy/SSR): ignorato */
+      }
+      return true;
+    }
+    try {
+      return window.sessionStorage?.getItem(SANDBOX_URL_LATCH_KEY) === '1';
+    } catch {
+      return false;
+    }
   } catch {
     return false;
   }
@@ -101,6 +136,7 @@ export function clearLocalState(key) {
 export default {
   validateAdminPassphrase,
   isAdminPassphraseConfigured,
+  isSandboxInLocation,
   sandboxRequestedByUrl,
   sandboxStorageKey,
   guestStorageKey,

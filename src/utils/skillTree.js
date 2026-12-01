@@ -42,6 +42,28 @@ export function directChildrenOf(sfida, siblings) {
   return siblings.filter((s) => s && s.parentId === sfida.id);
 }
 
+/** Insieme degli id di nodi che hanno almeno un sotto-argomento diretto. */
+export function parentIdsSet(sfide) {
+  const set = new Set();
+  if (!Array.isArray(sfide)) return set;
+  sfide.forEach((s) => {
+    if (s && s.parentId) set.add(s.parentId);
+  });
+  return set;
+}
+
+/**
+ * V46 — Un nodo con sotto-argomenti funge da "contenitore/Boss": le sue
+ * `oreStimate` teoriche non vanno sommate sopra quelle dei figli a meno di
+ * attivare `bossCountOwnStudio === true` (zero doppio conteggio nel piano).
+ */
+export function isContainerBoss(sfida, parentIdsOrSfide) {
+  if (!sfida || !sfida.id || sfida.bossCountOwnStudio === true) return false;
+  if (parentIdsOrSfide instanceof Set) return parentIdsOrSfide.has(sfida.id);
+  if (Array.isArray(parentIdsOrSfide)) return parentIdsOrSfide.some((s) => s && s.parentId === sfida.id);
+  return false;
+}
+
 /**
  * V16.0 — Reverse Dependency Skill Tree ("Boss Fight" logic).
  *
@@ -114,10 +136,15 @@ export function createSfida({
   fonti,
   appuntiCompleti = false,
   pagineAppuntiPreviste = 0,
+  eserciziMinimi = 0,
   parentId = null,
-  difficulty = DIFFICULTY.MEDIUM
+  difficulty = DIFFICULTY.MEDIUM,
+  bossCountOwnStudio = false,
+  relatedNodes = [],
+  examReminders = []
 }) {
   const parsedOre = Number(oreStimate);
+  const parsedEserciziMin = Number(eserciziMinimi);
   // V38.0 — `pagineAppunti` è il nome nuovo di quello che `pagine` già
   // significava (le pagine dei TUOI appunti). Entrambi accettati: i
   // chiamanti vecchi non vanno rincorsi uno per uno.
@@ -131,6 +158,11 @@ export function createSfida({
     // la proiezione di Karen (Fine Prevista, Quota Odierna) sia per
     // l'utente stesso, che ragiona naturalmente in ore di sessione.
     oreStimate: Number.isFinite(parsedOre) && parsedOre > 0 ? parsedOre : 2,
+    // V45 — Tempo effettivo di solo studio teorico registrato al completamento
+    // (lascia intatto `oreStimate` così il bias di calibrazione resta pulito).
+    oreEffettiveStudio: null,
+    // V45 — Target minimo di esercizi indispensabili per affrontare lo scritto.
+    eserciziMinimi: Number.isFinite(parsedEserciziMin) && parsedEserciziMin > 0 ? Math.min(500, Math.round(parsedEserciziMin)) : 0,
     // V37.0 — "Ore previste" resta la stima a occhio; `pagine` è invece
     // un dato OGGETTIVO che conosci con precisione ("i Limiti sono 20
     // pagine di appunti"). Quando c'è, e quando l'app ha misurato il tuo
@@ -175,6 +207,7 @@ export function createSfida({
     // V42 — minuti spesi a RIPASSARE (non entrano nella calibrazione delle
     // stime di studio) e storico breve dei ripassi.
     minutiRipasso: 0,
+    minutiEsercizi: 0,
     ripassi: [],
     // V42 — esercizi svolti su questo argomento: [{ at, fatti, corretti, minuti }].
     esercizi: [],
@@ -192,7 +225,11 @@ export function createSfida({
     sintesiManuale: [],
     // V31.3 — Bounty Board (Friction Analytics), vedi utils/friction.js.
     tentativiSuccessi: 0,
-    tentativiFalliti: 0
+    tentativiFalliti: 0,
+    // V46 — Nodi comunicanti & promemoria d'esame:
+    bossCountOwnStudio: bossCountOwnStudio === true,
+    relatedNodes: Array.isArray(relatedNodes) ? relatedNodes : [],
+    examReminders: Array.isArray(examReminders) ? examReminders : []
   };
 }
 

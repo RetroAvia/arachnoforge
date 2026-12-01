@@ -24,7 +24,8 @@
 //
 // Il lavoro di ogni materia è fatto di "lavori" con una scadenza:
 //   S — sintesi degli appunti (ore residue di fonti da snellire)
-//   T — studio (sui tuoi appunti; senza nodi, la stima dai CFU)
+//   T — studio teorico (sui tuoi appunti; senza nodi, la stima dai CFU)
+//   E — esercizi pratici / temi d'esame (target minimo calibrato per materia)
 //   F — ripasso finale: un passaggio su ogni argomento in ciascuna delle
 //       tre finestre prima dell'esame (vedi spiderSense.CHECKPOINT_WINDOWS)
 // Scadenza: il giorno prima della prossima prova (scritto, poi orale).
@@ -53,6 +54,7 @@
 // =====================================================================
 import { addDaysToDateOnly, daysBetweenDateKeys, todayDateOnlyKey, isValidDateKey, localDateKeyOf } from './dateUtils.js';
 import { nodeWorkBreakdown } from './sintesiEngine.js';
+import { parentIdsSet, isContainerBoss } from './skillTree.js';
 import { capacityForDate, DEFAULT_REVIEW_MINUTES } from './calibration.js';
 import { CHECKPOINT_WINDOWS } from './spiderSense.js';
 import { getPrerequisiteStatus } from '../data/vanvitelliCourseMap.js';
@@ -110,27 +112,31 @@ function dateKey(v) {
 
 /**
  * Ore residue di una materia, divise per tipo di lavoro, adesso.
- * @returns {{sintesi:number, studio:number, hasNodes:boolean, stimaDaCfu:boolean, apertiIds:string[]}}
+ * @returns {{sintesi:number, studio:number, esercizi:number, hasNodes:boolean, stimaDaCfu:boolean, apertiIds:string[]}}
  */
 export function materiaWorkNow(materia, calibration) {
   const sfide = Array.isArray(materia?.sfide) ? materia.sfide.filter(Boolean) : [];
-  if (materia?.examPassed) return { sintesi: 0, studio: 0, hasNodes: sfide.length > 0, stimaDaCfu: false, apertiIds: [] };
+  if (materia?.examPassed) return { sintesi: 0, studio: 0, esercizi: 0, hasNodes: sfide.length > 0, stimaDaCfu: false, apertiIds: [] };
   if (sfide.length === 0) {
     const libere = Math.max(0, Number(materia?.focusMinutesLibere) || 0) / 60;
     const studio = Math.max(0, (Number(materia?.cfu) || 0) * HOURS_PER_CFU - libere);
-    return { sintesi: 0, studio: round2(studio), hasNodes: false, stimaDaCfu: true, apertiIds: [] };
+    return { sintesi: 0, studio: round2(studio), esercizi: 0, hasNodes: false, stimaDaCfu: true, apertiIds: [] };
   }
   let sintesi = 0;
   let studio = 0;
+  let esercizi = 0;
   const apertiIds = [];
+  const materiaId = materia?.id || null;
+  const pSet = parentIdsSet(sfide);
   sfide.forEach((s) => {
     if (s.status === 'COMPLETED') return;
-    const b = nodeWorkBreakdown(s, calibration);
+    const b = nodeWorkBreakdown(s, calibration, { materiaId, containerBoss: isContainerBoss(s, pSet) });
     sintesi += b.oreSintesiResidue;
     studio += b.oreStudioResidueNette;
+    esercizi += b.oreEserciziResidue;
     apertiIds.push(s.id);
   });
-  return { sintesi: round2(sintesi), studio: round2(studio), hasNodes: true, stimaDaCfu: false, apertiIds };
+  return { sintesi: round2(sintesi), studio: round2(studio), esercizi: round2(esercizi), hasNodes: true, stimaDaCfu: false, apertiIds };
 }
 
 /**
@@ -173,7 +179,8 @@ function doneFor(doneToday, id) {
   const d = doneToday && typeof doneToday.get === 'function' ? doneToday.get(id) : doneToday?.[id];
   return {
     sintesi: Math.max(0, Number(d?.sintesi) || 0),
-    studio: Math.max(0, Number(d?.studio) || 0) + Math.max(0, Number(d?.esercizi) || 0),
+    studio: Math.max(0, Number(d?.studio) || 0),
+    esercizi: Math.max(0, Number(d?.esercizi) || 0),
     ripasso: Math.max(0, Number(d?.ripasso) || 0),
     altro: Math.max(0, Number(d?.altro) || 0)
   };
@@ -196,15 +203,18 @@ function buildSubjects(materie, { calibration, todayKey, doneToday, reviewMinute
 
     const now = materiaWorkNow(m, calibration);
     const done = doneFor(doneToday, m.id);
-    // "Da inizio giornata": il lavoro fatto oggi torna nel residuo, così
-    // gli obiettivi di oggi non si rimpiccioliscono mentre studi.
+    // "Da inizio giornata": il lavoro fatto oggi torna nel residuo.
+    // Se la materia non ha ore esercizi esplicite (`eserciziMinimi`), gli esercizi fatti oggi
+    // scalano sullo studio teorico per retro-compatibilità.
+    const hasExplicitEx = now.esercizi > EPS;
     const sintesiStart = round2(now.sintesi + done.sintesi);
-    const studioStart = round2(now.studio + done.studio);
+    const studioStart = round2(now.studio + done.studio + (hasExplicitEx ? 0 : done.esercizi));
+    const eserciziStart = round2(now.esercizi + (hasExplicitEx ? done.esercizi : 0));
     const finali = examKey && !dataScaduta ? finalReviewJobs(m, examKey, todayKey, reviewMinutes) : [];
 
     // Senza nodi e senza una data valida le ore sono solo la stima dai
     // CFU di un programma mai mappato: non sono lavoro da fare oggi.
-    const haLavoro = !(now.stimaDaCfu && daysRemaining == null) && now.sintesi + now.studio > EPS;
+    const haLavoro = !(now.stimaDaCfu && daysRemaining == null) && now.sintesi + now.studio + now.esercizi > EPS;
 
     return {
       index,
@@ -221,8 +231,10 @@ function buildSubjects(materie, { calibration, todayKey, doneToday, reviewMinute
       stimaDaCfu: now.stimaDaCfu,
       sintesiNow: now.sintesi,
       studioNow: now.studio,
+      eserciziNow: now.esercizi,
       sintesiStart,
       studioStart,
+      eserciziStart,
       finali,
       done,
       haLavoro
@@ -239,10 +251,11 @@ function makeJobs(subjects, todayKey) {
     const dl = s.deadlineDay;
     if (s.haLavoro && s.sintesiStart > EPS) jobs.push({ si, kind: 'S', release: 0, deadline: dl, hours: s.sintesiStart, order: 0 });
     if (s.haLavoro && s.studioStart > EPS) jobs.push({ si, kind: 'T', release: 0, deadline: dl, hours: s.studioStart, order: 1 });
+    if (s.haLavoro && s.eserciziStart > EPS) jobs.push({ si, kind: 'E', release: 0, deadline: dl, hours: s.eserciziStart, order: 2 });
     s.finali.forEach((f) => {
       const release = Math.max(0, daysBetweenDateKeys(todayKey, f.startKey));
       const deadline = Math.max(0, daysBetweenDateKeys(todayKey, f.endKey));
-      jobs.push({ si, kind: 'F', release, deadline, hours: f.hours, order: 2, window: f.index });
+      jobs.push({ si, kind: 'F', release, deadline, hours: f.hours, order: 3, window: f.index });
     });
   });
   return jobs;
@@ -328,18 +341,23 @@ function alapPass(jobs, subjects, avail, lastDay) {
     for (const k of disponibili) {
       if (cap <= EPS) break;
       const j = jobs[k];
-      // Precedenza: la sintesi di una materia si colloca solo prima dello
-      // studio della stessa materia (all'indietro: quando lo studio è tutto collocato).
+      // Precedenze dentro una materia (all'indietro: F -> E -> T -> S):
+      // - lo studio teorico (T) attende che gli esercizi (E) siano collocati;
+      // - la sintesi (S) attende sia T sia E.
+      if (j.kind === 'T') {
+        const es = jobs.findIndex((x) => x.si === j.si && x.kind === 'E');
+        if (es >= 0 && rem[es] > EPS) continue;
+      }
       if (j.kind === 'S') {
-        const studio = jobs.findIndex((x) => x.si === j.si && x.kind === 'T');
-        if (studio >= 0 && rem[studio] > EPS) continue;
+        const blocking = jobs.some((x, xi) => x.si === j.si && (x.kind === 'T' || x.kind === 'E') && rem[xi] > EPS);
+        if (blocking) continue;
       }
       const x = Math.min(cap, rem[k]);
       rem[k] -= x;
       cap -= x;
       if (j.kind === 'F') firstReviewDay[j.si] = d;
       else firstDay[j.si] = d;
-      if (j.kind === 'T') studioFirstDay[j.si] = d;
+      if (j.kind === 'T' || j.kind === 'E') studioFirstDay[j.si] = d;
     }
   }
   return { rem, firstDay: firstDay.map((d, si) => d ?? firstReviewDay[si]), studioFirstDay };
@@ -488,7 +506,7 @@ function edfPass(jobs, subjects, avail, remStart, horizon, todayKey, keepTimelin
     if (left <= EPS) return;
     // Un avanzo da arrotondamento (sotto la tolleranza) è "finito in tempo".
     const sub = subjects[si];
-    const tolleranza = Math.max(LATE_TOLERANCE_HOURS, 0.02 * ((sub?.sintesiStart || 0) + (sub?.studioStart || 0)));
+    const tolleranza = Math.max(LATE_TOLERANCE_HOURS, 0.02 * ((sub?.sintesiStart || 0) + (sub?.studioStart || 0) + (sub?.eserciziStart || 0)));
     if (left <= tolleranza) finishStudy[si] = d;
     else {
       finishStudy[si] = d + Math.max(1, Math.ceil(left / ritmo(si, d)));
@@ -564,6 +582,7 @@ export function computeStudyPlan(
     todayKey = todayDateOnlyKey(),
     doneToday = null,
     loadAdjustmentPct = 0,
+    recoveryDay = false,
     lessonQueue = null,
     lessonPhase = false,
     maxSubjects = MAX_SUBJECTS_PER_DAY,
@@ -582,18 +601,24 @@ export function computeStudyPlan(
   // --- capacità giorno per giorno -------------------------------------
   const ctxCal = { phaseOf: calendar?.phaseOf || null, lectureHoursOf: calendar?.lectureHoursOf || null };
   const safePct = Number.isFinite(Number(loadAdjustmentPct)) ? Math.max(-50, Math.min(0, Number(loadAdjustmentPct))) : 0;
+  const isRecoveryDay = recoveryDay === true;
   const routine = routineReviewLoad(materie, todayKey, horizonKey, reviewMinutes);
   const capacity = [];
   const avail = [];
+  let baseToday = 0;
   for (let d = 0; d <= horizon; d += 1) {
     const k = addDaysToDateOnly(todayKey, d);
-    let c = capacityForDate(k, calibration, ctxCal);
-    if (d === 0) c = c * (1 + safePct / 100);
+    const rawC = capacityForDate(k, calibration, ctxCal);
+    let c = rawC;
+    if (d === 0) {
+      baseToday = round2(rawC);
+      c = rawC * (1 + safePct / 100);
+      if (isRecoveryDay) c = Math.min(c, rawC * 0.35);
+    }
     capacity.push(round2(c));
     avail.push(Math.max(0, c - (d === 0 ? 0 : routine.get(k) || 0)));
   }
   const capToday = capacity[0];
-  const baseToday = safePct !== 0 ? round2(capToday / (1 + safePct / 100)) : capToday;
 
   // --- ripassi dovuti oggi ---------------------------------------------
   const rev = reviewsToday(materie, todayKey, reviewMinutes);
@@ -717,15 +742,16 @@ export function computeStudyPlan(
   const pressioneDaAltri = subjects.map(() => false);
   const perSubject = subjects.map((s) => {
     const mine = jobs.map((j, k) => ({ j, k })).filter(({ j }) => j.si === s.index);
-    const oggi = { sintesi: 0, studio: 0, finale: 0 };
+    const oggi = { sintesi: 0, studio: 0, esercizi: 0, finale: 0 };
     mine.forEach(({ j, k }) => {
       if (j.kind === 'S') oggi.sintesi += todayAlloc[k];
       else if (j.kind === 'T') oggi.studio += todayAlloc[k];
+      else if (j.kind === 'E') oggi.esercizi += todayAlloc[k];
       else oggi.finale += todayAlloc[k];
     });
     const lessonToday = lessonBySubject.get(s.id) || 0;
-    const target = oggi.sintesi + oggi.studio + oggi.finale;
-    const doneStudio = s.done.sintesi + s.done.studio;
+    const target = oggi.sintesi + oggi.studio + oggi.esercizi + oggi.finale;
+    const doneStudio = s.done.sintesi + s.done.studio + s.done.esercizi;
     const ratio = ratioBySubject[s.index];
     let status;
     if (s.frozen) status = PLAN_STATUS.CONGELATA;
@@ -733,7 +759,7 @@ export function computeStudyPlan(
     else if (!Number.isFinite(s.deadlineDay)) status = PLAN_STATUS.ATTENZIONE;
     else {
       status = statusFromPlanRatio(ratio);
-      const tolleranza = Math.max(LATE_TOLERANCE_HOURS, 0.02 * (s.sintesiStart + s.studioStart));
+      const tolleranza = Math.max(LATE_TOLERANCE_HOURS, 0.02 * (s.sintesiStart + s.studioStart + s.eserciziStart));
       if (edf.lateStudy[s.index] > tolleranza) status = PLAN_STATUS.CRITICO;
       else {
         // V42 — il SUO lavoro chiude in tempo seguendo il piano: il carico
@@ -775,9 +801,10 @@ export function computeStudyPlan(
       prereqBloccanti: s.prereq.bloccanti.map((b) => ({ nome: b.course.nome, dataKey: b.dataKey, materiaId: b.materia?.id || null })),
       prereqPianificate: s.prereq.pianificate.map((b) => ({ nome: b.course.nome, dataKey: b.dataKey, materiaId: b.materia?.id || null, inAttesaEsito: !!b.inAttesaEsito })),
       missingPrereqNames: s.prereq.bloccanti.map((b) => b.course.nome),
-      hoursRemaining: round2(s.sintesiNow + s.studioNow),
+      hoursRemaining: round2(s.sintesiNow + s.studioNow + s.eserciziNow),
       sintesiHours: s.sintesiNow,
       studioHours: s.studioNow,
+      eserciziHours: s.eserciziNow,
       finalReviewHours: round2(s.finali.reduce((sum, f) => sum + f.hours, 0)),
       finalReviewWindows: s.finali,
       // In sovraccarico il "minimo per restare in tempo" supera la giornata:
@@ -787,11 +814,13 @@ export function computeStudyPlan(
       todayTargetHours: round2(target),
       todaySintesiHours: round2(oggi.sintesi),
       todayStudioHours: round2(oggi.studio),
+      todayEserciziHours: round2(oggi.esercizi),
       todayFinalReviewHours: round2(oggi.finale),
       todayLessonHours: round2(lessonToday),
       doneTodayHours: round2(doneStudio + Math.min(s.done.ripasso, oggi.finale)),
       doneTodaySintesiHours: round2(s.done.sintesi),
-      doneTodayStudioHours: round2(s.done.studio),
+      doneTodayStudioHours: round2(s.done.studio + (s.eserciziNow > EPS ? 0 : s.done.esercizi)),
+      doneTodayEserciziHours: round2(s.eserciziNow > EPS ? s.done.esercizi : 0),
       doneTodayRipassoHours: round2(s.done.ripasso),
       remainingTodayHours: round2(Math.max(0, target - doneStudio - Math.min(s.done.ripasso, oggi.finale))),
       finePrevistaDateKey: fs != null && (s.haLavoro || s.finali.length) ? addDaysToDateOnly(todayKey, fs) : null,
@@ -818,7 +847,7 @@ export function computeStudyPlan(
       return sa.deadlineDay - sb.deadlineDay || b.todayMinHours - a.todayMinHours || b.todayTargetHours - a.todayTargetHours;
     });
   const studyTarget = oggiMaterie.reduce((sum, p) => sum + p.todayTargetHours, 0);
-  const doneTotal = subjects.reduce((sum, s) => sum + s.done.sintesi + s.done.studio + s.done.ripasso + s.done.altro, 0);
+  const doneTotal = subjects.reduce((sum, s) => sum + s.done.sintesi + s.done.studio + s.done.esercizi + s.done.ripasso + s.done.altro, 0);
   const top = oggiMaterie[0] || null;
   const monotaskActive = !!top && monotaskCandidate && top.materiaId === edfFirst?.id && top.todayTargetHours >= 0.8 * Math.max(EPS, studyTarget);
 
@@ -865,8 +894,8 @@ export function computeStudyPlan(
 export function timelineDayTotals(day) {
   const out = new Map();
   (day?.items || []).forEach((it) => {
-    const prev = out.get(it.materiaId) || { S: 0, T: 0, F: 0 };
-    prev[it.kind] = round2(prev[it.kind] + it.hours);
+    const prev = out.get(it.materiaId) || { S: 0, T: 0, E: 0, F: 0 };
+    prev[it.kind] = round2((prev[it.kind] || 0) + it.hours);
     out.set(it.materiaId, prev);
   });
   return out;

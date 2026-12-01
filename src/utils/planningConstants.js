@@ -49,3 +49,10 @@ export const HOURS_PER_CFU = 15;
  * argomenti chiusi.
  */
 export const DEFAULT_PAGES_PER_HOUR = 6;
+
+/**
+ * V45 — Durata media di fallback per completare UN esercizio, in minuti.
+ * Vive qui (modulo foglia) così sia `calibration.js` sia `sintesiEngine.js`
+ * possono importarla senza creare dipendenze circolari.
+ */
+export const DEFAULT_EXERCISE_MINUTES = 15;

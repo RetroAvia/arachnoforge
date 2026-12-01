@@ -41,7 +41,13 @@ export const AI_NOTES_CURRENT_CHARS = 3000;
 
 export const NOTE_MODE = { SOSTITUISCI: 'SOSTITUISCI', AGGIUNGI: 'AGGIUNGI' };
 
-/** Le sezioni degli appunti, nell'ordine. */
+export const NOTE_DENSITY = {
+  ESSENZIALE: 'ESSENZIALE',
+  SCRITTO: 'SCRITTO',
+  COMPLETO: 'COMPLETO'
+};
+
+/** Le sezioni degli appunti, nell'ordine (formato Completo). */
 export const NOTE_SECTIONS = [
   { titolo: 'In breve', regola: '2-3 righe: di cosa si tratta e perché conta.' },
   { titolo: 'Concetti chiave', regola: 'elenco puntato, una idea per punto.' },
@@ -56,6 +62,71 @@ export const NOTE_SECTIONS = [
   { titolo: 'Domande d’esame', regola: '4-6 domande probabili, ognuna con la risposta attesa in una riga dopo "→".' },
   { titolo: 'Collegamenti', regola: 'con gli altri argomenti del corso.' }
 ];
+
+export const NOTE_DENSITY_META = {
+  [NOTE_DENSITY.ESSENZIALE]: {
+    id: NOTE_DENSITY.ESSENZIALE,
+    label: 'Scheda Rapida',
+    hint: 'Compatta (~1.600 car.): solo formule, ipotesi, nucleo, errori e 3 domande flash. Ideale per materie dense (Ingegneria).',
+    targetChars: 1600,
+    batchSuggested: 10,
+    sections: [
+      {
+        titolo: 'Formulario & Ipotesi',
+        regola: 'equazioni principali con unità [SI] e significato dei simboli; ipotesi di validità (es. incomprimibile, stazionario, linearizzato).'
+      },
+      {
+        titolo: 'Nucleo & Metodo',
+        regola: 'massimo 5 punti telegrafici: idea fisica, passaggi logici chiave o schema di calcolo.'
+      },
+      {
+        titolo: 'Trappole d’esame',
+        regola: '2-3 errori frequenti, segni o casi limite che il docente chiede.'
+      },
+      {
+        titolo: '3 Domande flash',
+        regola: 'esattamente 3 domande secche tipo "Domanda → Risposta sintetica in 1 riga" per richiamo attivo immediato.'
+      }
+    ]
+  },
+  [NOTE_DENSITY.SCRITTO]: {
+    id: NOTE_DENSITY.SCRITTO,
+    label: 'Focus Scritto',
+    hint: 'Operativa (~2.200 car.): formulario, procedimento passo-passo, 1 esempio tipo ed errori di calcolo.',
+    targetChars: 2200,
+    batchSuggested: 8,
+    sections: [
+      {
+        titolo: 'Formulario & Ipotesi',
+        regola: 'equazioni chiave con unità di misura, simboli e condizioni d’uso.'
+      },
+      {
+        titolo: 'Procedimento risolutivo',
+        regola: 'sequenza numerata di passi operativi per risolvere i problemi d’esame.'
+      },
+      {
+        titolo: 'Esempio tipo',
+        regola: 'un esercizio tipico breve con impostazione, passaggi essenziali e risultato con unità.'
+      },
+      {
+        titolo: 'Trappole di calcolo',
+        regola: 'errori di segno, conversioni o ipotesi dimenticate.'
+      },
+      {
+        titolo: '3 Domande flash',
+        regola: '3 domande pratiche o di verifica metodo "Domanda → Risposta sintetica".'
+      }
+    ]
+  },
+  [NOTE_DENSITY.COMPLETO]: {
+    id: NOTE_DENSITY.COMPLETO,
+    label: 'Completo Orale',
+    hint: 'Estesa (~4.500 car.): tutte le 9 sezioni incluse definizioni estese, esempio e collegamenti.',
+    targetChars: AI_NOTES_TARGET_CHARS,
+    batchSuggested: AI_NOTES_BATCH_SUGGESTED,
+    sections: NOTE_SECTIONS
+  }
+};
 
 /* ------------------------------------------------------------------ *
  * CODICI E ALBERO
@@ -133,12 +204,14 @@ function riga(testo) {
  * @param {Array}  a.sfide         gli argomenti scelti (in ordine)
  * @param {boolean} [a.migliora]   includi gli appunti attuali da migliorare
  * @param {{label:string, haScritto:boolean, haOrale:boolean}} [a.formato] formatoMeta della materia
+ * @param {'ESSENZIALE'|'SCRITTO'|'COMPLETO'} [a.density] livello di sintesi richiesto
  */
-export function buildAiNotesPrompt({ materia, sfide, migliora = false, formato = null }) {
+export function buildAiNotesPrompt({ materia, sfide, migliora = false, formato = null, density = NOTE_DENSITY.COMPLETO }) {
   const tutte = Array.isArray(materia?.sfide) ? materia.sfide : [];
   const codici = nodeCodes(tutte);
   const scelti = (Array.isArray(sfide) ? sfide : []).filter((s) => s && codici.has(s.id));
   const nomeMateria = riga(materia?.nome) || 'la materia';
+  const dMeta = NOTE_DENSITY_META[density] || NOTE_DENSITY_META[NOTE_DENSITY.COMPLETO];
 
   let esame = '';
   if (formato) {
@@ -164,12 +237,12 @@ export function buildAiNotesPrompt({ materia, sfide, migliora = false, formato =
     return parti.join('\n');
   });
 
-  const sezioni = NOTE_SECTIONS.map((x) => `   ## ${x.titolo} — ${x.regola}`).join('\n');
+  const sezioni = dMeta.sections.map((x) => `   ## ${x.titolo} — ${x.regola}`).join('\n');
 
   return [
     `Sei un tutor universitario esperto. Ti allego il mio materiale di studio di ${nomeMateria} (slide, libro, dispense o appunti a mano). Da questo materiale prepara gli APPUNTI DI STUDIO di ciascuno degli argomenti elencati sotto.`,
     '',
-    'A cosa servono: li studio e li ripasso io, e li legge la mia app di studio per farmi domande di richiamo attivo, interrogazioni orali simulate e per correggere le mie risposte. Devono essere completi su ciò che serve all’esame ma compatti: niente frasi di riempimento, niente introduzioni generiche.',
+    'A cosa servono: li studio e li ripasso io, e li legge la mia app di studio per farmi domande di richiamo attivo, interrogazioni orali simulate e per correggere le mie risposte. Sii chirurgico ed essenziale su ciò che serve all’esame: niente frasi di riempimento, niente introduzioni generiche.',
     '',
     esame,
     '',
@@ -187,7 +260,7 @@ export function buildAiNotesPrompt({ materia, sfide, migliora = false, formato =
     sezioni,
     "4. Dopo l'ultimo argomento, una riga con @@FINE",
     '5. Formule in testo leggibile, senza LaTeX: simboli Unicode (² ³ √ ∫ ∑ ∏ ∂ ∇ Δ ≤ ≥ ≠ ≈ → ∞ · × ±, lettere greche α β γ θ λ μ σ ω), frazioni come (a + b)/(c·d), pedici con _ (v_0, x_i). Solo se una formula resterebbe illeggibile, LaTeX fra $ e $.',
-    `6. Al massimo circa ${AI_NOTES_TARGET_CHARS} caratteri per argomento: se il materiale è di più, tieni ciò che serve all’esame.`,
+    `6. Al massimo circa ${dMeta.targetChars} caratteri per argomento: denso, schematico e orientato all’esame (niente muri di testo).`,
     '7. Usa SOLO il materiale allegato. Se per un argomento non basta, scrivi [DA COMPLETARE] in "In breve" con cosa manca, e non inventare formule, valori o definizioni.',
     '8. Italiano, con la notazione e i nomi usati dal docente.',
     '',
@@ -323,4 +396,63 @@ export function mergeNote(attuale, nuovo, mode = NOTE_MODE.SOSTITUISCI) {
   if (!n) return a;
   if (mode === NOTE_MODE.AGGIUNGI && a) return `${a}\n\n${n}`;
   return n;
+}
+
+function classifyNoteSection(title) {
+  const t = String(title || '').toLowerCase();
+  if (/formul|equazion|relazion/.test(t)) return 'formula';
+  if (/trappol|error|attenzion|critic/.test(t)) return 'warning';
+  if (/domand|flash|quesit/.test(t)) return 'qa';
+  return 'default';
+}
+
+/**
+ * Scompone gli appunti markdown (`## Sezione`) in blocchi strutturati
+ * per la visualizzazione leggibile nel drawer di QuantumHub.
+ */
+export function parseNoteSections(noteText) {
+  const text = cleanNoteText(noteText);
+  if (!text) return [];
+  const lines = text.split('\n');
+  const sections = [];
+  let cur = null;
+
+  lines.forEach((line) => {
+    const m = line.match(/^##\s+(.+)$/);
+    if (m) {
+      if (cur) sections.push({ ...cur, body: cur.lines.join('\n').trim() });
+      const title = m[1].trim();
+      cur = { title, kind: classifyNoteSection(title), lines: [] };
+      return;
+    }
+    if (!cur) cur = { title: '', kind: 'default', lines: [] };
+    cur.lines.push(line);
+  });
+  if (cur) sections.push({ ...cur, body: cur.lines.join('\n').trim() });
+
+  return sections
+    .map(({ title, kind, body }) => ({ title, kind, body }))
+    .filter((s) => s.body.length > 0);
+}
+
+/**
+ * Estrae domande flash (`Domanda → Risposta`) già presenti negli appunti
+ * per generare un quiz attivo istantaneo a 0 chiamate API.
+ */
+export function extractFlashQuestionsFromNotes(noteText) {
+  const text = cleanNoteText(noteText);
+  if (!text) return [];
+  const out = [];
+  text.split('\n').forEach((raw) => {
+    const line = raw.replace(/^[\s\-*•\d.)]+/, '').trim();
+    if (!line || line.startsWith('#')) return;
+    const m = line.match(/^(.{6,}?)\s*(?:→|->)\s*(.{2,})$/);
+    if (!m) return;
+    const domanda = m[1].trim();
+    const traccia = m[2].trim();
+    if (domanda && traccia) {
+      out.push({ domanda, traccia, tipo: 'flash-appunti' });
+    }
+  });
+  return out.slice(0, 8);
 }

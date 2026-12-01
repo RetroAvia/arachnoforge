@@ -1,5 +1,6 @@
 import { daysUntilDateOnly, addDaysToDateOnly, todayDateOnlyKey } from './dateUtils.js';
 import { nodeWorkBreakdown } from './sintesiEngine.js';
+import { parentIdsSet, isContainerBoss } from './skillTree.js';
 import { HOURS_PER_NODE_DAY, HOURS_PER_CFU } from './planningConstants.js';
 
 // V38.0 — le due costanti vivono ora in un modulo foglia condiviso
@@ -64,24 +65,18 @@ function resolveCalibration(calibration) {
  * stata toccata. Un nodo senza fonti e senza pagine si comporta
  * esattamente come in V37.
  */
-export function nodeBudgetHours(sfida, calibration = null) {
+export function nodeBudgetHours(sfida, calibration = null, opts = {}) {
   // V42 — la calibrazione passa intera: ritmi e rese PER TIPO di fonte
   // vivono lì dentro, e sintesiEngine sa risolverla da solo.
-  return nodeWorkBreakdown(sfida, calibration).oreTotali;
+  return nodeWorkBreakdown(sfida, calibration, opts).oreTotali;
 }
 
 /**
  * Ore ancora DAVANTI su un nodo — diverso dal budget totale non appena
  * una parte della sintesi è già stata fatta.
- *
- * Distinzione necessaria da quando esistono le fonti: un nodo con 200
- * pagine di libro di cui 150 già snellite ha ancora il budget pieno
- * (il nodo, da zero, costa quello) ma un residuo molto più piccolo. È
- * il residuo che deve guidare le proiezioni, altrimenti il piano non si
- * accorcia mai mentre lavori.
  */
-export function nodeRemainingBudgetHours(sfida, calibration = null) {
-  return nodeWorkBreakdown(sfida, calibration).oreResidue;
+export function nodeRemainingBudgetHours(sfida, calibration = null, opts = {}) {
+  return nodeWorkBreakdown(sfida, calibration, opts).oreResidue;
 }
 
 /**
@@ -113,9 +108,10 @@ export function computeRemainingHours(materia, calibration = null) {
   // quelle di sintesi. Toglierle qui entrambe, come faceva la V37,
   // scontava due volte il lavoro di snellimento già fatto: le sue ore
   // sparivano dal piano pur essendo già contate in pagine.
+  const pSet = parentIdsSet(sfide);
   return sfide
     .filter((s) => s && s.status !== 'COMPLETED')
-    .reduce((sum, s) => sum + nodeRemainingBudgetHours(s, calibration), 0);
+    .reduce((sum, s) => sum + nodeRemainingBudgetHours(s, calibration, { containerBoss: isContainerBoss(s, pSet) }), 0);
 }
 
 /**
@@ -180,17 +176,18 @@ export function computeEstimatedCompletion(materia, calibration = null) {
     };
   }
 
-  const rawHoursNeeded = incomplete.reduce((sum, s) => sum + Math.max(0.5, Number(s.oreStimate) || 0), 0);
-  // V36.0 — le ore residue sono quelle DICHIARATE corrette dal tuo bias
-  // storico: se finora ogni nodo ti è costato il 40% in più di quanto
-  // avevi stimato, la proiezione lo sa e smette di essere ottimistica.
-  // V37.0 — e dove le pagine sono dichiarate, non si corregge più una
-  // stima: si calcolano le ore dal ritmo reale (vedi nodeBudgetHours).
-  // V38.0 — residuo e non budget pieno: un nodo con 150 delle sue 200
-  // pagine di libro già snellite deve accorciare la Fine Prevista
-  // mentre ci lavori, non solo quando lo chiudi.
+  const pSet = parentIdsSet(sfide);
+  const rawHoursNeeded = incomplete.reduce(
+    (sum, s) => sum + (isContainerBoss(s, pSet) ? 0 : Math.max(0.5, Number(s.oreStimate) || 0)),
+    0
+  );
   const totalHoursNeeded =
-    Math.round(incomplete.reduce((sum, s) => sum + nodeRemainingBudgetHours(s, calibration), 0) * 100) / 100;
+    Math.round(
+      incomplete.reduce(
+        (sum, s) => sum + nodeRemainingBudgetHours(s, calibration, { containerBoss: isContainerBoss(s, pSet) }),
+        0
+      ) * 100
+    ) / 100;
   const totalDaysNeeded = Math.max(1, Math.ceil(totalHoursNeeded / hoursPerDay));
   const dateKey = addDaysToDateOnly(todayDateOnlyKey(), totalDaysNeeded);
   return { done: false, remaining, dateKey, totalDaysNeeded, totalHoursNeeded, rawHoursNeeded };

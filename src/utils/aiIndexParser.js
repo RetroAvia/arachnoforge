@@ -40,6 +40,7 @@ const NAME_KEYS = ['nome', 'capitolo', 'titolo', 'title', 'name'];
 const OBJ_KEYS = ['obiettivo', 'descrizione', 'description', 'summary', 'note'];
 const DIFF_KEYS = ['difficolta', 'difficoltà', 'difficulty', 'livello'];
 const HOURS_KEYS = ['ore', 'oreStimate', 'ore_stimate', 'hours', 'durataOre'];
+const EXERCISES_KEYS = ['eserciziMinimi', 'esercizi_minimi', 'esercizi', 'exercises', 'minExercises'];
 const CHILDREN_KEYS = ['sottoargomenti', 'figli', 'children', 'subitems', 'argomenti', 'nodi', 'sottocapitoli'];
 const ROOT_KEYS = ['nodes', 'capitoli', 'indice', 'index', 'argomenti', 'materie', 'chapters'];
 
@@ -51,15 +52,19 @@ export const AI_INDEX_EXAMPLE = JSON.stringify(
     {
       nome: 'Meccanica Razionale',
       sottoargomenti: [
-        'Cinematica del punto materiale',
-        { nome: 'Dinamica del corpo rigido', difficolta: 'HARD', ore: 8 },
-        { nome: 'Equazioni di Lagrange', difficolta: 'HARD' }
+        { nome: 'Cinematica del punto materiale', ore: 3, eserciziMinimi: 6 },
+        { nome: 'Dinamica del corpo rigido', difficolta: 'HARD', ore: 8, eserciziMinimi: 10 },
+        { nome: 'Equazioni di Lagrange', difficolta: 'HARD', eserciziMinimi: 8 }
       ]
     },
     {
       nome: 'Termodinamica Applicata',
       obiettivo: 'Cicli termodinamici e trasmissione del calore',
-      sottoargomenti: ['Primo principio', 'Secondo principio', 'Scambiatori di calore']
+      sottoargomenti: [
+        { nome: 'Primo principio', ore: 3, eserciziMinimi: 5 },
+        'Secondo principio',
+        { nome: 'Scambiatori di calore', ore: 4, eserciziMinimi: 6 }
+      ]
     }
   ],
   null,
@@ -67,18 +72,23 @@ export const AI_INDEX_EXAMPLE = JSON.stringify(
 );
 
 /**
- * V41 — Prompt pronto da copiare nell'IA esterna insieme alla foto
- * dell'indice. Chiede esattamente il formato che questo parser legge.
+ * V41 / V45 — Prompt pronto da copiare nell'IA esterna insieme alla foto
+ * dell'indice. Chiede esattamente il formato che questo parser legge, inclusa
+ * la stima degli `eserciziMinimi` indispensabili per gli argomenti operativi.
  */
-export function buildAiIndexPrompt(materiaNome = '') {
+export function buildAiIndexPrompt(materiaNome = '', { haScritto = true } = {}) {
   const oggetto = materiaNome ? `di ${materiaNome}` : 'universitario';
+  const esHint = haScritto
+    ? '- per gli argomenti pratici/di calcolo che richiedono esercizi o temi d’esame per passare la prova scritta, aggiungi "eserciziMinimi" (intero >= 0: numero minimo di esercizi indispensabili da svolgere; ometti o metti 0 per gli argomenti puramente teorici).'
+    : '- se qualche sottoargomento prevede comunque esercitazioni o problemi pratici, aggiungi "eserciziMinimi" (intero >= 0; ometti o metti 0 per la sola teoria).';
   return [
     `Ti allego la foto dell'indice di un libro ${oggetto}. Trascrivilo in JSON, senza testo prima o dopo.`,
     'Formato: un array di capitoli. Ogni capitolo è {"nome": "...", "sottoargomenti": [...]}; ogni sottoargomento è una stringa, oppure un oggetto {"nome": "...", "sottoargomenti": [...]} se ha a sua volta dei sottoparagrafi.',
     'Regole:',
     "- usa i titoli come sono scritti nell'indice, senza i numeri di pagina;",
     "- non aggiungere argomenti che nell'indice non ci sono;",
-    '- solo se riesci a stimarlo, aggiungi ai sottoargomenti più impegnativi "difficolta": "EASY", "MEDIUM" o "HARD" e "ore" (ore di studio previste).'
+    '- solo se riesci a stimarlo, aggiungi ai sottoargomenti più impegnativi "difficolta": "EASY", "MEDIUM" o "HARD" e "ore" (ore di studio previste);',
+    esHint
   ].join('\n');
 }
 
@@ -142,7 +152,7 @@ function normalizeNode(raw) {
   if (typeof raw === 'string') {
     const nome = raw.trim();
     if (!nome) return null;
-    return { nome, obiettivo: '', difficulty: normalizeDifficulty(undefined, nome), oreStimate: null, children: [] };
+    return { nome, obiettivo: '', difficulty: normalizeDifficulty(undefined, nome), oreStimate: null, eserciziMinimi: 0, children: [] };
   }
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
 
@@ -160,10 +170,14 @@ function normalizeNode(raw) {
   const hoursNum = Number(hoursRaw);
   const oreStimate = Number.isFinite(hoursNum) && hoursNum > 0 ? Math.round(hoursNum * 2) / 2 : null; // arrotonda a step di 0.5h
 
+  const exRaw = pickField(raw, EXERCISES_KEYS);
+  const exNum = Number(exRaw);
+  const eserciziMinimi = Number.isFinite(exNum) && exNum > 0 ? Math.min(500, Math.round(exNum)) : 0;
+
   const childrenRaw = pickField(raw, CHILDREN_KEYS);
   const children = Array.isArray(childrenRaw) ? childrenRaw.map(normalizeNode).filter(Boolean) : [];
 
-  return { nome, obiettivo, difficulty, oreStimate, children };
+  return { nome, obiettivo, difficulty, oreStimate, eserciziMinimi, children };
 }
 
 function countNodes(tree) {
@@ -274,8 +288,18 @@ export function flattenAiIndexTree(tree) {
       fonti: [],
       pagineAppunti: 0,
       appuntiCompleti: false,
+      pagineAppuntiPreviste: 0,
       focusMinutesSintesi: 0,
       focusMinutesStudio: 0,
+      minutiEsercizi: 0,
+      minutiRipasso: 0,
+      oreEffettiveStudio: null,
+      eserciziMinimi: Number(node.eserciziMinimi) > 0 ? Math.min(500, Math.round(Number(node.eserciziMinimi))) : 0,
+      esercizi: [],
+      ripassi: [],
+      quizEsiti: [],
+      tecniche: [],
+      sintesiManuale: [],
       tentativiSuccessi: 0,
       tentativiFalliti: 0
     });

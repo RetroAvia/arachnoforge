@@ -25,7 +25,11 @@ export const INTENT = {
   /** Apre il drawer Spider-Sense nel Web-Matrix. */
   WEBMATRIX_SPIDER_SENSE: 'webmatrix:spider-sense',
   /** Porta alla sezione backup di Karen OS Settings. */
-  SETTINGS_BACKUP: 'settings:backup'
+  SETTINGS_BACKUP: 'settings:backup',
+  /** V45 — Apre la modale di registrazione sessione manuale offline. */
+  OPEN_MANUAL_SESSION: 'modal:manual-session',
+  /** V45 — Apre il K.A.R.E.N. Intelligence Bridge (Dossier & Patch). */
+  OPEN_INTELLIGENCE_BRIDGE: 'modal:intelligence-bridge'
 };
 
 export function requestIntent(name, payload = true) {

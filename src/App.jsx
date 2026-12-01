@@ -281,7 +281,7 @@ function Shell() {
         // `.af-viewport` (index.css) con `max(…, env(safe-area-*))`: due
         // fonti in conflitto azzeravano il gutter su ogni dispositivo
         // senza notch. Qui resta solo il padding superiore.
-        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport pt-6 md:pt-9 transition-shadow duration-500 relative ${
+        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport pt-4 lg:pt-8 transition-shadow duration-500 relative ${
           // V36.0 — vedi .af-fatigued in index.css: il segnale di fatica
           // resta (vignette + bordo interno) ma smette di desaturare e
           // scurire l'INTERA pagina, cioè di rendere più difficile leggere
@@ -289,7 +289,7 @@ function Shell() {
           derived.fatigued ? 'af-fatigued' : ''
         }`}
       >
-        <div className="max-w-[1320px] mx-auto pt-12 lg:pt-0">
+        <div className="max-w-[1320px] mx-auto pt-14 lg:pt-0">
           <KarenTrophyBridge />
           <MaxCarnageBanner />
           <PageErrorBoundary key={currentPage} onRecover={() => navigate(ROUTES.MISSION_CONTROL)}>
