@@ -33,6 +33,48 @@ export default function FocusZenOverlay({
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [pulseFeedback, setPulseFeedback] = useState('');
+  const [wakeLockActive, setWakeLockActive] = useState(false);
+
+  // V46.1 — Screen Wake Lock per tenere acceso lo schermo dell'iPad sul leggio.
+  useEffect(() => {
+    if (!open || isPaused) return undefined;
+    if (typeof navigator === 'undefined' || !navigator.wakeLock || typeof navigator.wakeLock.request !== 'function') {
+      return undefined;
+    }
+    let sentinel = null;
+    let cancelled = false;
+
+    const acquire = async () => {
+      try {
+        sentinel = await navigator.wakeLock.request('screen');
+        if (cancelled) {
+          sentinel.release().catch(() => {});
+          return;
+        }
+        setWakeLockActive(true);
+        sentinel.addEventListener?.('release', () => {
+          if (!cancelled) setWakeLockActive(false);
+        });
+      } catch {
+        if (!cancelled) setWakeLockActive(false);
+      }
+    };
+
+    acquire();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled) acquire();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      setWakeLockActive(false);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (sentinel) sentinel.release().catch(() => {});
+    };
+  }, [open, isPaused]);
+  const showWakeBadge = open && !isPaused && wakeLockActive;
 
   useEffect(() => {
     if (!open) return undefined;
@@ -79,6 +121,11 @@ export default function FocusZenOverlay({
           <span className="uppercase tracking-[0.14em] font-semibold">
             Focus Zen{isOverdrive ? ' · Overdrive' : isPaused ? ' · In pausa' : ''}
           </span>
+          {showWakeBadge && (
+            <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+              Schermo attivo
+            </span>
+          )}
         </div>
         <button type="button" onClick={onClose} className={`${BTN_GHOST} ${BTN_SM}`}>
           <Icon name="minimize" className="w-4 h-4" />

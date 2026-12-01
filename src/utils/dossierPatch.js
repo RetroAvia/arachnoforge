@@ -16,6 +16,7 @@ import { createSfida } from './skillTree.js';
 import { DIFFICULTY } from './xpEngine.js';
 import { computeNodeTelemetry, indexStarLogBySfida } from './nodeTelemetry.js';
 import { materiaWorkBreakdown } from './sintesiEngine.js';
+import { buildPreExamChecklist } from './errorNotebook.js';
 
 export const PATCH_SCHEMA_VERSION = 'arachnoforge-patch-v1';
 
@@ -76,8 +77,11 @@ export function buildAcademicDossier(state, derived = null, { todayKey = todayDa
     materie: active.map((m) => {
       const q = quotaById.get?.(m.id) || null;
       const work = materiaWorkBreakdown(m, cal);
+      const checklist = buildPreExamChecklist(m);
       const sfide = (Array.isArray(m.sfide) ? m.sfide : []).filter(Boolean).map((s) => {
         const tel = computeNodeTelemetry(s, { calibration: cal, materia: m, todayKey, sessionStats: statsBySfida.get(s.id) || null });
+        const relatedCount = Array.isArray(s.relatedNodes) ? s.relatedNodes.length : 0;
+        const remindersCount = Array.isArray(s.examReminders) ? s.examReminders.filter((r) => r && !r.done).length : 0;
         return {
           sfidaId: s.id,
           nome: s.nome,
@@ -91,9 +95,15 @@ export function buildAcademicDossier(state, derived = null, { todayKey = todayDa
           friction: tel.friction.level,
           frictionScore: tel.friction.score,
           retrievabilityToday: tel.memory.retrievabilityToday,
-          retrievabilityAtExam: tel.memory.retrievabilityAtExam
+          retrievabilityAtExam: tel.memory.retrievabilityAtExam,
+          ...(relatedCount > 0 ? { relatedCount } : {}),
+          ...(remindersCount > 0 ? { remindersCount } : {})
         };
       });
+      const activeReminders = checklist.reminders
+        .filter((r) => !r.done)
+        .slice(0, 15)
+        .map((r) => ({ sfidaId: r.sfidaId, text: r.text, pinned: !!r.pinned }));
       return {
         materiaId: m.id,
         nome: m.nome,
@@ -110,13 +120,17 @@ export function buildAcademicDossier(state, derived = null, { todayKey = todayDa
           studioResiduo: work.oreStudioResidue,
           eserciziResidui: work.oreEserciziResidue
         },
+        ...(checklist.topErrors.length > 0
+          ? { topErrors: checklist.topErrors.map(({ id, label, count }) => ({ id, label, count })) }
+          : {}),
+        ...(activeReminders.length > 0 ? { examRemindersActive: activeReminders } : {}),
         sfide
       };
     })
   };
 
   const lines = [
-    '# ArachnoForge — Dossier Accademico Strategico (V45)',
+    '# ArachnoForge — Dossier Accademico Strategico (V46)',
     '',
     'Agisci come tutor universitario esperto di pianificazione, FSRS e carico cognitivo.',
     'Analizza il profilo accademico JSON qui sotto (materie attive, nodi, ritardi, attrito, esercizi e ritmi reali calibrati) e proponi:',

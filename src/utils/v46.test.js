@@ -31,6 +31,8 @@ import {
   computeMateriaErrorStats,
   buildPreExamChecklist
 } from './errorNotebook.js';
+import { buildAcademicDossier } from './dossierPatch.js';
+import { buildPreExamSheetMarkdown, buildPreExamSheetHtml } from './examSheetExport.js';
 import reducer from '../state/reducer.js';
 import { addDaysToDateOnly, todayDateOnlyKey } from './dateUtils.js';
 
@@ -328,5 +330,83 @@ describe('V46 · 4. Reducer Actions, Note d’Esame & Autopilot Recovery', () =>
     const recoveryPlan = computeStudyPlan(st.materie, { todayKey: todayDateOnlyKey(), recoveryDay: true });
     assert.ok(recoveryPlan.today.capacityHours < normalPlan.today.capacityHours);
     assert.equal(Math.round((recoveryPlan.today.capacityHours / normalPlan.today.capacityHours) * 100), 35);
+  });
+});
+
+describe('V46.1 · 5. Sessione Manuale, Dossier V46 & Foglio Pre-Esame', () => {
+  test('LOG_MANUAL_SESSION aggiorna fonti ereditate sul Boss, salva errorTags + examReminderText e UNDO ripristina', () => {
+    const fonte = createFonte({ tipo: 'LIBRO', pagine: 20, pagineFatte: 2 });
+    const boss = { ...createSfida({ nome: 'Cap. Turbolenza', fonti: [fonte] }), id: 'b1' };
+    const child = { ...createSfida({ nome: 'Strato limite', parentId: 'b1' }), id: 'c1' };
+    const st = mkState([{ id: 'm1', nome: 'Aerodinamica', cfu: 9, sfide: [boss, child] }]);
+    const snap = { profile: st.profile, materie: st.materie, starLog: st.starLog, dailyPatrols: st.dailyPatrols };
+
+    const afterSintesi = reducer(st, {
+      type: 'LOG_MANUAL_SESSION',
+      payload: {
+        dateKey: todayDateOnlyKey(),
+        hour: 10,
+        focusMinutes: 45,
+        materiaId: 'm1',
+        sfidaId: 'c1',
+        sourceOwnerId: 'b1',
+        workMode: WORK_MODE.SINTESI,
+        pagineFonte: 6,
+        pagineAppuntiProdotte: 2,
+        examReminderText: 'Attenzione a Re critico su lastra piana'
+      }
+    });
+
+    assert.equal(afterSintesi.materie[0].sfide[0].fonti[0].pagineFatte, 8);
+    assert.equal(afterSintesi.materie[0].sfide[0].pagineAppunti, 2);
+    assert.equal(afterSintesi.materie[0].sfide[1].focusMinutes, 45);
+    assert.equal(afterSintesi.materie[0].sfide[1].examReminders.length, 1);
+
+    const afterEx = reducer(afterSintesi, {
+      type: 'LOG_MANUAL_SESSION',
+      payload: {
+        dateKey: todayDateOnlyKey(),
+        hour: 11,
+        focusMinutes: 30,
+        materiaId: 'm1',
+        sfidaId: 'c1',
+        workMode: WORK_MODE.ESERCIZI,
+        eserciziFatti: 5,
+        eserciziCorretti: 3,
+        errorTags: [ERROR_TAGS.IPOTESI, ERROR_TAGS.UNITA]
+      }
+    });
+    assert.deepEqual(afterEx.materie[0].sfide[1].esercizi[0].errorTags, ['IPOTESI', 'UNITA']);
+
+    const undone = reducer(afterSintesi, { type: 'UNDO_MANUAL_SESSION', payload: { previousStateSnapshot: snap } });
+    assert.equal(undone.materie[0].sfide[0].fonti[0].pagineFatte, 2);
+    assert.equal(undone.materie[0].sfide[1].examReminders.length, 0);
+  });
+
+  test('buildAcademicDossier include topErrors, examRemindersActive e contatori nodo V46', () => {
+    const node = {
+      ...createSfida({ nome: 'Ugelli de Laval', note: '## Formulario\n$p/p_0 = (1 + \\frac{\\gamma-1}{2}M^2)^{-\\frac{\\gamma}{\\gamma-1}}$' }),
+      id: 'n1',
+      relatedNodes: [{ materiaId: 'm2', sfidaId: 'x1', label: 'Termodinamica' }],
+      examReminders: [{ id: 'rem1', text: 'Verifica <urto normale>', pinned: true, done: false }],
+      esercizi: [{ at: '2026-11-30', fatti: 6, corretti: 4, errorTags: [ERROR_TAGS.CALCOLO] }]
+    };
+    const mat = { id: 'm1', nome: 'Gasdinamica', cfu: 9, examDate: addDaysToDateOnly(todayDateOnlyKey(), 10), sfide: [node] };
+    const st = mkState([mat]);
+    const dossier = buildAcademicDossier(st, null, { todayKey: todayDateOnlyKey() });
+
+    assert.match(dossier, /"topErrors"/);
+    assert.match(dossier, /"examRemindersActive"/);
+    assert.match(dossier, /"relatedCount": 1/);
+    assert.match(dossier, /"remindersCount": 1/);
+
+    const md = buildPreExamSheetMarkdown(mat);
+    assert.match(md, /Foglio Pre-Esame — Gasdinamica/);
+    assert.match(md, /Verifica <urto normale>/);
+    assert.match(md, /Ugelli de Laval/);
+
+    const html = buildPreExamSheetHtml(mat);
+    assert.match(html, /Verifica &lt;urto normale&gt;/);
+    assert.ok(!html.includes('<urto normale>'));
   });
 });

@@ -10,6 +10,8 @@ import { PERSISTED_STATUS } from '../utils/skillTree.js';
 import { computeSkillEffects } from '../data/techTree.js';
 import { REVIEW_RATING } from '../utils/spiderSense.js';
 import { WORK_MODE, isWorkMode, applySintesiProgress } from '../utils/sintesiEngine.js';
+import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { ERROR_TAGS } from '../utils/errorNotebook.js';
 import { nowIso, getDateKey, todayDateOnlyKey, isValidDateKey, localDateKeyOf } from '../utils/dateUtils.js';
 import { QUEST_EVENTS } from '../utils/dailyPatrol.js';
 import { computePrimaryTarget } from '../utils/karenSuggestor.js';
@@ -55,9 +57,30 @@ export function handleLogManualSession(state, action, deps) {
 
   const eserciziFatti = workMode === WORK_MODE.ESERCIZI ? Math.max(0, Math.min(500, Math.round(Number(p.eserciziFatti) || 0))) : 0;
   const eserciziCorretti = Math.min(eserciziFatti, Math.max(0, Math.round(Number(p.eserciziCorretti) || 0)));
+  const cleanErrorTags = Array.isArray(p.errorTags)
+    ? [...new Set(p.errorTags.filter((tag) => ERROR_TAGS[tag]))]
+    : [];
   const pagineFonte = workMode === WORK_MODE.SINTESI ? Math.max(0, Math.min(2000, Math.round(Number(p.pagineFonte) || 0))) : 0;
   const pagineAppuntiProdotte = workMode === WORK_MODE.SINTESI ? Math.max(0, Math.min(500, Math.round(Number(p.pagineAppuntiProdotte) || 0))) : 0;
+  const cleanReminder = typeof p.examReminderText === 'string' ? p.examReminderText.trim().slice(0, 240) : '';
   const nota = typeof p.nota === 'string' ? p.nota.trim().slice(0, 160) : '';
+  const effectiveSrc = materia && targetNode ? resolveEffectiveSources(targetNode, materia.sfide) : null;
+  const requestedOwner =
+    materia && typeof p.sourceOwnerId === 'string' && p.sourceOwnerId
+      ? materia.sfide.find((s) => s.id === p.sourceOwnerId) || null
+      : null;
+  const sourceOwnerNode = requestedOwner || effectiveSrc?.owner || targetNode;
+  const inheritedFromBoss = !!(sourceOwnerNode && targetNode && sourceOwnerNode.id !== targetNode.id);
+  const reminderEntry =
+    targetNode && cleanReminder
+      ? {
+          id: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          text: cleanReminder,
+          createdAt: timestamp,
+          pinned: true,
+          done: false
+        }
+      : null;
   const sessionId =
     typeof p.sessionId === 'string' && p.sessionId ? p.sessionId : `manual_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -127,24 +150,46 @@ export function handleLogManualSession(state, action, deps) {
   if (materia && targetNode) {
     nextState = updateMateriaSfide(nextState, materiaId, (sfide) =>
       sfide.map((s) => {
-        if (s.id !== sfidaId) return s;
-        const aggiornato = {
-          ...s,
-          focusMinutes: (Number(s.focusMinutes) || 0) + focusMinutes,
-          focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? focusMinutes : 0),
-          focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? focusMinutes : 0),
-          minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? focusMinutes : 0),
-          minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0)
-        };
-        if (workMode === WORK_MODE.ESERCIZI && eserciziFatti > 0) {
-          aggiornato.esercizi = appendCapped(s.esercizi, { at: dateKey, fatti: eserciziFatti, corretti: eserciziCorretti, minuti: focusMinutes }, MAX_ESERCIZI_LOG);
+        if (s.id === sfidaId) {
+          const aggiornato = {
+            ...s,
+            focusMinutes: (Number(s.focusMinutes) || 0) + focusMinutes,
+            focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? focusMinutes : 0),
+            focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? focusMinutes : 0),
+            minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? focusMinutes : 0),
+            minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0)
+          };
+          if (workMode === WORK_MODE.ESERCIZI && eserciziFatti > 0) {
+            aggiornato.esercizi = appendCapped(
+              s.esercizi,
+              {
+                at: dateKey,
+                fatti: eserciziFatti,
+                corretti: eserciziCorretti,
+                minuti: focusMinutes,
+                ...(eserciziFatti > eserciziCorretti && cleanErrorTags.length > 0 ? { errorTags: cleanErrorTags } : {})
+              },
+              MAX_ESERCIZI_LOG
+            );
+          }
+          if (reminderEntry) {
+            aggiornato.examReminders = appendCapped(s.examReminders, reminderEntry, 30);
+          }
+          if (workMode !== WORK_MODE.SINTESI || inheritedFromBoss) return aggiornato;
+          return {
+            ...aggiornato,
+            fonti: pagineFonte > 0 ? applySintesiProgress(aggiornato.fonti, pagineFonte) : aggiornato.fonti,
+            pagineAppunti: (Number(aggiornato.pagineAppunti) || 0) + pagineAppuntiProdotte
+          };
         }
-        if (workMode !== WORK_MODE.SINTESI) return aggiornato;
-        return {
-          ...aggiornato,
-          fonti: pagineFonte > 0 ? applySintesiProgress(aggiornato.fonti, pagineFonte) : aggiornato.fonti,
-          pagineAppunti: (Number(aggiornato.pagineAppunti) || 0) + pagineAppuntiProdotte
-        };
+        if (inheritedFromBoss && workMode === WORK_MODE.SINTESI && s.id === sourceOwnerNode.id) {
+          return {
+            ...s,
+            fonti: pagineFonte > 0 ? applySintesiProgress(s.fonti, pagineFonte) : s.fonti,
+            pagineAppunti: (Number(s.pagineAppunti) || 0) + pagineAppuntiProdotte
+          };
+        }
+        return s;
       })
     );
   } else if (materia && workMode !== WORK_MODE.RIPASSO) {

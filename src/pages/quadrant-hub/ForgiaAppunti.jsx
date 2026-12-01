@@ -51,7 +51,7 @@ function FonteRow({ fonte, indice, onChange, onRemove }) {
     <div className="rounded-lg border border-line bg-panel p-3 space-y-3">
       <div className="flex items-center gap-2">
         <div
-          className="ds-segmented flex-1 min-w-0 !grid grid-cols-4"
+          className="ds-segmented flex-1 min-w-0 !grid grid-cols-2 sm:grid-cols-4 gap-1"
           role="radiogroup"
           aria-label={`Tipo della fonte ${indice + 1}`}
         >
@@ -66,10 +66,10 @@ function FonteRow({ fonte, indice, onChange, onRemove }) {
                 aria-checked={attivo}
                 title={m.label}
                 onClick={() => onChange({ tipo: t })}
-                className="justify-center !px-1.5 min-w-0"
+                className="justify-center !px-2 !text-xs min-w-0"
               >
                 <Icon name={m.icon} className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">{m.short}</span>
+                <span>{m.short}</span>
               </button>
             );
           })}

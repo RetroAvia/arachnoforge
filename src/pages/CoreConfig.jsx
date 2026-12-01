@@ -17,7 +17,9 @@ import {
   setGeminiByokModel,
   testGeminiByokKey
 } from '../services/geminiByokClient.js';
-import { SCHEMA_VERSION, SUITS } from '../data/defaultSchema.js';
+import { SCHEMA_VERSION } from '../data/defaultSchema.js';
+import { Panel, Section, SettingRow, Switch } from './core-config/CorePrimitives.jsx';
+import AppearanceSection from './core-config/AppearanceSection.jsx';
 import { validateAdminPassphrase, isAdminPassphraseConfigured } from '../utils/adminOverride.js';
 import { validateImportedProfile } from '../utils/storage.js';
 import { oldestDetailedMonth } from '../utils/starLogMaintenance.js';
@@ -35,13 +37,6 @@ import { CARD_NOPAD, BTN_SECONDARY, BTN_GHOST, BTN_DANGER, INPUT, LABEL, BADGE }
 // ripristino automatici salvati su questo dispositivo, da ripristinare o
 // scaricare con un clic.
 // =====================================================================
-
-const SUIT_OPTIONS = [
-  { id: SUITS.CLASSIC, nome: 'Classic Suit', descrizione: 'Rosso cremisi e blu elettrico', swatch: ['#E23636', '#1D83F0'] },
-  { id: SUITS.SYMBIOTE, nome: 'Symbiote Suit', descrizione: 'Nero e argento, bagliore viola', swatch: ['#cbd5e1', '#8b5cf6'] },
-  { id: SUITS.Y2099, nome: '2099 Suit', descrizione: 'Ciano e magenta futuristici', swatch: ['#d946ef', '#22d3ee'] },
-  { id: SUITS.PAPER, nome: 'Paper Lab (Chiaro)', descrizione: 'Sfondo chiaro riposante per iPad e biblioteca', swatch: ['#f8fafc', '#2563eb'] }
-];
 
 const SECTIONS = [
   { id: 'cfg-profilo', label: 'Profilo e accesso', icon: 'user' },
@@ -102,56 +97,6 @@ function formatSnapshotWhen(ms) {
   if (d.toDateString() === oggi.toDateString()) return `Oggi, ${ora}`;
   if (d.toDateString() === ieri.toDateString()) return `Ieri, ${ora}`;
   return `${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}, ${ora}`;
-}
-
-/** Interruttore (role="switch") nello stile dell'app. */
-function Switch({ checked, onChange, ariaLabel, disabled = false }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={ariaLabel}
-      onClick={onChange}
-      disabled={disabled}
-      className="shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary/60 disabled:opacity-40"
-    >
-      <span className="ds-switch" data-on={checked ? 'true' : 'false'} />
-    </button>
-  );
-}
-
-/** Riga di impostazione: titolo e spiegazione a sinistra, controllo a destra. */
-function SettingRow({ title, description, children, note }) {
-  return (
-    <div className="flex items-start justify-between gap-6 px-5 py-4">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-slate-100">{title}</p>
-        {description && <p className="text-[13px] text-slate-400 mt-0.5 leading-relaxed">{description}</p>}
-        {note}
-      </div>
-      <div className="shrink-0 pt-0.5">{children}</div>
-    </div>
-  );
-}
-
-/** Sezione della pagina, ancorabile dall'indice. */
-function Section({ id, title, subtitle, children, tone }) {
-  return (
-    <section id={id} className="scroll-mt-6 space-y-3" aria-labelledby={`${id}-title`}>
-      <div>
-        <h2 id={`${id}-title`} className={`ds-h2 ${tone || ''}`}>
-          {title}
-        </h2>
-        {subtitle && <p className="text-[13px] text-slate-500 mt-0.5">{subtitle}</p>}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Panel({ children, className = '' }) {
-  return <div className={`${CARD_NOPAD} divide-y divide-white/[0.06] ${className}`}>{children}</div>;
 }
 
 const GIORNI_SETTIMANA = [
@@ -807,93 +752,14 @@ export default function CoreConfig() {
           </Section>
 
           {/* ------------------------------------------------ ASPETTO */}
-          <Section id="cfg-aspetto" title="Aspetto" subtitle="Il costume cambia i colori di tutta l'app; gli interruttori, quanto si muove.">
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-              {SUIT_OPTIONS.map((suit) => {
-                const active = state.settings.suit === suit.id;
-                // V32.0 — Classic sempre disponibile; Symbiote dopo il primo
-                // Maximum Carnage; 2099 al Livello 50. Una tuta già in uso non
-                // viene mai bloccata a posteriori.
-                let locked = false;
-                let lockReason = '';
-                if (suit.id === SUITS.SYMBIOTE) {
-                  locked = !active && state.profile.symbioteSuitUnlocked !== true;
-                  lockReason = 'Si sblocca attivando almeno una volta il Maximum Carnage Mode (5 azioni critiche di fila).';
-                } else if (suit.id === SUITS.Y2099) {
-                  locked = !active && (state.profile.level || 1) < 50;
-                  lockReason = 'Si sblocca al Livello 50, Difensore del Multiverso.';
-                }
-                return (
-                  <button
-                    key={suit.id}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => {
-                      if (locked) {
-                        pushToast(lockReason, 'info');
-                        triggerSuitShake(suit.id);
-                        return;
-                      }
-                      actions.updateSettings({ suit: suit.id });
-                    }}
-                    className={`text-left p-4 rounded-[var(--af-radius-card)] border transition-colors ${shakingSuitId === suit.id ? 'af-locked-shake' : ''} ${
-                      active ? 'border-secondary/60 bg-secondary/[0.07]' : locked ? 'border-line bg-panel opacity-60' : 'border-line bg-panel hover:border-line-strong'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-3">
-                      <div className="flex -space-x-1.5">
-                        {suit.swatch.map((color, i) => (
-                          <span
-                            key={i}
-                            className="w-6 h-6 rounded-full border-2 border-panel"
-                            style={{ backgroundColor: color, filter: locked ? 'grayscale(0.7)' : 'none' }}
-                          />
-                        ))}
-                      </div>
-                      {active ? (
-                        <span className={BADGE.blue}>
-                          <Icon name="check" className="w-3 h-3" />
-                          In uso
-                        </span>
-                      ) : locked ? (
-                        <Icon name="lock" className="w-4 h-4 text-slate-500" />
-                      ) : null}
-                    </div>
-                    <p className="text-sm font-semibold text-slate-100">{suit.nome}</p>
-                    <p className="text-xs text-slate-500 mt-0.5">{locked ? lockReason : suit.descrizione}</p>
-                  </button>
-                );
-              })}
-            </div>
-            <Panel>
-              <SettingRow
-                title="Sensory Zero · basso stimolo"
-                description="Niente screen-shake, flash e animazioni intense (Sinister Six, interfaccia di fatica): solo concentrazione."
-              >
-                <Switch checked={!!state.settings.calmMode} onChange={() => actions.updateSettings({ calmMode: !state.settings.calmMode })} ariaLabel="Sensory Zero" />
-              </SettingRow>
-              <SettingRow
-                title="Effetti pesanti"
-                description="Sfocature, particelle e interferenza. Spegnili su computer o telefoni meno recenti: l'informazione resta identica."
-              >
-                <Switch
-                  checked={state.settings.heavyEffects !== false}
-                  onChange={() => actions.updateSettings({ heavyEffects: state.settings.heavyEffects === false })}
-                  ariaLabel="Effetti pesanti"
-                />
-              </SettingRow>
-              <SettingRow
-                title="Una cosa alla volta"
-                description="Lo Stark-Web Terminal si apre sulla decisione del momento: il briefing di Karen e la quota di oggi restano chiusi, a un clic da «Briefing e quota». La Daily Patrol resta sempre in vista."
-              >
-                <Switch
-                  checked={state.settings.focusFirstHome !== false}
-                  onChange={() => actions.updateSettings({ focusFirstHome: state.settings.focusFirstHome === false })}
-                  ariaLabel="Una cosa alla volta"
-                />
-              </SettingRow>
-            </Panel>
-          </Section>
+          <AppearanceSection
+            settings={state.settings}
+            profile={state.profile}
+            shakingSuitId={shakingSuitId}
+            triggerSuitShake={triggerSuitShake}
+            onUpdateSettings={actions.updateSettings}
+            pushToast={pushToast}
+          />
 
           {/* ------------------------------------------------ TIMER */}
           <Section id="cfg-timer" title="Timer" subtitle="Durate predefinite dei blocchi, da 1 a 180 minuti.">

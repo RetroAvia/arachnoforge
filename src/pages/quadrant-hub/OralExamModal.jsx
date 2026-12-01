@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Modal from '../../components/Modal.jsx';
+import MathText from '../../components/MathText.jsx';
 import { Icon } from '../../components/Icons.jsx';
+import { useArachnoForge } from '../../context/ArachnoForgeContext.jsx';
 import { useKarenBrain } from '../../context/KarenBrainContext.jsx';
+import { buildPreExamChecklist } from '../../utils/errorNotebook.js';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, BADGE } from '../../utils/designSystem.js';
 import { jsonCandidates } from '../../utils/aiIndexParser.js';
 import { callGeminiByok, getGeminiByokKey, getGeminiByokModel, hasGeminiByokKey } from '../../services/geminiByokClient.js';
@@ -21,18 +24,50 @@ const ESITO = {
   NO: { label: 'Da rivedere', cls: BADGE.red }
 };
 
-async function generateOralWithByok(materia, selectedNodes, sprint) {
+async function generateOralWithByok(materia, selectedNodes, sprint, { allMaterie = [], backlinksByKey = null } = {}) {
   const count = sprint ? 3 : 6;
+  const matById = new Map((allMaterie || []).filter(Boolean).map((m) => [m.id, m]));
+  const checklist = materia ? buildPreExamChecklist(materia) : null;
   const ctx = selectedNodes
     .map((s) => {
       const note = String(s.note || '').trim().slice(0, 1400);
-      return `- [ID:${s.id}] ${s.nome}${s.obiettivo ? ` (Obiettivo: ${s.obiettivo})` : ''}\n  ${note ? `Appunti: ${note}` : 'Nessun appunto scritto.'}`;
+      const outLinks = (Array.isArray(s.relatedNodes) ? s.relatedNodes : [])
+        .map((rel) => {
+          const rm = matById.get(rel.materiaId);
+          const rs = (rm?.sfide || []).find((x) => x.id === rel.sfidaId);
+          return rs ? `${rs.nome}${rm.id !== materia?.id ? ` (${rm.nome})` : ''}${rel.label ? ` [${rel.label}]` : ''}` : null;
+        })
+        .filter(Boolean);
+      const backLinks =
+        materia?.id && backlinksByKey?.get?.(`${materia.id}:${s.id}`)
+          ? backlinksByKey.get(`${materia.id}:${s.id}`).map((b) => `${b.sfidaNome}${b.materiaId !== materia.id ? ` (${b.materiaNome})` : ''}`)
+          : [];
+      const linkedSummary = [...new Set([...outLinks, ...backLinks])].slice(0, 6);
+      const reminders = (Array.isArray(s.examReminders) ? s.examReminders : [])
+        .filter((r) => r && !r.done && r.text)
+        .slice(0, 4)
+        .map((r) => r.text);
+      const lines = [
+        `- [ID:${s.id}] ${s.nome}${s.obiettivo ? ` (Obiettivo: ${s.obiettivo})` : ''}`,
+        `  ${note ? `Appunti: ${note}` : 'Nessun appunto scritto.'}`
+      ];
+      if (linkedSummary.length > 0) lines.push(`  Collegato a: ${linkedSummary.join('; ')}`);
+      if (reminders.length > 0) lines.push(`  Note critiche studente: ${reminders.join(' | ')}`);
+      return lines.join('\n');
     })
     .join('\n\n');
 
+  const topErrorsHint =
+    checklist?.topErrors?.length > 0
+      ? `\nErrori ricorrenti negli esercizi della materia su cui incalzare lo studente: ${checklist.topErrors
+          .map((e) => `${e.label} (×${e.count})`)
+          .join(', ')}.`
+      : '';
+
   const prompt = [
     `Sei un docente universitario di ${materia?.nome || 'Ingegneria'} all'esame orale.`,
-    `Genera esattamente ${count} domande d'orale calibrate per una prova ${sprint ? 'Sprint (rapida, concisa, ad alta resa)' : 'Completa'}.`,
+    `Genera esattamente ${count} domande d'orale calibrate per una prova ${sprint ? 'Sprint (rapida, concisa, ad alta resa)' : 'Completa'}.${topErrorsHint}`,
+    'Se gli argomenti hanno collegamenti tra nodi o note critiche dello studente, includi almeno 1 domanda su collegamenti o trappole tipiche.',
     'Argomenti tra cui distribuire le domande (copia ESATTAMENTE `sfidaId` dall’ID fornito):',
     ctx,
     '',
@@ -124,6 +159,7 @@ async function evaluateOralWithByok({ domanda, puntiChiave, risposta }) {
 }
 
 export default function OralExamModal({ open, onClose, materia, sfide = [], preselectedIds = null, onRegister }) {
+  const { state, derived } = useArachnoForge();
   const karen = useKarenBrain();
   const [fase, setFase] = useState('setup'); // setup | carico | errore | domande | fine
   const [sprintMode, setSprintMode] = useState(true);
@@ -197,14 +233,15 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], pres
     setRegistrato(false);
 
     const chosenNodes = selectedIds.map((id) => byId.get(id)).filter(Boolean);
+    const oralCtx = { allMaterie: state.materie, backlinksByKey: derived.backlinksByKey };
     let res = null;
     if (karen.userId) {
       res = await karen.generateOralExam(materia.id, selectedIds, { sprint: sprintMode });
       if ((res?.error || !res?.oral?.domande?.length) && hasGeminiByokKey()) {
-        res = await generateOralWithByok(materia, chosenNodes, sprintMode);
+        res = await generateOralWithByok(materia, chosenNodes, sprintMode, oralCtx);
       }
     } else if (hasGeminiByokKey()) {
-      res = await generateOralWithByok(materia, chosenNodes, sprintMode);
+      res = await generateOralWithByok(materia, chosenNodes, sprintMode, oralCtx);
     } else {
       res = await karen.generateOralExam(materia.id, selectedIds, { sprint: sprintMode });
     }
@@ -463,7 +500,9 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], pres
               </div>
             </div>
             {thin && i === 0 && <p className="text-xs text-accent">Poco materiale negli appunti di questi argomenti: le domande restano sui fondamenti.</p>}
-            <p className="text-[17px] text-white leading-relaxed font-medium">{d.domanda}</p>
+            <div className="text-[17px] text-white leading-relaxed font-medium">
+              <MathText text={d.domanda} />
+            </div>
 
             {!v && !aVoce && (
               <div className="space-y-2.5">
@@ -496,7 +535,9 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], pres
                     <p className="ds-eyebrow mb-1.5">Punti chiave attesi</p>
                     <ul className="list-disc pl-5 space-y-1 text-sm text-slate-300">
                       {d.punti_chiave.map((p, k) => (
-                        <li key={`${k}-${p}`}>{p}</li>
+                        <li key={`${k}-${p}`}>
+                          <MathText text={p} />
+                        </li>
                       ))}
                     </ul>
                   </div>

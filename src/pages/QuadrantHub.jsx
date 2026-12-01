@@ -21,17 +21,14 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
-import Modal from '../components/Modal.jsx';
 import AiIndexMatrixModal from '../components/AiIndexMatrixModal.jsx';
 import AiNotesModal from '../components/AiNotesModal.jsx';
 import AiEnrichNodesModal from '../components/AiEnrichNodesModal.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import Dropdown from '../components/Dropdown.jsx';
 import Drawer from '../components/Drawer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
-import { todayDateOnlyKey } from '../utils/dateUtils.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
 import { reviewLoadByDate, nodeRetrievability } from '../utils/spiderSense.js';
@@ -42,34 +39,31 @@ import {
   getCourseById,
   getMissingPrerequisites,
   computeSpiderScore,
-  DIFFICULTY_SLIDER_LABELS,
   isUngradedMateria,
   TIPO_PIANO,
-  TIPO_PIANO_META,
   materiaAnno,
   materiaSemestre,
   normalizeSemestre
 } from '../data/vanvitelliCourseMap.js';
 import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields, haProvaScritta } from '../utils/appelli.js';
 import { MIN_VOTO, MAX_VOTO, LODE_VALUE } from '../utils/gpaEngine.js';
-import { CARD, CARD_NOPAD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, INPUT, INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
+import { CARD, CARD_NOPAD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, INPUT_SM, BADGE } from '../utils/designSystem.js';
 import { KarenSuggestorPanel, BountyBoardPanel } from './quadrant-hub/KarenPanels.jsx';
-import { FontiEditor, PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
+import { PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
 import { indexStarLogBySfida } from '../utils/nodeTelemetry.js';
-import { TechSlider, ExamPassedToggle } from './quadrant-hub/TacticalControls.jsx';
 import { ReviewButtons, ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
 import MateriaListPanel from './quadrant-hub/MateriaList.jsx';
 import MateriaHeader from './quadrant-hub/MateriaHeader.jsx';
 import NodeDetailPanel from './quadrant-hub/NodeDetailPanel.jsx';
 import ExamRemindersPanel from './quadrant-hub/ExamRemindersPanel.jsx';
+import MateriaFormModal from './quadrant-hub/MateriaFormModal.jsx';
+import SfidaFormModal from './quadrant-hub/SfidaFormModal.jsx';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
-import AppelliEditor from './quadrant-hub/AppelliEditor.jsx';
 import OralExamModal from './quadrant-hub/OralExamModal.jsx';
 import { SimulazioneModal, RicostruisciModal } from './quadrant-hub/StudyTools.jsx';
-import { formatNumber } from '../utils/format.js';
 import { INTENT, useIntent, requestIntent } from '../utils/uiIntents.js';
 import { ROUTES, goTo } from '../hooks/useArachnoForgeRouter.js';
 import { TIMER_STATUS } from '../hooks/useTimerEngine.js';
@@ -196,6 +190,7 @@ export default function QuadrantHub() {
   const [searchQuery, setSearchQuery] = useState('');
   const [nodeFilter, setNodeFilter] = useState('ALL');
   const [expandSignal, setExpandSignal] = useState(null);
+  const searchInputRef = useRef(null);
 
   // Cambiare materia con la selezione/ricerca/tab attivi li riporta puliti.
   useEffect(() => {
@@ -439,6 +434,26 @@ export default function QuadrantHub() {
     return expandSignal;
   }, [searchQuery, expandSignal]);
 
+  // V46.1 — Elenco piatto in ordine DFS per navigazione da tastiera (/, ↑, ↓, Esc) nello Split-Pane.
+  const orderedVisibleNodes = useMemo(() => {
+    const childrenMap = new Map();
+    selectedSfide.forEach((s) => {
+      if (!s?.parentId) return;
+      if (!childrenMap.has(s.parentId)) childrenMap.set(s.parentId, []);
+      childrenMap.get(s.parentId).push(s);
+    });
+    const out = [];
+    const seen = new Set();
+    const visit = (n) => {
+      if (!n || seen.has(n.id)) return;
+      seen.add(n.id);
+      out.push(n);
+      (childrenMap.get(n.id) || []).forEach(visit);
+    };
+    filteredRootNodes.forEach(visit);
+    return out;
+  }, [filteredRootNodes, selectedSfide]);
+
   // V41 — conteggio per stato, per la barra di avanzamento della testata.
   const statusCounts = useMemo(() => {
     const counts = {
@@ -529,6 +544,52 @@ export default function QuadrantHub() {
     }
     closeNodeDetail();
   }, [nodeEditMode, nodeSaveState, closeNodeDetail]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      if (workspaceTab !== 'tree') return;
+
+      if (e.key === '/' && rootNodes.length > 0) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (!isSplitLayout) return;
+      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && orderedVisibleNodes.length > 0 && !selectionMode) {
+        e.preventDefault();
+        const curIdx = liveNodeDetail ? orderedVisibleNodes.findIndex((s) => s.id === liveNodeDetail.id) : -1;
+        const nextIdx =
+          e.key === 'ArrowDown'
+            ? curIdx < orderedVisibleNodes.length - 1
+              ? curIdx + 1
+              : 0
+            : curIdx > 0
+            ? curIdx - 1
+            : orderedVisibleNodes.length - 1;
+        openNodeDetail(orderedVisibleNodes[nextIdx]);
+        return;
+      }
+      if (e.key === 'Escape' && liveNodeDetail && !nodeEditMode) {
+        requestCloseNodeDetail();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    workspaceTab,
+    rootNodes.length,
+    isSplitLayout,
+    orderedVisibleNodes,
+    selectionMode,
+    liveNodeDetail,
+    nodeEditMode,
+    openNodeDetail,
+    requestCloseNodeDetail
+  ]);
 
   const openNodeFromSchedule = useCallback(
     (materiaId, sfidaId) => {
@@ -1210,10 +1271,11 @@ export default function QuadrantHub() {
                       <div className="relative flex-1 min-w-[200px]">
                         <Icon name="search" className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
+                          ref={searchInputRef}
                           type="search"
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Cerca argomento o formula…"
+                          placeholder="Cerca argomento… (/)"
                           aria-label="Cerca argomento nello Skill Tree"
                           className={`${INPUT_SM} !pl-8 !pr-7 text-xs`}
                         />
@@ -1485,262 +1547,46 @@ export default function QuadrantHub() {
       </section>
 
       {/* Modale: nuova / modifica materia (Web-Path Planner) */}
-      <Modal
+      <MateriaFormModal
         open={materiaModalOpen}
         onClose={() => setMateriaModalOpen(false)}
-        title={editingMateria ? `Modifica ${editingMateria.nome}` : 'Nuova materia'}
-        maxWidth="max-w-xl"
-      >
-        <div className="space-y-5">
-          <div>
-            <label className={LABEL}>Corso</label>
-            <Dropdown
-              value={formCourseId}
-              onChange={handleCourseChange}
-              options={courseOptions}
-              placeholder="Scegli dal piano di studi o una materia libera…"
-              ariaLabel="Corso"
-            />
-            <p className="text-xs text-slate-500 mt-1.5">Piano di studi di Ingegneria Aerospaziale (Vanvitelli): CFU e anno si compilano da soli.</p>
-          </div>
-
-          {formCourseId === CUSTOM_COURSE_ID && (
-            <div className="grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-3">
-              <div>
-                <label className={LABEL} htmlFor="wm-materia-nome">
-                  Nome della materia
-                </label>
-                <input
-                  id="wm-materia-nome"
-                  type="text"
-                  value={formCustomNome}
-                  onChange={(e) => setFormCustomNome(e.target.value)}
-                  className={INPUT}
-                  placeholder="Es. Corso a scelta libera"
-                />
-              </div>
-              <div>
-                <label className={LABEL} htmlFor="wm-materia-cfu">
-                  CFU
-                </label>
-                <input
-                  id="wm-materia-cfu"
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={formCfu}
-                  onChange={(e) => setFormCfu(e.target.value)}
-                  className={`${INPUT} ds-num`}
-                />
-              </div>
-            </div>
-          )}
-
-          {selectedCourse && (
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={BADGE.blue}>{selectedCourse.cfu} CFU</span>
-              <span className={BADGE.slate}>{selectedCourse.anno}° anno</span>
-              {selectedCourse.semestre && selectedCourse.semestre !== '-' && (
-                <span className={BADGE.slate}>
-                  {selectedCourse.semestre === '1-2' ? 'Annuale' : `${selectedCourse.semestre}° semestre`}
-                </span>
-              )}
-            </div>
-          )}
-
-          {formCourseId && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-line bg-surface/50 p-3.5">
-              <div>
-                <span className={LABEL}>Anno di corso</span>
-                <div className="ds-segmented w-full !grid grid-cols-6 gap-0.5" role="radiogroup" aria-label="Anno di corso">
-                  {[1, 2, 3, 4, 5, null].map((a) => {
-                    const active = formAnno === a;
-                    return (
-                      <button
-                        key={String(a)}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setFormAnno(a)}
-                        className={`ds-segmented-btn !px-1 !text-xs ${active ? 'is-active' : ''}`}
-                      >
-                        {a ? `${a}°` : '—'}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <div>
-                <span className={LABEL}>Semestre</span>
-                <div className="ds-segmented w-full !grid grid-cols-4 gap-0.5" role="radiogroup" aria-label="Semestre">
-                  {SEMESTRE_OPTIONS.map((opt) => {
-                    const active = formSemestre === opt.value;
-                    return (
-                      <button
-                        key={opt.value || 'none'}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        onClick={() => setFormSemestre(opt.value)}
-                        className={`ds-segmented-btn !px-1 !text-[11px] ${active ? 'is-active' : ''}`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Propedeuticità: avviso, MAI un blocco — si può studiare in anticipo. */}
-          {missingPrereqs.length > 0 && (
-            <div className="rounded-xl border border-accent/35 bg-accent/[0.06] px-4 py-3 flex items-start gap-3">
-              <Icon name="alertTriangle" className="w-4 h-4 text-accent shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-accent">Per l'esame servono prima: {missingPrereqs.map((c) => c.nome).join(', ')}.</p>
-                <p className="text-[13px] text-slate-400 mt-0.5">
-                  Puoi comunque aggiungerla e prepararne gli appunti in anticipo: resta fuori dal planner automatico finché non le superi.
-                </p>
-              </div>
-            </div>
-          )}
-
-          {formCourseId === CUSTOM_COURSE_ID && (
-            <div>
-              <span className={LABEL}>Nel piano di studi</span>
-              <div className="ds-segmented w-full !grid grid-cols-2" role="radiogroup" aria-label="Tipo di esame nel piano">
-                {[TIPO_PIANO.SCELTA, TIPO_PIANO.EXTRA].map((t) => (
-                  <button key={t} type="button" role="radio" aria-checked={formTipoPiano === t} onClick={() => setFormTipoPiano(t)} className="justify-center">
-                    {TIPO_PIANO_META[t].label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-xs text-slate-500 mt-1.5">
-                Gli esami a scelta contano per la laurea fino a 18 CFU; i sovrannumerari restano fuori da media e CFU del piano.
-              </p>
-            </div>
-          )}
-
-          <div className="rounded-xl border border-line bg-surface/40 p-4">
-            <AppelliEditor
-              appelli={formAppelli}
-              targetId={formTargetId}
-              formato={formFormato}
-              formatoBloccato={selectedCourse?.ungraded === true}
-              onFormato={setFormFormato}
-              onChange={({ appelli, targetId }) => {
-                setFormAppelli(appelli);
-                setFormTargetId(targetId);
-              }}
-            />
-          </div>
-
-          <div className="ds-well px-4 py-3.5">
-            <TechSlider value={formDifficulty} onChange={setFormDifficulty} labels={DIFFICULTY_SLIDER_LABELS} accent="primary" />
-          </div>
-
-          {/* Time-Weaver Formula (V20.0): la pressione temporale arriva
-              solo dalla data d'esame reale, calcolata da Karen. */}
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-line px-4 py-3">
-            <span className="text-sm text-slate-400">Spider-Score risultante</span>
-            <span className={BADGE.amber}>
-              <Icon name="bolt" className="w-3 h-3" />
-              {formatNumber(previewSpiderScore, 1)}
-            </span>
-          </div>
-
-          <ExamPassedToggle
-            checked={formExamPassed}
-            onChange={() => {
-              // V39 — attivando "superato" con un appello già passato, la
-              // data di verbalizzazione parte da quella.
-              const next = !formExamPassed;
-              setFormExamPassed(next);
-              // Data di verbalizzazione di partenza: l'ultima prova passata dell'appello scelto.
-              const target = formAppelli.find((a) => a.id === formTargetId) || null;
-              const ultima = target ? target.orale || target.scritto : null;
-              if (next && !formExamPassedDate && ultima && ultima <= todayDateOnlyKey()) {
-                setFormExamPassedDate(ultima);
-              }
-            }}
-          />
-
-          {/* Il voto entra nella media ponderata (Multiverse Simulator) solo se l'esame è superato. */}
-          {formExamPassed && (
-            <div className="rounded-xl border border-line bg-surface/60 p-4 space-y-4">
-              <p className="text-sm font-semibold text-slate-100 flex items-center gap-2">
-                <Icon name="chartBar" className="w-4 h-4 text-accent" />
-                Voto e verbalizzazione
-              </p>
-              <div className={`grid grid-cols-1 gap-3 items-end ${formSenzaVoto ? '' : 'sm:grid-cols-[1fr_1fr_auto]'}`}>
-                <div>
-                  <label className={LABEL} htmlFor="wm-materia-verbale">
-                    Data di verbalizzazione
-                  </label>
-                  <input
-                    id="wm-materia-verbale"
-                    type="date"
-                    value={formExamPassedDate}
-                    onChange={(e) => setFormExamPassedDate(e.target.value)}
-                    max={todayDateOnlyKey()}
-                    className={INPUT}
-                  />
-                </div>
-                {!formSenzaVoto && (
-                <div>
-                  <label className={LABEL} htmlFor="wm-materia-voto">
-                    Voto (18–30)
-                  </label>
-                  <input
-                    id="wm-materia-voto"
-                    type="number"
-                    min={MIN_VOTO}
-                    max={MAX_VOTO}
-                    value={formVoto}
-                    onChange={(e) => setFormVoto(e.target.value)}
-                    placeholder="Es. 27"
-                    className={`${INPUT} ds-num`}
-                  />
-                </div>
-                )}
-                {!formSenzaVoto && (
-                <button
-                  type="button"
-                  onClick={() => setFormLode((v) => !v)}
-                  disabled={Number(formVoto) !== LODE_VALUE}
-                  aria-pressed={formLode && Number(formVoto) === LODE_VALUE}
-                  className={`ds-btn h-[46px] ${formLode && Number(formVoto) === LODE_VALUE ? 'ds-btn-amber' : 'ds-btn-ghost'}`}
-                  title={Number(formVoto) !== LODE_VALUE ? 'La lode si assegna solo con 30' : ''}
-                >
-                  <Icon name="trophy" className="w-4 h-4" />e lode
-                </button>
-                )}
-              </div>
-              <p className="text-xs text-slate-500">
-                {formSenzaVoto
-                  ? 'Idoneità: nessun voto, i CFU contano per la laurea ma non per la media.'
-                  : "La data è quella del verbale, non di oggi: alimenta lo storico della media e la stima del tempo di laurea. Senza voto l'esame resta fuori dalla media ponderata."}
-              </p>
-            </div>
-          )}
-
-          <p className="text-xs text-slate-500">Più CFU ha la materia, più XP vale ogni argomento che chiudi.</p>
-          <div className="flex items-center justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setMateriaModalOpen(false)} className={BTN_GHOST}>
-              Annulla
-            </button>
-            <button
-              type="button"
-              disabled={!formCourseId || (formCourseId === CUSTOM_COURSE_ID && !formCustomNome.trim())}
-              onClick={submitMateria}
-              className={BTN_PRIMARY}
-            >
-              {editingMateria ? 'Salva modifiche' : 'Aggiungi materia'}
-            </button>
-          </div>
-        </div>
-      </Modal>
+        editingMateria={editingMateria}
+        formCourseId={formCourseId}
+        handleCourseChange={handleCourseChange}
+        courseOptions={courseOptions}
+        formCustomNome={formCustomNome}
+        setFormCustomNome={setFormCustomNome}
+        formCfu={formCfu}
+        setFormCfu={setFormCfu}
+        selectedCourse={selectedCourse}
+        formAnno={formAnno}
+        setFormAnno={setFormAnno}
+        formSemestre={formSemestre}
+        setFormSemestre={setFormSemestre}
+        semestreOptions={SEMESTRE_OPTIONS}
+        missingPrereqs={missingPrereqs}
+        formTipoPiano={formTipoPiano}
+        setFormTipoPiano={setFormTipoPiano}
+        formAppelli={formAppelli}
+        setFormAppelli={setFormAppelli}
+        formTargetId={formTargetId}
+        setFormTargetId={setFormTargetId}
+        formFormato={formFormato}
+        setFormFormato={setFormFormato}
+        formDifficulty={formDifficulty}
+        setFormDifficulty={setFormDifficulty}
+        previewSpiderScore={previewSpiderScore}
+        formExamPassed={formExamPassed}
+        setFormExamPassed={setFormExamPassed}
+        formExamPassedDate={formExamPassedDate}
+        setFormExamPassedDate={setFormExamPassedDate}
+        formSenzaVoto={formSenzaVoto}
+        formVoto={formVoto}
+        setFormVoto={setFormVoto}
+        formLode={formLode}
+        setFormLode={setFormLode}
+        submitMateria={submitMateria}
+      />
 
       <ConfirmDialog
         open={!!deleteMateriaTarget}
@@ -1788,125 +1634,36 @@ export default function QuadrantHub() {
       )}
 
       {/* Modale: nuovo argomento */}
-      <Modal
+      <SfidaFormModal
         open={sfidaModalOpen}
         onClose={() => setSfidaModalOpen(false)}
-        title={selectedMateria ? `Nuovo argomento · ${selectedMateria.nome}` : 'Nuovo argomento'}
-        maxWidth="max-w-lg"
-      >
-        <form
-          className="space-y-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitSfida();
-          }}
-        >
-          <div>
-            <label className={LABEL} htmlFor="wm-sfida-nome">
-              Titolo
-            </label>
-            <input
-              id="wm-sfida-nome"
-              type="text"
-              value={sfidaNome}
-              onChange={(e) => setSfidaNome(e.target.value)}
-              className={INPUT}
-              placeholder="Es. Equazioni di Navier-Stokes"
-              autoFocus
-            />
-          </div>
-          <div>
-            <label className={LABEL} htmlFor="wm-sfida-obiettivo">
-              Obiettivo <span className="text-slate-500 font-normal">(facoltativo)</span>
-            </label>
-            <textarea
-              id="wm-sfida-obiettivo"
-              value={sfidaObiettivo}
-              onChange={(e) => setSfidaObiettivo(e.target.value)}
-              rows={2}
-              className={`${INPUT} resize-none`}
-              placeholder="Cosa vuol dire averlo chiuso? Es. saper ricavare le equazioni e risolvere gli esercizi tipo"
-            />
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div>
-              <label className={LABEL} htmlFor="wm-sfida-ore">
-                Ore previste
-              </label>
-              <input
-                id="wm-sfida-ore"
-                type="number"
-                min={0.5}
-                step={0.5}
-                value={sfidaOreStimate}
-                onChange={(e) => setSfidaOreStimate(e.target.value)}
-                className={`${INPUT} ds-num`}
-              />
-            </div>
-            <div>
-              <label className={LABEL} htmlFor="wm-sfida-esercizi">
-                Esercizi minimi
-              </label>
-              <input
-                id="wm-sfida-esercizi"
-                type="number"
-                min={0}
-                max={500}
-                value={sfidaEserciziMinimi}
-                onChange={(e) => setSfidaEserciziMinimi(e.target.value)}
-                placeholder="0 (solo teoria)"
-                className={`${INPUT} ds-num`}
-              />
-            </div>
-            <div>
-              <label className={LABEL}>Difficoltà</label>
-              <Dropdown value={sfidaDifficulty} onChange={setSfidaDifficulty} options={DIFFICULTY_OPTIONS} ariaLabel="Difficoltà" />
-            </div>
-          </div>
-
-          <div>
-            <label className={LABEL}>Dentro a</label>
-            <Dropdown
-              value={sfidaParentId}
-              onChange={setSfidaParentId}
-              placeholder="Nessuno: argomento principale"
-              ariaLabel="Argomento padre"
-              options={[
-                { value: '', label: 'Nessuno: argomento principale' },
-                ...selectedSfide.map((s) => ({ value: s.id, label: s.nome }))
-              ]}
-            />
-            <p className="text-xs text-slate-500 mt-1.5">
-              Scegli un argomento esistente per farne un sotto-argomento: quello diventa un Boss e si chiude per ultimo.
-            </p>
-          </div>
-
-          {/* V38.0 — "La Forgia degli Appunti": le pagine da cui PARTI e
-              quelle che ne RICAVI sono due numeri diversi. */}
-          <FontiEditor
-            fonti={sfidaFonti}
-            onFontiChange={setSfidaFonti}
-            pagineAppunti={sfidaPagine}
-            onPagineAppuntiChange={setSfidaPagine}
-            appuntiCompleti={sfidaAppuntiCompleti}
-            onAppuntiCompletiChange={setSfidaAppuntiCompleti}
-            pagineAppuntiPreviste={sfidaPreviste}
-            onPagineAppuntiPrevisteChange={setSfidaPreviste}
-            calibration={derived.calibration}
-            oreStimate={sfidaOreStimate}
-          />
-
-          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-end gap-2 pt-1">
-            <button type="button" onClick={submitSfidaAndContinue} disabled={!sfidaNome.trim()} className={BTN_GHOST}>
-              Aggiungi e scrivi il prossimo
-            </button>
-            <button type="submit" disabled={!sfidaNome.trim()} className={BTN_SECONDARY}>
-              <Icon name="plus" className="w-4 h-4" />
-              Aggiungi argomento
-            </button>
-          </div>
-        </form>
-      </Modal>
+        selectedMateria={selectedMateria}
+        selectedSfide={selectedSfide}
+        sfidaNome={sfidaNome}
+        setSfidaNome={setSfidaNome}
+        sfidaObiettivo={sfidaObiettivo}
+        setSfidaObiettivo={setSfidaObiettivo}
+        sfidaOreStimate={sfidaOreStimate}
+        setSfidaOreStimate={setSfidaOreStimate}
+        sfidaEserciziMinimi={sfidaEserciziMinimi}
+        setSfidaEserciziMinimi={setSfidaEserciziMinimi}
+        sfidaDifficulty={sfidaDifficulty}
+        setSfidaDifficulty={setSfidaDifficulty}
+        difficultyOptions={DIFFICULTY_OPTIONS}
+        sfidaParentId={sfidaParentId}
+        setSfidaParentId={setSfidaParentId}
+        sfidaFonti={sfidaFonti}
+        setSfidaFonti={setSfidaFonti}
+        sfidaPagine={sfidaPagine}
+        setSfidaPagine={setSfidaPagine}
+        sfidaAppuntiCompleti={sfidaAppuntiCompleti}
+        setSfidaAppuntiCompleti={setSfidaAppuntiCompleti}
+        sfidaPreviste={sfidaPreviste}
+        setSfidaPreviste={setSfidaPreviste}
+        calibration={derived.calibration}
+        submitSfida={submitSfida}
+        submitSfidaAndContinue={submitSfidaAndContinue}
+      />
 
       {/* Drawer dettaglio argomento su iPad portrait e smartphone (< 1024px) */}
       <Drawer

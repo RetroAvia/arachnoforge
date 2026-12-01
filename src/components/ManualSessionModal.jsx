@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
 import { Icon } from './Icons.jsx';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
-import { WORK_MODE, WORK_MODE_META, nodeSources } from '../utils/sintesiEngine.js';
+import { WORK_MODE, WORK_MODE_META } from '../utils/sintesiEngine.js';
+import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
 import { computeFocusXp, DIFFICULTY } from '../utils/xpEngine.js';
 import { todayDateOnlyKey, formatDateOnlyHuman } from '../utils/dateUtils.js';
@@ -33,6 +35,8 @@ export default function ManualSessionModal({
   const [pagineFonte, setPagineFonte] = useState('');
   const [pagineAppunti, setPagineAppunti] = useState('');
   const [reviewRating, setReviewRating] = useState('');
+  const [errorTags, setErrorTags] = useState([]);
+  const [examReminderText, setExamReminderText] = useState('');
   const [nota, setNota] = useState('');
 
   useEffect(() => {
@@ -49,6 +53,8 @@ export default function ManualSessionModal({
     setPagineFonte('');
     setPagineAppunti('');
     setReviewRating('');
+    setErrorTags([]);
+    setExamReminderText('');
     setNota('');
   }, [open, defaultMateriaId, defaultSfidaId, defaultWorkMode, derived.calibration?.reviewMinutes]);
 
@@ -75,19 +81,32 @@ export default function ManualSessionModal({
     return all.find((s) => s.id === sfidaId) || null;
   }, [selectedMateria, sfidaId]);
 
+  const effectiveSrc = useMemo(
+    () => (selectedNode ? resolveEffectiveSources(selectedNode, selectedMateria?.sfide || []) : null),
+    [selectedNode, selectedMateria]
+  );
+
+  const toggleErrorTag = (tagId) => {
+    setErrorTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
+  };
+
   const handleMateriaSelect = (nextId) => {
     setMateriaId(nextId);
     setSfidaId('');
+    setErrorTags([]);
   };
 
   const handleSfidaSelect = (nextId) => {
     setSfidaId(nextId);
-    const node = (selectedMateria?.sfide || []).find((s) => s.id === nextId);
+    setErrorTags([]);
+    const list = selectedMateria?.sfide || [];
+    const node = list.find((s) => s.id === nextId);
     if (!node) return;
+    const src = resolveEffectiveSources(node, list);
     if (node.status === 'COMPLETED') {
       setWorkMode(WORK_MODE.RIPASSO);
       setMinutes(String(derived.calibration?.reviewMinutes || 15));
-    } else if (nodeSources(node).residue > 0 && !nodeSources(node).conclusa) {
+    } else if (src.residue > 0 && !src.conclusa) {
       setWorkMode(WORK_MODE.SINTESI);
     } else {
       setWorkMode(WORK_MODE.STUDIO);
@@ -119,6 +138,8 @@ export default function ManualSessionModal({
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!minutesValid) return;
+    const f = Math.max(0, Math.round(Number(eserciziFatti) || 0));
+    const c = Math.min(f, Math.max(0, Math.round(Number(eserciziCorretti) || 0)));
     actions.logManualSession({
       dateKey: dateKey <= todayKey ? dateKey : todayKey,
       hour: Math.max(0, Math.min(23, Math.round(Number(hour) || 0))),
@@ -126,10 +147,13 @@ export default function ManualSessionModal({
       materiaId: materiaId || null,
       sfidaId: sfidaId || null,
       workMode,
-      eserciziFatti: Number(eserciziFatti) || 0,
-      eserciziCorretti: Number(eserciziCorretti) || 0,
+      eserciziFatti: f,
+      eserciziCorretti: c,
+      errorTags: workMode === WORK_MODE.ESERCIZI && f > c ? errorTags : [],
       pagineFonte: Number(pagineFonte) || 0,
       pagineAppuntiProdotte: Number(pagineAppunti) || 0,
+      sourceOwnerId: workMode === WORK_MODE.SINTESI ? effectiveSrc?.owner?.id || null : null,
+      examReminderText: selectedNode ? examReminderText.trim() : '',
       reviewRating: reviewRating || null,
       nota
     });
@@ -259,63 +283,101 @@ export default function ManualSessionModal({
         </div>
 
         {workMode === WORK_MODE.ESERCIZI && selectedNode && (
-          <div className="grid grid-cols-2 gap-3 ds-well p-3">
-            <div>
-              <label htmlFor="af-manual-es-fatti" className={LABEL}>Esercizi svolti (opz.)</label>
-              <input
-                id="af-manual-es-fatti"
-                type="number"
-                min={0}
-                max={500}
-                value={eserciziFatti}
-                onChange={(e) => setEserciziFatti(e.target.value)}
-                placeholder="Es. 5"
-                className={INPUT_SM}
-              />
+          <div className="ds-well p-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="af-manual-es-fatti" className={LABEL}>Esercizi svolti (opz.)</label>
+                <input
+                  id="af-manual-es-fatti"
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={eserciziFatti}
+                  onChange={(e) => setEserciziFatti(e.target.value)}
+                  placeholder="Es. 5"
+                  className={INPUT_SM}
+                />
+              </div>
+              <div>
+                <label htmlFor="af-manual-es-ok" className={LABEL}>Di cui corretti</label>
+                <input
+                  id="af-manual-es-ok"
+                  type="number"
+                  min={0}
+                  max={Number(eserciziFatti) || 500}
+                  value={eserciziCorretti}
+                  onChange={(e) => setEserciziCorretti(e.target.value)}
+                  placeholder="Es. 4"
+                  className={INPUT_SM}
+                />
+              </div>
             </div>
-            <div>
-              <label htmlFor="af-manual-es-ok" className={LABEL}>Di cui corretti</label>
-              <input
-                id="af-manual-es-ok"
-                type="number"
-                min={0}
-                max={Number(eserciziFatti) || 500}
-                value={eserciziCorretti}
-                onChange={(e) => setEserciziCorretti(e.target.value)}
-                placeholder="Es. 4"
-                className={INPUT_SM}
-              />
-            </div>
+            {Math.round(Number(eserciziFatti) || 0) > Math.min(Math.round(Number(eserciziFatti) || 0), Math.round(Number(eserciziCorretti) || 0)) && (
+              <div className="space-y-1.5 pt-0.5">
+                <p className="text-[11px] text-slate-400">Dove hai perso punti? (facoltativo)</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ERROR_TAG_LIST.map((tag) => {
+                    const active = errorTags.includes(tag.id);
+                    return (
+                      <button
+                        key={tag.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={tag.tip}
+                        onClick={() => toggleErrorTag(tag.id)}
+                        className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                          active
+                            ? 'border-accent/60 bg-accent/15 text-accent font-semibold'
+                            : 'border-line bg-panel text-slate-400 hover:border-line-strong hover:text-slate-200'
+                        }`}
+                      >
+                        {tag.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
         {workMode === WORK_MODE.SINTESI && selectedNode && (
-          <div className="grid grid-cols-2 gap-3 ds-well p-3">
-            <div>
-              <label htmlFor="af-manual-src-pg" className={LABEL}>Pagine fonte snellite (opz.)</label>
-              <input
-                id="af-manual-src-pg"
-                type="number"
-                min={0}
-                max={2000}
-                value={pagineFonte}
-                onChange={(e) => setPagineFonte(e.target.value)}
-                placeholder="Es. 18"
-                className={INPUT_SM}
-              />
-            </div>
-            <div>
-              <label htmlFor="af-manual-app-pg" className={LABEL}>Pagine tuoi appunti</label>
-              <input
-                id="af-manual-app-pg"
-                type="number"
-                min={0}
-                max={500}
-                value={pagineAppunti}
-                onChange={(e) => setPagineAppunti(e.target.value)}
-                placeholder="Es. 4"
-                className={INPUT_SM}
-              />
+          <div className="ds-well p-3 space-y-2.5">
+            {effectiveSrc?.inherited && effectiveSrc?.owner && (
+              <p className="text-xs text-primary flex items-center gap-1.5">
+                <Icon name="link" className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Fonti del capitolo (dal Boss: {effectiveSrc.owner.nome} · {effectiveSrc.fatte}/{effectiveSrc.totali} pag.) — aggiorni direttamente il Boss
+                </span>
+              </p>
+            )}
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="af-manual-src-pg" className={LABEL}>Pagine fonte snellite (opz.)</label>
+                <input
+                  id="af-manual-src-pg"
+                  type="number"
+                  min={0}
+                  max={2000}
+                  value={pagineFonte}
+                  onChange={(e) => setPagineFonte(e.target.value)}
+                  placeholder="Es. 18"
+                  className={INPUT_SM}
+                />
+              </div>
+              <div>
+                <label htmlFor="af-manual-app-pg" className={LABEL}>Pagine tuoi appunti</label>
+                <input
+                  id="af-manual-app-pg"
+                  type="number"
+                  min={0}
+                  max={500}
+                  value={pagineAppunti}
+                  onChange={(e) => setPagineAppunti(e.target.value)}
+                  placeholder="Es. 4"
+                  className={INPUT_SM}
+                />
+              </div>
             </div>
           </div>
         )}
@@ -346,6 +408,23 @@ export default function ManualSessionModal({
                 Se scegli un giudizio, la memoria FSRS verrà datata al {formatDateOnlyHuman(dateKey)} (se non esistono ripassi più recenti).
               </p>
             )}
+          </div>
+        )}
+
+        {selectedNode && (
+          <div>
+            <label htmlFor="af-manual-reminder" className={LABEL}>
+              Nota da ricordare all’esame <span className="text-slate-500 font-normal">(opz.)</span>
+            </label>
+            <input
+              id="af-manual-reminder"
+              type="text"
+              value={examReminderText}
+              onChange={(e) => setExamReminderText(e.target.value)}
+              maxLength={240}
+              placeholder="Es. Controllare ipotesi di stazionarietà prima di Bernoulli"
+              className={INPUT_SM}
+            />
           </div>
         )}
 

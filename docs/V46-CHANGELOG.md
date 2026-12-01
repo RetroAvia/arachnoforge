@@ -25,3 +25,10 @@
 ## 4. Note d'Esame, Quaderno Errori & Autopilot (`src/utils/errorNotebook.js`)
 - **Da ricordare & Errori (`ExamRemindersPanel.jsx`)**: bacheca per materia con Checklist Pre-Scritto, tagging errori (`IPOTESI`, `SEGNO`, `UNITA`, `IMPOSTAZIONE`, `CALCOLO`) in `DebriefModal` ed `EserciziLogger`, note fissabili, spuntabili e collegate ai nodi.
 - **Giornata No / Ricalibra & Exam Sprint Shield (`MissionControl`, `SessionPlan`)**: toggle 1-clic al 35% di capacità giornaliera senza rovinare il piano, avviso sprint sotto i 7 giorni dall'esame e barra collassabile "Da ricordare oggi".
+
+## 5. V46.1 — Rifiniture Full-Stack, iPad Air 11" & Seconda Passata Ordine
+- **Sessione Manuale allineata ai "Nodi Vivi"** (`ManualSessionModal.jsx`, `v45Handlers.js`): supporto diretto alle fonti ereditate dal Boss (`sourceOwnerId`), tagging errori negli esercizi offline (`errorTags`) e nota rapida d'esame (`examReminderText`), con Undo completo.
+- **K.A.R.E.N. Orale & Dossier V46** (`OralExamModal.jsx`, `dossierPatch.js`): le interrogazioni orali e il Dossier Strategico includono ora collegamenti tra nodi/backlink, promemoria attivi e errori ricorrenti degli esercizi, con rendering KaTeX anche dentro domande e punti chiave dell'orale.
+- **Ergonomia iPad Air 11" & PWA**: Screen Wake Lock automatico in Focus Zen (`FocusZenOverlay.jsx`), sincronizzazione dinamica di `theme-color`/`color-scheme` per `Paper Lab` in `App.jsx`, etichette tipo-fonte leggibili (`ForgiaAppunti.jsx`) e navigazione da tastiera nello Split-Pane (`/`, `↑`/`↓`, `Esc`).
+- **Foglio Pre-Esame Esportabile** (`examSheetExport.js`, `ExamRemindersPanel.jsx`): pulsante **Stampa / PDF** e **Copia Markdown** con errori ricorrenti, note critiche ed estratto formule dai nodi.
+- **Modularizzazione UI & Context**: estratti `useArachnoActions.js`, `MissionHeroCards.jsx`, `MateriaFormModal.jsx`, `SfidaFormModal.jsx`, `CorePrimitives.jsx` e `AppearanceSection.jsx`.

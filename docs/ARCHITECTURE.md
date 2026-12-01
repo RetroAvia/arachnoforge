@@ -6,10 +6,10 @@
 |---|---|
 | `src/data/` | Schema dati e migrazioni (`defaultSchema.js`, schema `15.0.0`), piano Vanvitelli (`vanvitelliCourseMap.js`), Skill Tree passivo (`techTree.js`), Trofei (`trophies.js`), Tecniche (`studyTechniques.js`). |
 | `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` (`materieHandlers.js`, `sfideHandlers.js`, `campusHandlers.js`, `focusHandlers.js`, `profileHandlers.js`), oltre a `v45Handlers.js` e `v46Handlers.js`. |
-| `src/context/` | Stato globale e sincronizzazione (`ArachnoForgeContext.jsx`), calcolo derivati (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
-| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, planner globale ALAP/EDF `studyPlanner.js`, Dossier & Patch `dossierPatch.js`). |
-| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx`, `DebriefModal.jsx`, `AiNotesModal.jsx`, `AiEnrichNodesModal.jsx`, `ManualSessionModal.jsx`). |
-| `src/pages/` | Pagine dell'app e rispettivi sottomoduli (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx`). |
+| `src/context/` | Stato globale e sincronizzazione (`ArachnoForgeContext.jsx`), azioni stabili (`useArachnoActions.js`), calcolo derivati (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
+| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, esportazione pre-esame `examSheetExport.js`, planner globale ALAP/EDF `studyPlanner.js`, Dossier & Patch `dossierPatch.js`). |
+| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx`, `DebriefModal.jsx`, `ManualSessionModal.jsx`, `mission/FocusZenOverlay.jsx`, `mission/MissionHeroCards.jsx`). |
+| `src/pages/` | Pagine dell'app e sottomoduli coesi (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx` + `pages/core-config/`). |
 | `src/services/` | Client AI & Cloud (`karenEngine/useSuitTelemetry.js`, `geminiByokClient.js`). |
 
 ---

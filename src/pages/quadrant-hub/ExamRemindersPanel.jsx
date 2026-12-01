@@ -3,6 +3,7 @@ import { Icon } from '../../components/Icons.jsx';
 import Dropdown from '../../components/Dropdown.jsx';
 import MathText from '../../components/MathText.jsx';
 import { buildPreExamChecklist } from '../../utils/errorNotebook.js';
+import { buildPreExamSheetHtml, buildPreExamSheetMarkdown } from '../../utils/examSheetExport.js';
 import { BADGE, BTN_GHOST, BTN_SECONDARY, BTN_SM, CARD, INPUT_SM } from '../../utils/designSystem.js';
 
 /**
@@ -25,6 +26,48 @@ export default function ExamRemindersPanel({
   const [newText, setNewText] = useState('');
   const [newPinned, setNewPinned] = useState(true);
   const [showDone, setShowDone] = useState(false);
+  const [copiedSheet, setCopiedSheet] = useState(false);
+
+  const handleCopySheet = async () => {
+    const md = buildPreExamSheetMarkdown(materia, checklist);
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedSheet(true);
+      window.setTimeout(() => setCopiedSheet(false), 2000);
+    } catch {
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `foglio-pre-esame-${(materia.nome || 'materia').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.md`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const handlePrintSheet = () => {
+    const html = buildPreExamSheetHtml(materia, checklist);
+    const win = window.open('', '_blank', 'noopener,noreferrer');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+      win.focus();
+      window.setTimeout(() => win.print(), 250);
+      return;
+    }
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `foglio-pre-esame-${(materia.nome || 'materia').toLowerCase().replace(/[^a-z0-9]+/g, '-')}.html`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
   const effectiveTargetId = useMemo(() => {
     if (sfide.some((s) => s.id === targetSfidaId)) return targetSfidaId;
@@ -71,6 +114,14 @@ export default function ExamRemindersPanel({
                 {checklist.accuracyPct}% accuratezza ({checklist.totalFatti} es.)
               </span>
             )}
+            <button type="button" onClick={handleCopySheet} className={`${BTN_GHOST} ${BTN_SM}`}>
+              <Icon name={copiedSheet ? 'check' : 'copy'} className="w-3.5 h-3.5" />
+              {copiedSheet ? 'Copiato!' : 'Copia Markdown'}
+            </button>
+            <button type="button" onClick={handlePrintSheet} className={`${BTN_GHOST} ${BTN_SM}`}>
+              <Icon name="download" className="w-3.5 h-3.5" />
+              Stampa / PDF
+            </button>
           </div>
         </div>
 

@@ -200,9 +200,17 @@ function Shell() {
   // più su <html> — le variabili CSS del costume attivo (index.css,
   // [data-theme=...]) cascano comunque su tutto l'albero React sottostante.
   useEffect(() => {
-    document.body.dataset.theme = state.settings.suit || 'classic';
+    const suit = state.settings.suit || 'classic';
+    const isPaper = suit === 'paper';
+    document.body.dataset.theme = suit;
+    document.documentElement.style.colorScheme = isPaper ? 'light' : 'dark';
+    const themeMeta = document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) themeMeta.setAttribute('content', isPaper ? '#f6f7f9' : '#0b0d14');
+    const schemeMeta = document.querySelector('meta[name="color-scheme"]');
+    if (schemeMeta) schemeMeta.setAttribute('content', isPaper ? 'light' : 'dark');
     return () => {
       delete document.body.dataset.theme;
+      document.documentElement.style.colorScheme = 'dark';
     };
   }, [state.settings.suit]);
 
