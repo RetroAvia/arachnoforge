@@ -3,9 +3,18 @@ import { Icon } from '../../components/Icons.jsx';
 import { CARD_NOPAD, BADGE } from '../../utils/designSystem.js';
 import { formatDateOnlyHuman, formatHoursMinutes, daysUntilDateOnly } from '../../utils/dateUtils.js';
 import { NODE_STATUS } from '../../utils/skillTree.js';
-import { formatoMeta, targetAppello } from '../../utils/appelli.js';
+import { formatoMeta, targetAppello, haProvaScritta } from '../../utils/appelli.js';
 import { plurale } from '../../utils/format.js';
-import { tipoPianoOf, TIPO_PIANO, TIPO_PIANO_META, isUngradedMateria } from '../../data/vanvitelliCourseMap.js';
+import {
+  tipoPianoOf,
+  TIPO_PIANO,
+  TIPO_PIANO_META,
+  isUngradedMateria,
+  materiaAnno,
+  materiaSemestre,
+  semestreLabel
+} from '../../data/vanvitelliCourseMap.js';
+import { materiaWorkBreakdown } from '../../utils/sintesiEngine.js';
 
 // =====================================================================
 // V41 — Testata della materia aperta nel Web-Matrix: chi è, quando è
@@ -96,6 +105,7 @@ export default function MateriaHeader({
   course,
   quota,
   estimate,
+  calibration = null,
   onSimulazione,
   onOrale,
   onRicostruisci,
@@ -107,12 +117,16 @@ export default function MateriaHeader({
   oreLezioneMin,
   onEdit,
   onDelete,
-  onShowReadiness
+  onShowReadiness,
+  onEnrichNodes = null
 }) {
   const archiviata = !!materia.examPassed;
   const exam = examLine(materia, quota, planningDate);
   const done = statusCounts[NODE_STATUS.COMPLETED] + statusCounts[NODE_STATUS.NEEDS_REVIEW];
   const pct = totalNodes > 0 ? Math.round((done / totalNodes) * 100) : 0;
+  const work = materiaWorkBreakdown(materia, calibration);
+  const scritto = haProvaScritta(materia);
+  const workSum = work.oreSintesiTotali + work.oreStudioTotali + work.oreEserciziTotali;
 
   let finePrevista = { value: '—', hint: 'Aggiungi gli argomenti', tone: 'text-slate-400', title: undefined };
   if (archiviata) {
@@ -146,7 +160,15 @@ export default function MateriaHeader({
   }
 
   const tipo = tipoPianoOf(materia);
-  const eyebrow = course ? `${course.anno}° anno · piano di studi` : tipo === TIPO_PIANO.EXTRA ? 'Sovrannumerario · fuori dalla laurea' : TIPO_PIANO_META[tipo]?.label || 'Materia libera';
+  const anno = materiaAnno(materia);
+  const sem = semestreLabel(materiaSemestre(materia));
+  const annoSem = [anno ? `${anno}° anno` : null, sem || null].filter(Boolean).join(' · ');
+  const baseLabel = course
+    ? 'piano di studi'
+    : tipo === TIPO_PIANO.EXTRA
+    ? 'Sovrannumerario · fuori dalla laurea'
+    : TIPO_PIANO_META[tipo]?.label || 'Materia libera';
+  const eyebrow = annoSem ? `${annoSem} · ${baseLabel}` : baseLabel;
   const vMeta = readiness && verdictMeta ? verdictMeta[readiness.verdict] || verdictMeta.UNKNOWN : null;
   const readinessLabel = vMeta ? vMeta.short : '';
   const readinessTone = vMeta ? vMeta.tone : 'text-slate-400';
@@ -284,6 +306,118 @@ export default function MateriaHeader({
                 Ricomincia da zero
               </button>
             )}
+          </div>
+        )}
+
+        {totalNodes > 0 && workSum > 0 && (
+          <div className="mt-4 pt-4 border-t border-line space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="ds-eyebrow flex items-center gap-1.5">
+                Ripartizione impegno
+                {scritto && !archiviata && (
+                  <span className={`${BADGE.cyan} !text-[10px] !py-0 !px-1.5`}>Prova scritta</span>
+                )}
+              </span>
+              <span className="text-[11px] text-slate-400 ds-num">
+                {formatHoursMinutes(work.oreTracciateTotali)} svolte · {formatHoursMinutes(work.oreResidue)} residue
+              </span>
+            </div>
+            <div className="flex h-2 rounded-full overflow-hidden bg-white/[0.06] gap-px" aria-hidden="true">
+              {work.oreSintesiTotali > 0 && (
+                <span className="h-full bg-accent" style={{ width: `${(work.oreSintesiTotali / workSum) * 100}%` }} />
+              )}
+              {work.oreStudioTotali > 0 && (
+                <span className="h-full bg-secondary" style={{ width: `${(work.oreStudioTotali / workSum) * 100}%` }} />
+              )}
+              {work.oreEserciziTotali > 0 && (
+                <span className="h-full bg-cyan-400" style={{ width: `${(work.oreEserciziTotali / workSum) * 100}%` }} />
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="ds-well !p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
+                    Sintesi
+                  </span>
+                  <span className="text-[11px] text-slate-500 ds-num">
+                    {work.oreSintesiTotali > 0 ? `${Math.min(100, Math.round((work.oreSintesiFatte / work.oreSintesiTotali) * 100))}%` : '—'}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-slate-100 ds-num">
+                  {formatHoursMinutes(work.oreSintesiFatte)}
+                  {work.oreSintesiTotali > 0 && <span className="text-slate-500 font-normal"> / {formatHoursMinutes(work.oreSintesiTotali)}</span>}
+                </p>
+                {work.oreSintesiTotali > 0 && (
+                  <div className="ds-progress !h-1">
+                    <span className="bg-accent" style={{ width: `${Math.min(100, Math.round((work.oreSintesiFatte / work.oreSintesiTotali) * 100))}%` }} />
+                  </div>
+                )}
+              </div>
+
+              <div className="ds-well !p-2.5 space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-slate-400 flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-secondary shrink-0" />
+                    Teoria
+                  </span>
+                  <span className="text-[11px] text-slate-500 ds-num">
+                    {work.oreStudioTotali > 0 ? `${Math.min(100, Math.round((work.oreStudioFatte / work.oreStudioTotali) * 100))}%` : '—'}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-slate-100 ds-num">
+                  {formatHoursMinutes(work.oreStudioFatte)}
+                  <span className="text-slate-500 font-normal"> / {formatHoursMinutes(work.oreStudioTotali)}</span>
+                </p>
+                {work.oreStudioTotali > 0 && (
+                  <div className="ds-progress !h-1">
+                    <span className="bg-secondary" style={{ width: `${Math.min(100, Math.round((work.oreStudioFatte / work.oreStudioTotali) * 100))}%` }} />
+                  </div>
+                )}
+              </div>
+
+              <div
+                className={`ds-well !p-2.5 space-y-1 ${
+                  scritto && !archiviata ? '!border-cyan-400/35 !bg-cyan-500/[0.05]' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`text-[11px] font-medium flex items-center gap-1.5 ${scritto ? 'text-cyan-200' : 'text-slate-400'}`}>
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 shrink-0" />
+                    Esercizi
+                  </span>
+                  {work.eserciziMinimi > 0 && (
+                    <span className="text-[11px] text-cyan-300/80 ds-num">
+                      {Math.min(100, Math.round((work.eserciziSvolti / work.eserciziMinimi) * 100))}%
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs font-semibold text-slate-100 ds-num">
+                  {work.eserciziMinimi > 0 ? (
+                    <>
+                      {work.eserciziSvolti}/{work.eserciziMinimi} es.
+                      <span className="text-slate-500 font-normal"> · {formatHoursMinutes(work.oreEserciziResidue)} res.</span>
+                    </>
+                  ) : (
+                    formatHoursMinutes(work.oreEserciziFatte)
+                  )}
+                </p>
+                {work.eserciziMinimi > 0 && (
+                  <div className="ds-progress !h-1">
+                    <span className="bg-cyan-400" style={{ width: `${Math.min(100, Math.round((work.eserciziSvolti / work.eserciziMinimi) * 100))}%` }} />
+                  </div>
+                )}
+                {scritto && !archiviata && work.nodiConTargetEsercizi === 0 && onEnrichNodes && (
+                  <button
+                    type="button"
+                    onClick={onEnrichNodes}
+                    className="block text-[11px] font-medium text-cyan-300 hover:text-cyan-200 transition-colors"
+                  >
+                    Stima target con IA →
+                  </button>
+                )}
+              </div>
+            </div>
           </div>
         )}
 

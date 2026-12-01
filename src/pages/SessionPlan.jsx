@@ -17,6 +17,7 @@ import { Icon } from '../components/Icons.jsx';
 import PageHeader, { HeaderStat } from '../components/PageHeader.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
+import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
 import { QUOTA_STATUS_META } from '../hooks/useKarenAutoRouter.js';
 import { computePlanScenarios, planPressure } from '../utils/planScenarios.js';
 import { timelineDayTotals } from '../utils/studyPlanner.js';
@@ -102,7 +103,12 @@ function ScadenzaCard({ q, materia, oggi }) {
               <p className="text-[11px] text-slate-500">Lavoro</p>
               <p className="text-sm font-semibold text-slate-200 ds-num">{formatHoursMinutes(q.hoursRemaining + (q.finalReviewHours || 0))}</p>
               <p className="text-[11px] text-slate-500 ds-num">
-                {[q.sintesiHours > 0 && `sintesi ${formatHoursMinutes(q.sintesiHours)}`, q.studioHours > 0 && `studio ${formatHoursMinutes(q.studioHours)}`, q.finalReviewHours > 0 && `ripasso ${formatHoursMinutes(q.finalReviewHours)}`]
+                {[
+                  q.sintesiHours > 0 && `sintesi ${formatHoursMinutes(q.sintesiHours)}`,
+                  q.studioHours > 0 && `studio ${formatHoursMinutes(q.studioHours)}`,
+                  q.eserciziHours > 0 && `esercizi ${formatHoursMinutes(q.eserciziHours)}`,
+                  q.finalReviewHours > 0 && `ripasso ${formatHoursMinutes(q.finalReviewHours)}`
+                ]
                   .filter(Boolean)
                   .join(' · ') || 'solo ripassi'}
               </p>
@@ -131,6 +137,7 @@ export default function SessionPlan() {
   const quotas = useMemo(() => (Array.isArray(derived.karenQuotas) ? derived.karenQuotas : []), [derived.karenQuotas]);
   const byId = useMemo(() => new Map((derived.materiePiano || []).map((m) => [m.id, m])), [derived.materiePiano]);
   const [confermaScenario, setConfermaScenario] = useState(null);
+  const [bridgeOpen, setBridgeOpen] = useState(false);
 
   // Il piano attuale nella forma che gli scenari confrontano.
   const basePlan = useMemo(() => ({ quotas, today: plan }), [quotas, plan]);
@@ -170,7 +177,7 @@ export default function SessionPlan() {
       } else {
         const g = perData.get(d);
         const tot = timelineDayTotals(g);
-        voci = [...tot.entries()].map(([materiaId, x]) => ({ materiaId, ore: x.S + x.T + x.F }));
+        voci = [...tot.entries()].map(([materiaId, x]) => ({ materiaId, ore: x.S + x.T + (x.E || 0) + x.F }));
         capacita = g ? g.capacity : null;
       }
       return {
@@ -205,6 +212,27 @@ export default function SessionPlan() {
             <HeaderStat icon="clock" label="in media al giorno" value={formatHoursMinutes(Number(derived.calibration?.hoursPerDay) || 0)} tone="text-secondary" />
             <HeaderStat icon="layers" label="di lavoro" value={formatHoursMinutes(oreTotali)} tone="text-slate-100" />
             <HeaderStat icon="flag" label="esami" value={String(conData.length)} tone="text-accent" />
+            <button
+              type="button"
+              aria-pressed={derived.recoveryDayActive}
+              onClick={() => {
+                const nextKey = derived.recoveryDayActive ? null : oggi;
+                actions.setRecoveryDay(nextKey);
+                pushToast(
+                  nextKey ? 'Giornata No attiva: capacità di oggi ridotta al 35%.' : 'Giornata No disattivata: capacità normale ripristinata.',
+                  'info'
+                );
+              }}
+              className={`ds-btn ds-btn-sm ${derived.recoveryDayActive ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
+              title="Riduce il carico di oggi al 35% ricalibrando senza penalità"
+            >
+              <Icon name="heart" className={`w-3.5 h-3.5 ${derived.recoveryDayActive ? 'text-secondary' : 'text-slate-400'}`} />
+              {derived.recoveryDayActive ? 'Giornata No (35%)' : 'Giornata No'}
+            </button>
+            <button type="button" onClick={() => setBridgeOpen(true)} className="ds-btn ds-btn-ghost ds-btn-sm">
+              <Icon name="sparkles" className="w-4 h-4 text-secondary" />
+              Intelligence Bridge
+            </button>
           </>
         }
       />
@@ -370,6 +398,8 @@ export default function SessionPlan() {
         confirmLabel="Sposta l’obiettivo"
         danger={false}
       />
+
+      <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />
     </div>
   );
 }

@@ -18,17 +18,23 @@ import { openCommandPalette, shortcutLabel } from './CommandPalette.jsx';
  * una sola riga compatta, invece di quattro chip impilati sotto al logo.
  */
 const NAV_ITEMS = [
-  { route: ROUTES.MISSION_CONTROL, label: 'Stark-Web Terminal', icon: 'terminal', key: '1' },
-  { route: ROUTES.QUADRANT_HUB, label: 'The Web-Matrix', icon: 'web', key: '2' },
+  { route: ROUTES.MISSION_CONTROL, label: 'Stark-Web Terminal', subtitle: 'Focus & Quota di oggi', icon: 'terminal', key: '1', group: 'studio' },
+  { route: ROUTES.QUADRANT_HUB, label: 'The Web-Matrix', subtitle: 'Materie, appunti & FSRS', icon: 'web', key: '2', group: 'studio' },
   // V42 — il piano della sessione, giorno per giorno.
-  { route: ROUTES.PIANO, label: 'Web-Swing Route', icon: 'trendUp', key: '0' },
-  { route: ROUTES.CAMPUS, label: 'Empire State University', icon: 'calendar', key: '3' },
-  { route: ROUTES.BOSS_FIGHT, label: 'Sinister Six Simulator', icon: 'crosshair', key: '4' },
-  { route: ROUTES.STAR_LOG, label: 'Daily Bugle Archives', icon: 'newspaper', key: '5' },
-  { route: ROUTES.ARMORY, label: 'Suit Lab & Trophies', icon: 'flask', key: '6' },
-  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Multiverse Simulator', icon: 'multiverse', key: '7' },
-  { route: ROUTES.SUIT_TELEMETRY, label: 'Suit Telemetry', icon: 'heart', key: '8' },
-  { route: ROUTES.CORE_CONFIG, label: 'Karen OS Settings', icon: 'chip', key: '9' }
+  { route: ROUTES.PIANO, label: 'Web-Swing Route', subtitle: 'Tabella di marcia', icon: 'trendUp', key: '0', group: 'studio' },
+  { route: ROUTES.CAMPUS, label: 'Empire State University', subtitle: 'Lezioni, appelli & calendario', icon: 'calendar', key: '3', group: 'studio' },
+  { route: ROUTES.BOSS_FIGHT, label: 'Sinister Six Simulator', subtitle: 'Simulazione esame a tempo', icon: 'crosshair', key: '4', group: 'esame' },
+  { route: ROUTES.STAR_LOG, label: 'Daily Bugle Archives', subtitle: 'Storico sessioni & XP', icon: 'newspaper', key: '5', group: 'esame' },
+  { route: ROUTES.ARMORY, label: 'Suit Lab & Trophies', subtitle: 'Traguardi & badge', icon: 'flask', key: '6', group: 'esame' },
+  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Multiverse Simulator', subtitle: 'Proiezioni & what-if', icon: 'multiverse', key: '7', group: 'esame' },
+  { route: ROUTES.SUIT_TELEMETRY, label: 'Suit Telemetry', subtitle: 'Sonno, recupero & readiness', icon: 'heart', key: '8', group: 'sistema' },
+  { route: ROUTES.CORE_CONFIG, label: 'Karen OS Settings', subtitle: 'Cloud, backup & Gemini AI', icon: 'chip', key: '9', group: 'sistema' }
+];
+
+const NAV_GROUPS = [
+  { id: 'studio', label: 'Studio & Piano' },
+  { id: 'esame', label: 'Esame & Analisi' },
+  { id: 'sistema', label: 'Sistema' }
 ];
 
 export { NAV_ITEMS };
@@ -73,7 +79,7 @@ function ProfileCard({ profile, derived }) {
   // livello corrente, in un colpo d'occhio.
   const ring = `conic-gradient(rgb(var(--af-refuel-rgb)) ${xpPct * 3.6}deg, rgb(255 255 255 / 0.08) 0deg)`;
   return (
-    <div className="mx-3 rounded-xl border border-line bg-panel/70 p-3.5">
+    <div className="mx-3 rounded-xl border border-line bg-panel/75 p-3.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]">
       <div className="flex items-center gap-3">
         <div className="relative w-11 h-11 shrink-0 rounded-full p-[2px]" style={{ background: ring }} aria-hidden="true">
           <div className="w-full h-full rounded-full bg-panel-2 flex items-center justify-center text-[15px] font-bold text-white">
@@ -211,17 +217,45 @@ export default function Sidebar({ currentPage, navigate }) {
     setMobileOpen(false);
   };
 
+  const activeItem = NAV_ITEMS.find((x) => x.route === currentPage) || NAV_ITEMS[0];
+
   return (
     <>
-      {/* Hamburger (telefono) */}
-      <button
-        type="button"
-        onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed top-3 left-3 z-40 w-11 h-11 flex items-center justify-center rounded-xl bg-panel/95 backdrop-blur-xl border border-line text-slate-200 shadow-pop"
-        aria-label="Apri menu"
-      >
-        <Icon name="menu" className="w-6 h-6" />
-      </button>
+      {/* Barra superiore mobile fissa: evita che l'hamburger si sovrapponga alle card */}
+      <header className="lg:hidden fixed top-0 inset-x-0 z-40 h-14 px-3.5 flex items-center justify-between gap-2 bg-app/95 backdrop-blur-xl border-b border-line">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileOpen(true)}
+            className="w-10 h-10 -ml-1 flex items-center justify-center rounded-xl text-slate-200 hover:bg-white/[0.06] transition-colors shrink-0"
+            aria-label="Apri menu"
+          >
+            <Icon name="menu" className="w-5 h-5" />
+          </button>
+          <div className="w-6 h-6 rounded-md bg-[rgb(var(--af-attack-solid-rgb))] flex items-center justify-center text-white shrink-0">
+            <Icon name="web" className="w-3.5 h-3.5" strokeWidth={2} />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-white truncate leading-tight">{activeItem.label}</p>
+            <p className="text-[10px] text-slate-400 truncate leading-none">{activeItem.subtitle}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <span
+            className={`w-2 h-2 rounded-full ${trajectory.dot}`}
+            title={`Traiettoria: ${trajectory.label}`}
+            aria-label={`Traiettoria: ${trajectory.label}`}
+          />
+          <button
+            type="button"
+            onClick={() => openCommandPalette()}
+            className="w-9 h-9 flex items-center justify-center rounded-lg border border-line bg-panel/70 text-slate-300 hover:text-white hover:border-line-strong transition-colors"
+            aria-label="Cerca o vai a"
+          >
+            <Icon name="search" className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
 
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-[2px] z-40" onClick={() => setMobileOpen(false)} />
@@ -294,57 +328,76 @@ export default function Sidebar({ currentPage, navigate }) {
           </button>
         )}
 
-        {/* 3. Navigazione */}
-        <nav className="flex-1 min-h-0 overflow-y-auto af-scroll px-3 pt-4 pb-3" aria-label="Sezioni">
-          <p className="ds-eyebrow px-2.5 mb-1.5">Sezioni</p>
-          <ul className="space-y-0.5">
-            {NAV_ITEMS.map((item) => {
-              const active = currentPage === item.route;
-              let counter = null;
-              if (item.route === ROUTES.CAMPUS && campus?.lezioniInCoda > 0) {
-                counter = (
-                  <span
-                    className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 rounded-md bg-accent/15 text-accent text-[11px] font-bold flex items-center justify-center ds-num"
-                    aria-label={campus.lezioniInCoda === 1 ? '1 lezione da sistemare' : `${campus.lezioniInCoda} lezioni da sistemare`}
-                    title="Lezioni da sistemare"
-                  >
-                    {campus.lezioniInCoda}
-                  </span>
-                );
-              } else if (item.route === ROUTES.QUADRANT_HUB && reviewsDue > 0) {
-                counter = (
-                  <span
-                    className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 rounded-md bg-secondary/15 text-secondary text-[11px] font-bold flex items-center justify-center ds-num"
-                    aria-label={reviewsDue === 1 ? '1 ripasso Spider-Sense in scadenza' : `${reviewsDue} ripassi Spider-Sense in scadenza`}
-                    title="Ripassi Spider-Sense in scadenza"
-                  >
-                    {reviewsDue}
-                  </span>
-                );
-              }
-              return (
-                <li key={item.route}>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate(item.route)}
-                    aria-current={active ? 'page' : undefined}
-                    title={`${item.label} (Alt+${item.key})`}
-                    className={`group relative w-full flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[14px] font-medium transition-colors ${
-                      active ? 'bg-white/[0.07] text-white' : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
-                    }`}
-                  >
-                    {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-primary" aria-hidden="true" />}
-                    <Icon
-                      name={item.icon}
-                      className={`w-[18px] h-[18px] shrink-0 ${active ? 'text-primary' : 'text-slate-500 group-hover:text-slate-300'}`}
-                    />
-                    <span className="truncate">{item.label}</span>
-                    {counter}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+        {/* 3. Navigazione raggruppata */}
+        <nav className="flex-1 min-h-0 overflow-y-auto af-scroll px-3 pt-3 pb-3 space-y-3.5" aria-label="Sezioni">
+          {NAV_GROUPS.map((grp) => {
+            const items = NAV_ITEMS.filter((it) => it.group === grp.id);
+            return (
+              <div key={grp.id}>
+                <p className="ds-eyebrow px-2.5 mb-1">{grp.label}</p>
+                <ul className="space-y-0.5">
+                  {items.map((item) => {
+                    const active = currentPage === item.route;
+                    let counter = null;
+                    if (item.route === ROUTES.CAMPUS && campus?.lezioniInCoda > 0) {
+                      counter = (
+                        <span
+                          className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 rounded-md bg-accent/15 text-accent text-[11px] font-bold flex items-center justify-center ds-num"
+                          aria-label={campus.lezioniInCoda === 1 ? '1 lezione da sistemare' : `${campus.lezioniInCoda} lezioni da sistemare`}
+                          title="Lezioni da sistemare"
+                        >
+                          {campus.lezioniInCoda}
+                        </span>
+                      );
+                    } else if (item.route === ROUTES.QUADRANT_HUB && reviewsDue > 0) {
+                      counter = (
+                        <span
+                          className="ml-auto shrink-0 min-w-[1.25rem] h-5 px-1.5 rounded-md bg-secondary/15 text-secondary text-[11px] font-bold flex items-center justify-center ds-num"
+                          aria-label={reviewsDue === 1 ? '1 ripasso Spider-Sense in scadenza' : `${reviewsDue} ripassi Spider-Sense in scadenza`}
+                          title="Ripassi Spider-Sense in scadenza"
+                        >
+                          {reviewsDue}
+                        </span>
+                      );
+                    }
+                    return (
+                      <li key={item.route}>
+                        <button
+                          type="button"
+                          onClick={() => handleNavigate(item.route)}
+                          aria-current={active ? 'page' : undefined}
+                          title={`${item.label} (Alt+${item.key})`}
+                          className={`group relative w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-all ${
+                            active
+                              ? 'bg-gradient-to-r from-white/[0.09] via-white/[0.05] to-transparent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]'
+                              : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
+                          }`}
+                        >
+                          {active && (
+                            <span
+                              className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-full bg-primary shadow-[0_0_10px_rgb(var(--af-attack-rgb)/0.65)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <Icon
+                            name={item.icon}
+                            className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-primary' : 'text-slate-500 group-hover:text-slate-300'}`}
+                          />
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[13.5px] font-medium truncate leading-tight">{item.label}</span>
+                            <span className={`block text-[10.5px] truncate leading-tight ${active ? 'text-slate-300/80' : 'text-slate-500'}`}>
+                              {item.subtitle}
+                            </span>
+                          </span>
+                          {counter}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
         </nav>
 
         {/* Stato del sistema */}

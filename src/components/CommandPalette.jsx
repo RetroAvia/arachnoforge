@@ -179,6 +179,30 @@ function PaletteDialog({ onClose, initialSection }) {
 
     // Azioni
     out.push({
+      id: 'act-manual-session',
+      group: 'Azioni',
+      label: 'Registra sessione manuale / offline',
+      hint: 'Recupera una sessione sui libri o timer dimenticato',
+      icon: 'clock',
+      kw: 'manuale offline sessione dimenticata aggiungi ore studio star log',
+      action: () => {
+        goTo(ROUTES.MISSION_CONTROL);
+        requestIntent(INTENT.OPEN_MANUAL_SESSION);
+      }
+    });
+    out.push({
+      id: 'act-intelligence-bridge',
+      group: 'Azioni',
+      label: 'K.A.R.E.N. Intelligence Bridge (Dossier & Patch)',
+      hint: 'Esporta dossier per IA esterna o analizza con Gemini BYOK',
+      icon: 'sparkles',
+      kw: 'dossier patch ai claude gemini intelligence bridge ottimizza piano',
+      action: () => {
+        goTo(ROUTES.MISSION_CONTROL);
+        requestIntent(INTENT.OPEN_INTELLIGENCE_BRIDGE);
+      }
+    });
+    out.push({
       id: 'act-new-materia',
       group: 'Azioni',
       label: 'Nuova materia nel Web-Matrix',

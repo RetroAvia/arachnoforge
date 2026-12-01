@@ -22,6 +22,7 @@ function PreviewNode({ node, depth }) {
           <span className={`w-1.5 h-1.5 rounded-full ${DIFFICULTY_DOT[node.difficulty] || DIFFICULTY_DOT.MEDIUM}`} aria-hidden="true" />
           {diffMeta.label}
           {node.oreStimate ? <span className="ds-num">· {node.oreStimate} h</span> : null}
+          {node.eserciziMinimi > 0 ? <span className="ds-num text-cyan-300">· {node.eserciziMinimi} es.</span> : null}
         </span>
       </div>
       {node.children.length > 0 && (
@@ -56,12 +57,12 @@ function Step({ n, children }) {
  * blocchi di codice intorno al JSON, e l'import si può annullare dal
  * toast.
  */
-export default function AiIndexMatrixModal({ open, onClose, materiaId, materiaNome }) {
+export default function AiIndexMatrixModal({ open, onClose, materiaId, materiaNome, haScritto = true }) {
   const { state, actions, pushToast } = useArachnoForge();
   const [rawText, setRawText] = useState('');
   const [showPrompt, setShowPrompt] = useState(false);
 
-  const prompt = useMemo(() => buildAiIndexPrompt(materiaNome), [materiaNome]);
+  const prompt = useMemo(() => buildAiIndexPrompt(materiaNome, { haScritto }), [materiaNome, haScritto]);
   const parsed = useMemo(() => (rawText.trim() ? parseAiIndexTree(rawText) : null), [rawText]);
   const existingCount = useMemo(() => {
     const materie = Array.isArray(state.materie) ? state.materie : [];

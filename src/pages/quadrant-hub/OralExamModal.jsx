@@ -3,16 +3,16 @@ import Modal from '../../components/Modal.jsx';
 import { Icon } from '../../components/Icons.jsx';
 import { useKarenBrain } from '../../context/KarenBrainContext.jsx';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, BADGE } from '../../utils/designSystem.js';
+import { jsonCandidates } from '../../utils/aiIndexParser.js';
+import { callGeminiByok, getGeminiByokKey, getGeminiByokModel, hasGeminiByokKey } from '../../services/geminiByokClient.js';
 
 // =====================================================================
-// V42 — "INTERROGAZIONE ORALE" con K.A.R.E.N.
+// V45 — "INTERROGAZIONE ORALE" con K.A.R.E.N.
 //
-// Una domanda alla volta, come all'orale: rispondi per scritto e
-// K.A.R.E.N. valuta cosa hai coperto e cosa manca, oppure rispondi a voce
-// e ti giudichi sui punti chiave. Alla fine l'esito si registra argomento
-// per argomento: sui completati vale come ripasso Spider-Sense, e conta
-// nella prontezza d'esame. Le domande nascono dagli appunti che hai
-// scritto nei nodi: più sono ricchi, più l'orale somiglia a quello vero.
+// Pre-flight rapido (Sprint 3 domande di default + risposta a voce sui
+// punti chiave di default per ridurre la fatica su materie dense come
+// Ingegneria Aerospaziale), selettore argomenti (fino a 5), progress bar
+// live e fallback automatico su Gemini BYOK anche offline/Ospite.
 // =====================================================================
 
 const ESITO = {
@@ -21,56 +21,204 @@ const ESITO = {
   NO: { label: 'Da rivedere', cls: BADGE.red }
 };
 
-export default function OralExamModal({ open, onClose, materia, sfide = [], onRegister }) {
+async function generateOralWithByok(materia, selectedNodes, sprint) {
+  const count = sprint ? 3 : 6;
+  const ctx = selectedNodes
+    .map((s) => {
+      const note = String(s.note || '').trim().slice(0, 1400);
+      return `- [ID:${s.id}] ${s.nome}${s.obiettivo ? ` (Obiettivo: ${s.obiettivo})` : ''}\n  ${note ? `Appunti: ${note}` : 'Nessun appunto scritto.'}`;
+    })
+    .join('\n\n');
+
+  const prompt = [
+    `Sei un docente universitario di ${materia?.nome || 'Ingegneria'} all'esame orale.`,
+    `Genera esattamente ${count} domande d'orale calibrate per una prova ${sprint ? 'Sprint (rapida, concisa, ad alta resa)' : 'Completa'}.`,
+    'Argomenti tra cui distribuire le domande (copia ESATTAMENTE `sfidaId` dall’ID fornito):',
+    ctx,
+    '',
+    'Rispondi SOLO con JSON valido (nessun markdown o testo attorno):',
+    '{"domande":[{"sfidaId":"...","domanda":"...","tipo":"definizione|teorema|esercizio-orale|collegamento","punti_chiave":["punto 1","punto 2","punto 3"]}]}'
+  ].join('\n');
+
+  const res = await callGeminiByok({
+    apiKey: getGeminiByokKey(),
+    model: getGeminiByokModel(),
+    prompt,
+    jsonMode: true,
+    maxOutputTokens: sprint ? 1400 : 2600
+  });
+  if (res.error) return { error: res.error };
+
+  const validIds = new Set(selectedNodes.map((s) => s.id));
+  const fallbackId = selectedNodes[0]?.id || null;
+  for (const cand of jsonCandidates(res.text)) {
+    try {
+      const parsed = JSON.parse(cand);
+      const list = Array.isArray(parsed?.domande) ? parsed.domande : Array.isArray(parsed) ? parsed : null;
+      if (list && list.length > 0) {
+        const clean = list
+          .filter((x) => x && typeof x.domanda === 'string' && x.domanda.trim())
+          .slice(0, count)
+          .map((x) => ({
+            sfidaId: validIds.has(x.sfidaId) ? x.sfidaId : fallbackId,
+            domanda: x.domanda.trim(),
+            tipo: typeof x.tipo === 'string' ? x.tipo.trim() : 'orale',
+            punti_chiave: Array.isArray(x.punti_chiave) ? x.punti_chiave.map((p) => String(p).trim()).filter(Boolean).slice(0, 5) : []
+          }));
+        if (clean.length > 0) {
+          const totalNotes = selectedNodes.reduce((acc, s) => acc + String(s.note || '').trim().length, 0);
+          return { oral: { domande: clean }, thinContext: totalNotes < 100 };
+        }
+      }
+    } catch {
+      // continua coi candidati
+    }
+  }
+  return { error: 'Risposta Gemini non valida per l’interrogazione orale.' };
+}
+
+async function evaluateOralWithByok({ domanda, puntiChiave, risposta }) {
+  const prompt = [
+    'Sei un docente universitario all’esame orale. Valuta in italiano la risposta dello studente.',
+    `Domanda: ${domanda}`,
+    puntiChiave?.length ? `Punti chiave attesi:\n- ${puntiChiave.join('\n- ')}` : '',
+    `Risposta studente:\n${risposta}`,
+    '',
+    'Rispondi SOLO con JSON valido:',
+    '{"esito":"SAPEVO|PARZIALE|NO","punteggio":8,"feedback":"giudizio sintetico in max 2 frasi","punti_coperti":["..."],"punti_mancanti":["..."]}'
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const res = await callGeminiByok({
+    apiKey: getGeminiByokKey(),
+    model: getGeminiByokModel(),
+    prompt,
+    jsonMode: true,
+    maxOutputTokens: 900
+  });
+  if (res.error) return { error: res.error };
+
+  for (const cand of jsonCandidates(res.text)) {
+    try {
+      const parsed = JSON.parse(cand);
+      if (parsed && typeof parsed === 'object' && parsed.esito) {
+        const esito = ['SAPEVO', 'PARZIALE', 'NO'].includes(String(parsed.esito).toUpperCase())
+          ? String(parsed.esito).toUpperCase()
+          : 'PARZIALE';
+        return {
+          valutazione: {
+            esito,
+            punteggio: Number.isFinite(Number(parsed.punteggio)) ? Math.max(0, Math.min(10, Math.round(Number(parsed.punteggio)))) : undefined,
+            feedback: typeof parsed.feedback === 'string' ? parsed.feedback.trim() : '',
+            punti_coperti: Array.isArray(parsed.punti_coperti) ? parsed.punti_coperti.map(String) : [],
+            punti_mancanti: Array.isArray(parsed.punti_mancanti) ? parsed.punti_mancanti.map(String) : []
+          }
+        };
+      }
+    } catch {
+      // continua
+    }
+  }
+  return { error: 'Valutazione Gemini non valida.' };
+}
+
+export default function OralExamModal({ open, onClose, materia, sfide = [], preselectedIds = null, onRegister }) {
   const karen = useKarenBrain();
-  const [fase, setFase] = useState('carico'); // carico | errore | domande | fine
+  const [fase, setFase] = useState('setup'); // setup | carico | errore | domande | fine
+  const [sprintMode, setSprintMode] = useState(true);
+  const [defaultVoice, setDefaultVoice] = useState(true);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [oral, setOral] = useState(null);
   const [errore, setErrore] = useState(null);
   const [thin, setThin] = useState(false);
   const [i, setI] = useState(0);
   const [risposta, setRisposta] = useState('');
-  const [aVoce, setAVoce] = useState(false);
+  const [aVoce, setAVoce] = useState(true);
   const [valutazioni, setValutazioni] = useState({}); // idx -> { esito, feedback, mancanti, coperti }
   const [valuto, setValuto] = useState(false);
   const [registrato, setRegistrato] = useState(false);
-  const avviata = useRef(false);
   // Ogni apertura ha il suo numero: la risposta di un'interrogazione chiusa
   // (magari su un'altra materia) arriva tardi e viene ignorata.
   const richiesta = useRef(0);
+  const wasOpenRef = useRef(false);
+  const prevMateriaIdRef = useRef(null);
+  const defaultVoiceRef = useRef(defaultVoice);
+  defaultVoiceRef.current = defaultVoice;
 
-  const sfidaIds = useMemo(() => sfide.map((s) => s.id), [sfide]);
   const nomeDi = useMemo(() => new Map(sfide.map((s) => [s.id, s.nome])), [sfide]);
+  const byId = useMemo(() => new Map(sfide.map((s) => [s.id, s])), [sfide]);
 
   useEffect(() => {
     if (!open) {
-      avviata.current = false;
+      wasOpenRef.current = false;
       richiesta.current += 1;
       return;
     }
-    if (avviata.current || !materia) return;
-    avviata.current = true;
+    const matId = materia?.id || null;
+    if (wasOpenRef.current && prevMateriaIdRef.current === matId) return;
+    wasOpenRef.current = true;
+    prevMateriaIdRef.current = matId;
+
+    const baseIds =
+      Array.isArray(preselectedIds) && preselectedIds.length > 0
+        ? preselectedIds.filter((id) => byId.has(id)).slice(0, 5)
+        : sfide.slice(0, 5).map((s) => s.id);
+    setSelectedIds(baseIds);
+    setFase('setup');
+    setOral(null);
+    setErrore(null);
+    setThin(false);
+    setI(0);
+    setRisposta('');
+    setAVoce(defaultVoiceRef.current);
+    setValutazioni({});
+    setRegistrato(false);
+  }, [open, materia?.id, sfide, preselectedIds, byId]);
+
+  const toggleTopic = (id) => {
+    setSelectedIds((prev) => {
+      if (prev.includes(id)) return prev.length > 1 ? prev.filter((x) => x !== id) : prev;
+      if (prev.length >= 5) return prev;
+      return [...prev, id];
+    });
+  };
+
+  const avviaInterrogazione = async () => {
+    if (!materia || selectedIds.length === 0) return;
     const mia = ++richiesta.current;
     setFase('carico');
     setOral(null);
     setErrore(null);
     setI(0);
     setRisposta('');
-    setAVoce(false);
+    setAVoce(defaultVoice);
     setValutazioni({});
     setRegistrato(false);
-    (async () => {
-      const res = await karen.generateOralExam(materia.id, sfidaIds);
-      if (richiesta.current !== mia) return;
-      if (res.error || !res.oral?.domande?.length) {
-        setErrore(res.error || 'Nessuna domanda generata.');
-        setFase('errore');
-        return;
+
+    const chosenNodes = selectedIds.map((id) => byId.get(id)).filter(Boolean);
+    let res = null;
+    if (karen.userId) {
+      res = await karen.generateOralExam(materia.id, selectedIds, { sprint: sprintMode });
+      if ((res?.error || !res?.oral?.domande?.length) && hasGeminiByokKey()) {
+        res = await generateOralWithByok(materia, chosenNodes, sprintMode);
       }
-      setOral(res.oral);
-      setThin(!!res.thinContext);
-      setFase('domande');
-    })();
-  }, [open, materia, sfidaIds, karen]);
+    } else if (hasGeminiByokKey()) {
+      res = await generateOralWithByok(materia, chosenNodes, sprintMode);
+    } else {
+      res = await karen.generateOralExam(materia.id, selectedIds, { sprint: sprintMode });
+    }
+
+    if (richiesta.current !== mia) return;
+    if (!res || res.error || !res.oral?.domande?.length) {
+      setErrore(res?.error || 'Nessuna domanda generata.');
+      setFase('errore');
+      return;
+    }
+    setOral(res.oral);
+    setThin(!!res.thinContext);
+    setFase('domande');
+  };
 
   const domande = useMemo(() => (Array.isArray(oral?.domande) ? oral.domande : []), [oral]);
   const d = domande[i] || null;
@@ -79,16 +227,40 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], onRe
   const valuta = async () => {
     if (!d || !risposta.trim() || valuto) return;
     setValuto(true);
-    const res = await karen.evaluateOralAnswer({
-      materiaId: materia.id,
-      sfidaId: d.sfidaId || null,
-      domanda: d.domanda,
-      puntiChiave: d.punti_chiave || [],
-      risposta: risposta.trim().slice(0, 4000)
-    });
+    let res = null;
+    if (karen.userId) {
+      res = await karen.evaluateOralAnswer({
+        materiaId: materia.id,
+        sfidaId: d.sfidaId || null,
+        domanda: d.domanda,
+        puntiChiave: d.punti_chiave || [],
+        risposta: risposta.trim().slice(0, 4000)
+      });
+      if ((res?.error || !res?.valutazione) && hasGeminiByokKey()) {
+        res = await evaluateOralWithByok({
+          domanda: d.domanda,
+          puntiChiave: d.punti_chiave || [],
+          risposta: risposta.trim().slice(0, 4000)
+        });
+      }
+    } else if (hasGeminiByokKey()) {
+      res = await evaluateOralWithByok({
+        domanda: d.domanda,
+        puntiChiave: d.punti_chiave || [],
+        risposta: risposta.trim().slice(0, 4000)
+      });
+    } else {
+      res = await karen.evaluateOralAnswer({
+        materiaId: materia.id,
+        sfidaId: d.sfidaId || null,
+        domanda: d.domanda,
+        puntiChiave: d.punti_chiave || [],
+        risposta: risposta.trim().slice(0, 4000)
+      });
+    }
     setValuto(false);
-    if (res.error || !res.valutazione) {
-      setErrore(res.error || 'Valutazione non disponibile: giudicati sui punti chiave.');
+    if (!res || res.error || !res.valutazione) {
+      setErrore(res?.error || 'Valutazione non disponibile: giudicati sui punti chiave.');
       setAVoce(true);
       return;
     }
@@ -100,7 +272,7 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], onRe
 
   const avanti = () => {
     setRisposta('');
-    setAVoce(false);
+    setAVoce(defaultVoice);
     setErrore(null);
     if (i + 1 < domande.length) setI(i + 1);
     else setFase('fine');
@@ -132,8 +304,130 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], onRe
   return (
     <Modal open={open} onClose={onClose} title={`Interrogazione orale${materia ? ` · ${materia.nome}` : ''}`} maxWidth="max-w-2xl">
       <div className="space-y-4">
+        {fase === 'setup' && (
+          <div className="space-y-4">
+            <p className="text-xs text-slate-400 leading-relaxed">
+              Simulazione orale mirata sugli argomenti della materia. Scegli formato breve per non appesantire lo studio: alla fine puoi registrare l’esito per aggiornare lo Spider-Sense.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-line bg-surface/60 p-3 space-y-2">
+                <p className="ds-eyebrow">Formato prova</p>
+                <div className="ds-segmented w-full !grid grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setSprintMode(true)}
+                    data-active={sprintMode}
+                    className="ds-segmented-btn text-xs"
+                  >
+                    Sprint · 3 dom.
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSprintMode(false)}
+                    data-active={!sprintMode}
+                    className="ds-segmented-btn text-xs"
+                  >
+                    Completa · 6 dom.
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {sprintMode ? 'Alta resa (~5 min): definizioni chiave e collegamenti essenziali.' : 'Sessione estesa (~15 min) su più sfaccettature.'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-line bg-surface/60 p-3 space-y-2">
+                <p className="ds-eyebrow">Modalità risposta</p>
+                <div className="ds-segmented w-full !grid grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDefaultVoice(true);
+                      setAVoce(true);
+                    }}
+                    data-active={defaultVoice}
+                    className="ds-segmented-btn text-xs"
+                  >
+                    A voce (rapido)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDefaultVoice(false);
+                      setAVoce(false);
+                    }}
+                    data-active={!defaultVoice}
+                    className="ds-segmented-btn text-xs"
+                  >
+                    Scritta + IA
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  {defaultVoice ? 'Rispondi ad alta voce e confronta subito i punti chiave.' : 'Scrivi la dimostrazione o la risposta e K.A.R.E.N. la corregge.'}
+                </p>
+              </div>
+            </div>
+
+            {sfide.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="ds-eyebrow">Argomenti selezionati ({selectedIds.length}/5)</p>
+                  {sfide.length > 1 && <span className="text-[11px] text-slate-500">Puoi scegliere fino a 5 nodi</span>}
+                </div>
+                <div className="max-h-44 overflow-y-auto af-scroll rounded-xl border border-line bg-surface/50 divide-y divide-line">
+                  {sfide.map((s) => {
+                    const checked = selectedIds.includes(s.id);
+                    const locked = sfide.length === 1;
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex items-center justify-between gap-2.5 px-3 py-2 text-xs transition-colors ${
+                          locked ? 'cursor-default' : 'cursor-pointer hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={locked || (!checked && selectedIds.length >= 5)}
+                            onChange={() => toggleTopic(s.id)}
+                            className="rounded border-line bg-surface text-secondary focus:ring-secondary/40"
+                          />
+                          <span className={`truncate ${checked ? 'text-slate-100 font-medium' : 'text-slate-400'}`}>{s.nome}</span>
+                        </span>
+                        <span className="text-[11px] text-slate-500 shrink-0 ds-num">
+                          {String(s.note || '').trim().length > 40 ? 'con appunti' : 'solo titolo'}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+              <span className="text-[11px] text-slate-500">
+                {!karen.userId && hasGeminiByokKey()
+                  ? 'Motore locale: Gemini BYOK pronto'
+                  : !karen.userId
+                  ? 'Richiede Cloud o chiave Gemini BYOK in Impostazioni'
+                  : 'Connesso a K.A.R.E.N. Cloud'}
+              </span>
+              <div className="flex items-center gap-2">
+                <button type="button" onClick={onClose} className={BTN_GHOST}>
+                  Annulla
+                </button>
+                <button type="button" onClick={avviaInterrogazione} disabled={selectedIds.length === 0} className={BTN_PRIMARY}>
+                  <Icon name="sparkles" className="w-4 h-4" />
+                  Avvia interrogazione
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {fase === 'carico' && (
-          <p className="text-sm text-slate-400 flex items-center gap-2">
+          <p className="text-sm text-slate-400 flex items-center gap-2 py-4">
             <Icon name="refresh" className="w-4 h-4 animate-spin" />
             K.A.R.E.N. prepara le domande dai tuoi appunti…
           </p>
@@ -142,8 +436,11 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], onRe
         {fase === 'errore' && (
           <div className="space-y-3">
             <p className="text-sm text-primary">{errore}</p>
-            <p className="text-xs text-slate-500">Serve una connessione al Cloud (non funziona in Modalità Ospite) e un po’ di contenuto negli appunti dei nodi.</p>
-            <div className="flex justify-end">
+            <p className="text-xs text-slate-500">Serve una connessione al Cloud oppure una chiave Gemini BYOK gratuita configurata in Karen OS Settings.</p>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setFase('setup')} className={BTN_GHOST}>
+                Configura
+              </button>
               <button type="button" onClick={onClose} className={BTN_GHOST}>
                 Chiudi
               </button>
@@ -153,12 +450,17 @@ export default function OralExamModal({ open, onClose, materia, sfide = [], onRe
 
         {fase === 'domande' && d && (
           <>
-            <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
-              <span className="ds-num">
-                Domanda {i + 1} di {domande.length}
-                {d.sfidaId && nomeDi.has(d.sfidaId) ? ` · ${nomeDi.get(d.sfidaId)}` : ''}
-              </span>
-              {d.tipo && <span className={BADGE.slate}>{d.tipo}</span>}
+            <div className="space-y-2">
+              <div className="ds-progress !h-1.5">
+                <span className="bg-secondary" style={{ width: `${Math.round(((i + 1) / domande.length) * 100)}%` }} />
+              </div>
+              <div className="flex items-center justify-between gap-3 text-xs text-slate-500">
+                <span className="ds-num">
+                  Domanda {i + 1} di {domande.length}
+                  {d.sfidaId && nomeDi.has(d.sfidaId) ? ` · ${nomeDi.get(d.sfidaId)}` : ''}
+                </span>
+                {d.tipo && <span className={BADGE.slate}>{d.tipo}</span>}
+              </div>
             </div>
             {thin && i === 0 && <p className="text-xs text-accent">Poco materiale negli appunti di questi argomenti: le domande restano sui fondamenti.</p>}
             <p className="text-[17px] text-white leading-relaxed font-medium">{d.domanda}</p>

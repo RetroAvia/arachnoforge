@@ -5,6 +5,7 @@ import { CARD_NOPAD } from '../../utils/designSystem.js';
 import { formatHoursMinutes, formatDateOnlyHuman, daysUntilDateOnly } from '../../utils/dateUtils.js';
 import { formatNumber } from '../../utils/format.js';
 import { isGoblinProtocol } from '../../utils/materiaMeta.js';
+import { materiaSemestre, semestreLabel } from '../../data/vanvitelliCourseMap.js';
 
 // =====================================================================
 // V41 — Elenco delle materie del Web-Matrix (colonna sinistra).
@@ -115,6 +116,15 @@ const MateriaRow = memo(function MateriaRow({ materia: m, active, spiderScore, r
 
       <div className="mt-1 flex items-center gap-x-1.5 gap-y-0.5 flex-wrap text-[11px] text-slate-500 ds-num">
         <span>{m.cfu} CFU</span>
+        {(() => {
+          const sem = semestreLabel(materiaSemestre(m));
+          return sem ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <span>{sem}</span>
+            </>
+          ) : null;
+        })()}
         {archiviata && m.examPassedDate && (
           <>
             <span aria-hidden="true">·</span>

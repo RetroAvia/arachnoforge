@@ -24,16 +24,17 @@ import { Icon } from '../components/Icons.jsx';
 import Modal from '../components/Modal.jsx';
 import AiIndexMatrixModal from '../components/AiIndexMatrixModal.jsx';
 import AiNotesModal from '../components/AiNotesModal.jsx';
+import AiEnrichNodesModal from '../components/AiEnrichNodesModal.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Dropdown from '../components/Dropdown.jsx';
 import Drawer from '../components/Drawer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
-import { deriveNodeStatus, NODE_STATUS, isDescendant, directChildrenOf } from '../utils/skillTree.js';
-import { formatDateOnlyHuman, formatHoursMinutes, todayDateOnlyKey, daysUntilDateOnly } from '../utils/dateUtils.js';
+import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
+import { todayDateOnlyKey } from '../utils/dateUtils.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
-import { REVIEW_RATING_META, reviewLoadByDate, nodeRetrievability } from '../utils/spiderSense.js';
+import { reviewLoadByDate, nodeRetrievability } from '../utils/spiderSense.js';
 import { isGoblinProtocol, computeEstimatedCompletion } from '../utils/materiaMeta.js';
 import {
   CUSTOM_COURSE_ID,
@@ -44,33 +45,45 @@ import {
   DIFFICULTY_SLIDER_LABELS,
   isUngradedMateria,
   TIPO_PIANO,
-  TIPO_PIANO_META
+  TIPO_PIANO_META,
+  materiaAnno,
+  materiaSemestre,
+  normalizeSemestre
 } from '../data/vanvitelliCourseMap.js';
-import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields } from '../utils/appelli.js';
+import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields, haProvaScritta } from '../utils/appelli.js';
 import { MIN_VOTO, MAX_VOTO, LODE_VALUE } from '../utils/gpaEngine.js';
-import { CARD, CARD_NOPAD, BTN_PRIMARY, BTN_SECONDARY, BTN_SUCCESS, BTN_GHOST, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
+import { CARD, CARD_NOPAD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, INPUT, INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
 import { KarenSuggestorPanel, BountyBoardPanel } from './quadrant-hub/KarenPanels.jsx';
-import { FontiEditor, NodeWorkSummary, PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
+import { FontiEditor, PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
+import { collectMateriaReminders } from '../utils/errorNotebook.js';
+import { indexStarLogBySfida } from '../utils/nodeTelemetry.js';
 import { TechSlider, ExamPassedToggle } from './quadrant-hub/TacticalControls.jsx';
-import { STATUS_META, ReviewButtons, ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
+import { ReviewButtons, ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
 import MateriaListPanel from './quadrant-hub/MateriaList.jsx';
 import MateriaHeader from './quadrant-hub/MateriaHeader.jsx';
+import NodeDetailPanel from './quadrant-hub/NodeDetailPanel.jsx';
+import ExamRemindersPanel from './quadrant-hub/ExamRemindersPanel.jsx';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
 import AppelliEditor from './quadrant-hub/AppelliEditor.jsx';
 import OralExamModal from './quadrant-hub/OralExamModal.jsx';
-import { NodeQuizPanel, EserciziLogger, SimulazioneModal, RicostruisciModal } from './quadrant-hub/StudyTools.jsx';
-import { formatNumber, minutiLabel } from '../utils/format.js';
+import { SimulazioneModal, RicostruisciModal } from './quadrant-hub/StudyTools.jsx';
+import { formatNumber } from '../utils/format.js';
 import { INTENT, useIntent, requestIntent } from '../utils/uiIntents.js';
 import { ROUTES, goTo } from '../hooks/useArachnoForgeRouter.js';
 import { TIMER_STATUS } from '../hooks/useTimerEngine.js';
 
-const YEAR_SECTIONS = [
+const BASE_YEAR_SECTIONS = [
   { key: 1, label: '1° anno' },
   { key: 2, label: '2° anno' },
-  { key: 3, label: '3° anno' },
-  { key: 'libere', label: 'Materie libere' }
+  { key: 3, label: '3° anno' }
+];
+const SEMESTRE_OPTIONS = [
+  { value: '1', label: '1° sem.' },
+  { value: '2', label: '2° sem.' },
+  { value: '1-2', label: 'Annuale' },
+  { value: '', label: '—' }
 ];
 
 const DIFFICULTY_OPTIONS = Object.values(DIFFICULTY).map((d) => ({ value: d, label: DIFFICULTY_META[d].label }));
@@ -139,6 +152,7 @@ export default function QuadrantHub() {
   const [aiIndexModalOpen, setAiIndexModalOpen] = useState(false);
   // V44 — Appunti con l'IA esterna: dallo Skill Tree (più argomenti) o dall'editor (uno).
   const [aiNotesOpen, setAiNotesOpen] = useState(false);
+  const [aiEnrichOpen, setAiEnrichOpen] = useState(false);
   const [aiNotesEditorOpen, setAiNotesEditorOpen] = useState(false);
   const [editNoteFonte, setEditNoteFonte] = useState(null);
   const [nodeDetail, setNodeDetail] = useState(null);
@@ -158,10 +172,38 @@ export default function QuadrantHub() {
   const [selectedNodeIds, setSelectedNodeIds] = useState(() => new Set());
   const [bulkDeleteConfirmOpen, setBulkDeleteConfirmOpen] = useState(false);
 
-  // Cambiare materia con la selezione attiva lascerebbe id "orfani".
+  // V46 — Split-Pane reale su PC / iPad landscape (>= 1024px) vs Drawer su iPad portrait / smartphone,
+  // tab di lavoro ('tree' | 'reminders'), ricerca e filtri rapidi Skill Tree.
+  const [isSplitLayout, setIsSplitLayout] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 1024px)').matches
+      : true
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e) => setIsSplitLayout(e.matches);
+    setIsSplitLayout(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  const [workspaceTab, setWorkspaceTab] = useState('tree');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [nodeFilter, setNodeFilter] = useState('ALL');
+  const [expandSignal, setExpandSignal] = useState(null);
+
+  // Cambiare materia con la selezione/ricerca/tab attivi li riporta puliti.
   useEffect(() => {
     setSelectionMode(false);
     setSelectedNodeIds(new Set());
+    setWorkspaceTab('tree');
+    setSearchQuery('');
+    setNodeFilter('ALL');
   }, [selectedMateriaId]);
 
   // V31.2 — Editor del nodo: i campi `edit*` sono uno STAGING locale,
@@ -171,6 +213,7 @@ export default function QuadrantHub() {
   const [editNome, setEditNome] = useState('');
   const [editObiettivo, setEditObiettivo] = useState('');
   const [editOreStimate, setEditOreStimate] = useState(2);
+  const [editEserciziMinimi, setEditEserciziMinimi] = useState('');
   const [editPagine, setEditPagine] = useState('');
   const [editFonti, setEditFonti] = useState([]);
   const [editAppuntiCompleti, setEditAppuntiCompleti] = useState(false);
@@ -192,6 +235,8 @@ export default function QuadrantHub() {
   const [formFormato, setFormFormato] = useState(FORMATO_ESAME.SCRITTO_ORALE);
   const [formTipoPiano, setFormTipoPiano] = useState(TIPO_PIANO.SCELTA);
   const [formCfu, setFormCfu] = useState(6);
+  const [formAnno, setFormAnno] = useState(null);
+  const [formSemestre, setFormSemestre] = useState('');
   const [formDifficulty, setFormDifficulty] = useState(3);
   const [formExamPassed, setFormExamPassed] = useState(false);
   // V37.0 — data reale di verbalizzazione (storico della media, ritmo di carriera).
@@ -231,6 +276,7 @@ export default function QuadrantHub() {
   const [sfidaNome, setSfidaNome] = useState('');
   const [sfidaObiettivo, setSfidaObiettivo] = useState('');
   const [sfidaOreStimate, setSfidaOreStimate] = useState(4);
+  const [sfidaEserciziMinimi, setSfidaEserciziMinimi] = useState('');
   // V38.0 — "La Forgia degli Appunti": le fonti da cui ricavare gli
   // appunti e le pagine degli appunti stessi (vedi utils/sintesiEngine.js).
   const [sfidaPagine, setSfidaPagine] = useState('');
@@ -247,6 +293,9 @@ export default function QuadrantHub() {
     materie.forEach((m) => map.set(m.id, computeSpiderScore(m, derived.calibration)));
     return map;
   }, [materie, derived.calibration]);
+
+  // V45 — Indicizzazione O(N) dello Star Log per i dossier dei nodi.
+  const sessionStatsBySfidaId = useMemo(() => indexStarLogBySfida(state.starLog), [state.starLog]);
 
   const sortedMaterie = useMemo(
     () => [...materie].sort((a, b) => (spiderScoreById.get(b.id) || 0) - (spiderScoreById.get(a.id) || 0)),
@@ -269,18 +318,21 @@ export default function QuadrantHub() {
   const materieByYear = useMemo(() => {
     const groups = new Map();
     sortedMaterie.forEach((m) => {
-      const course = getCourseById(m.courseId);
-      const key = course ? course.anno : 'libere';
+      const key = materiaAnno(m) ?? 'libere';
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(m);
     });
     return groups;
   }, [sortedMaterie]);
 
-  const yearKeyOf = useCallback((materia) => {
-    const course = materia ? getCourseById(materia.courseId) : null;
-    return course ? course.anno : 'libere';
-  }, []);
+  const yearSections = useMemo(() => {
+    const extras = [4, 5]
+      .filter((a) => materieByYear.has(a))
+      .map((a) => ({ key: a, label: `${a}° anno` }));
+    return [...BASE_YEAR_SECTIONS, ...extras, { key: 'libere', label: 'Materie libere' }];
+  }, [materieByYear]);
+
+  const yearKeyOf = useCallback((materia) => materiaAnno(materia) ?? 'libere', []);
 
   const primaryTargetYearKey = useMemo(
     () => (primaryTarget ? yearKeyOf(primaryTarget.materia) : null),
@@ -336,6 +388,56 @@ export default function QuadrantHub() {
   const selectedMateria = useMemo(() => materie.find((m) => m.id === selectedMateriaId) || null, [materie, selectedMateriaId]);
   const selectedSfide = useMemo(() => (Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : []), [selectedMateria]);
   const rootNodes = useMemo(() => selectedSfide.filter((s) => !s.parentId), [selectedSfide]);
+  // V46 — Nodo live dallo stato: evita snapshot stantii quando arrivano promemoria, esercizi o collegamenti.
+  const liveNodeDetail = useMemo(
+    () => (nodeDetail ? selectedSfide.find((s) => s.id === nodeDetail.id) || nodeDetail : null),
+    [nodeDetail, selectedSfide]
+  );
+
+  // V46 — Conteggio promemoria attivi + filtro rapido dello Skill Tree (mantiene il ramo se un figlio soddisfa filtro/ricerca).
+  const activeRemindersCount = useMemo(
+    () => (selectedMateria ? collectMateriaReminders(selectedMateria).filter((r) => !r.done).length : 0),
+    [selectedMateria]
+  );
+  const hasActiveFilter = searchQuery.trim().length > 0 || nodeFilter !== 'ALL';
+  const filteredRootNodes = useMemo(() => {
+    if (!hasActiveFilter) return rootNodes;
+    const q = searchQuery.trim().toLowerCase();
+    const childrenMap = new Map();
+    selectedSfide.forEach((s) => {
+      if (!s?.parentId) return;
+      if (!childrenMap.has(s.parentId)) childrenMap.set(s.parentId, []);
+      childrenMap.get(s.parentId).push(s);
+    });
+    const matchesSelf = (s) => {
+      if (!s) return false;
+      if (q) {
+        const hay = `${s.nome || ''} ${s.obiettivo || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (nodeFilter === 'ALL') return true;
+      const st = deriveNodeStatus(s, selectedSfide);
+      if (nodeFilter === 'TODO') return st === NODE_STATUS.AVAILABLE || st === NODE_STATUS.LOCKED;
+      if (nodeFilter === 'IN_PROGRESS') return st === NODE_STATUS.IN_PROGRESS || st === NODE_STATUS.NEEDS_REVIEW;
+      if (nodeFilter === 'HARD') return s.difficulty === DIFFICULTY.HARD;
+      if (nodeFilter === 'NO_EX') {
+        const tot = (Array.isArray(s.esercizi) ? s.esercizi : []).reduce((a, e) => a + (Number(e?.fatti) || 0), 0);
+        return tot === 0;
+      }
+      return true;
+    };
+    const matchesSubtree = (s) => {
+      if (matchesSelf(s)) return true;
+      const ch = childrenMap.get(s.id) || [];
+      return ch.some(matchesSubtree);
+    };
+    return rootNodes.filter(matchesSubtree);
+  }, [hasActiveFilter, rootNodes, selectedSfide, searchQuery, nodeFilter]);
+
+  const effectiveExpandSignal = useMemo(() => {
+    if (searchQuery.trim().length > 0) return { mode: 'expand', seq: searchQuery.trim() };
+    return expandSignal;
+  }, [searchQuery, expandSignal]);
 
   // V41 — conteggio per stato, per la barra di avanzamento della testata.
   const statusCounts = useMemo(() => {
@@ -373,21 +475,22 @@ export default function QuadrantHub() {
   );
   const planningDate = selectedMateriaPiano?.examDate || null;
 
-  /** Interrogazione orale sulla materia: gli argomenti che ricordi meno (fino a 5), o quelli in corso. */
+  /** Interrogazione orale sulla materia: gli argomenti che ricordi meno (fino a 5) pre-selezionati, con tutti gli idonei modificabili nel pre-flight. */
   const openOralForMateria = useCallback(() => {
     if (!selectedMateria) return;
     const fatti = selectedSfide
       .filter((s) => s.status === 'COMPLETED')
       .map((s) => ({ s, r: nodeRetrievability(s) ?? 1 }))
       .sort((a, b) => a.r - b.r)
-      .slice(0, 5)
       .map((x) => x.s);
-    const scelti = fatti.length > 0 ? fatti : selectedSfide.filter((s) => Number(s.focusMinutes) > 0).slice(0, 5);
-    if (scelti.length === 0) {
+    const attivi = selectedSfide.filter((s) => s.status !== 'COMPLETED' && Number(s.focusMinutes) > 0);
+    const idonei = [...fatti, ...attivi];
+    if (idonei.length === 0) {
       pushToast('Serve almeno un argomento studiato (o in corso) per l’interrogazione orale.', 'info');
       return;
     }
-    setOralTarget({ materia: selectedMateria, sfide: scelti });
+    const preselectedIds = (fatti.length > 0 ? fatti : idonei).slice(0, 5).map((s) => s.id);
+    setOralTarget({ materia: selectedMateria, sfide: idonei, preselectedIds });
   }, [selectedMateria, selectedSfide, pushToast]);
   const selectedQuota = selectedMateria ? derived.karenQuotaByMateriaId.get(selectedMateria.id) : null;
 
@@ -433,6 +536,7 @@ export default function QuadrantHub() {
       const node = Array.isArray(materia?.sfide) ? materia.sfide.find((s) => s.id === sfidaId) : null;
       if (materia && node) {
         selectMateria(materiaId);
+        setWorkspaceTab('tree');
         openNodeDetail(node);
       }
     },
@@ -448,6 +552,8 @@ export default function QuadrantHub() {
     setFormFormato(FORMATO_ESAME.SCRITTO_ORALE);
     setFormTipoPiano(TIPO_PIANO.SCELTA);
     setFormCfu(6);
+    setFormAnno(null);
+    setFormSemestre('');
     setFormDifficulty(3);
     setFormExamPassed(false);
     setFormExamPassedDate('');
@@ -474,6 +580,8 @@ export default function QuadrantHub() {
     setFormFormato(materia.formatoEsame || (isUngradedMateria(materia) ? FORMATO_ESAME.IDONEITA : FORMATO_ESAME.SCRITTO_ORALE));
     setFormTipoPiano(materia.tipoPiano && TIPO_PIANO[materia.tipoPiano] ? materia.tipoPiano : materia.courseId ? TIPO_PIANO.PIANO : TIPO_PIANO.SCELTA);
     setFormCfu(materia.cfu);
+    setFormAnno(materiaAnno(materia));
+    setFormSemestre(materiaSemestre(materia) || '');
     setFormDifficulty(Number.isFinite(materia.perceivedDifficulty) ? materia.perceivedDifficulty : 3);
     setFormExamPassed(!!materia.examPassed);
     setFormExamPassedDate(materia.examPassedDate || '');
@@ -485,7 +593,13 @@ export default function QuadrantHub() {
   const handleCourseChange = (courseId) => {
     setFormCourseId(courseId);
     const course = courseId && courseId !== CUSTOM_COURSE_ID ? getCourseById(courseId) : null;
-    if (course) setFormCfu(course.cfu);
+    if (course) {
+      setFormCfu(course.cfu);
+      setFormAnno(course.anno ?? null);
+      setFormSemestre(normalizeSemestre(course.semestre) || '');
+    } else if (courseId === CUSTOM_COURSE_ID) {
+      setFormAnno((prev) => prev ?? 1);
+    }
     // Un'idoneità del piano (es. Inglese) non ha voto: il formato lo segue.
     if (course?.ungraded) setFormFormato(FORMATO_ESAME.IDONEITA);
     else if (formFormato === FORMATO_ESAME.IDONEITA && course) setFormFormato(FORMATO_ESAME.SCRITTO_ORALE);
@@ -510,6 +624,8 @@ export default function QuadrantHub() {
       formatoEsame: formFormato,
       tipoPiano: selectedCourse ? (selectedCourse.id === 'sceltaLibera' ? TIPO_PIANO.SCELTA : TIPO_PIANO.PIANO) : formTipoPiano === TIPO_PIANO.EXTRA ? TIPO_PIANO.EXTRA : TIPO_PIANO.SCELTA,
       cfu: selectedCourse ? selectedCourse.cfu : Math.max(1, Number(formCfu) || 6),
+      anno: formAnno,
+      semestre: formSemestre || null,
       perceivedDifficulty: formDifficulty,
       examPassed: formExamPassed,
       // Senza esame superato la data di verbalizzazione non ha senso.
@@ -546,6 +662,7 @@ export default function QuadrantHub() {
     setSfidaNome('');
     setSfidaObiettivo('');
     setSfidaOreStimate(4);
+    setSfidaEserciziMinimi('');
     setSfidaPagine('');
     setSfidaFonti([]);
     setSfidaAppuntiCompleti(false);
@@ -561,6 +678,7 @@ export default function QuadrantHub() {
       nome: sfidaNome.trim(),
       obiettivo: sfidaObiettivo.trim(),
       oreStimate: Math.max(0.5, Number(sfidaOreStimate) || 2),
+      eserciziMinimi: Math.max(0, Math.min(500, Math.round(Number(sfidaEserciziMinimi) || 0))),
       pagineAppunti: Math.max(0, Number(sfidaPagine) || 0),
       fonti: normalizeFonti(sfidaFonti),
       appuntiCompleti: !!sfidaAppuntiCompleti,
@@ -578,6 +696,7 @@ export default function QuadrantHub() {
     submitSfida();
     setSfidaNome('');
     setSfidaObiettivo('');
+    setSfidaEserciziMinimi('');
     setSfidaPagine('');
     setSfidaFonti([]);
     setSfidaAppuntiCompleti(false);
@@ -591,6 +710,7 @@ export default function QuadrantHub() {
     setEditNome(node.nome);
     setEditObiettivo(node.obiettivo || '');
     setEditOreStimate(node.oreStimate);
+    setEditEserciziMinimi(Number(node.eserciziMinimi) > 0 ? String(node.eserciziMinimi) : '');
     const appunti = Number(node.pagineAppunti) > 0 ? node.pagineAppunti : Number(node.pagine) || 0;
     setEditPagine(appunti > 0 ? String(appunti) : '');
     setEditFonti(Array.isArray(node.fonti) ? node.fonti : []);
@@ -611,10 +731,6 @@ export default function QuadrantHub() {
 
   // Salvataggio: la patch va subito nello stato (e quindi sul
   // dispositivo); col Cloud attivo parte anche il salvataggio immediato.
-  // V41 — se il Cloud non risponde le modifiche NON sono perse: restano
-  // qui e l'autosave ritenta da solo. Prima il messaggio diceva "riprova
-  // a salvare" e lasciava l'editor aperto come se niente fosse stato
-  // registrato; e senza Cloud parlava comunque di Supabase.
   const saveNodeEdits = useCallback(
     async (node) => {
       if (!selectedMateria || !editNome.trim() || nodeSaveState === 'saving') return;
@@ -623,6 +739,7 @@ export default function QuadrantHub() {
         nome: editNome.trim(),
         obiettivo: editObiettivo.trim(),
         oreStimate: Math.max(0.5, Number(editOreStimate) || 2),
+        eserciziMinimi: Math.max(0, Math.min(500, Math.round(Number(editEserciziMinimi) || 0))),
         pagineAppunti: Math.max(0, Number(editPagine) || 0),
         fonti: normalizeFonti(editFonti),
         appuntiCompleti: !!editAppuntiCompleti,
@@ -646,6 +763,7 @@ export default function QuadrantHub() {
       editNome,
       editObiettivo,
       editOreStimate,
+      editEserciziMinimi,
       editPagine,
       editFonti,
       editAppuntiCompleti,
@@ -708,6 +826,121 @@ export default function QuadrantHub() {
     },
     [closeNodeDetail]
   );
+
+  // V46 — Helper unico per Split-Pane (desktop / iPad landscape) e Drawer (< 1024px).
+  const renderNodeDetailPanel = (showClose) => {
+    if (!liveNodeDetail || !selectedMateria) return null;
+    return (
+      <NodeDetailPanel
+        key={liveNodeDetail.id}
+        node={liveNodeDetail}
+        materia={selectedMateria}
+        allMaterie={materie}
+        selectedSfide={selectedSfide}
+        planningDate={planningDate}
+        calibration={derived.calibration}
+        sessionStats={sessionStatsBySfidaId.get(liveNodeDetail.id) || null}
+        bountySfidaIds={bountySfidaIds}
+        backlinksByKey={derived.backlinksByKey}
+        onSelectNode={openNodeDetail}
+        onJumpToNode={(targetMId, targetSId) => openNodeFromSchedule(targetMId, targetSId)}
+        onClose={requestCloseNodeDetail}
+        showCloseButton={showClose}
+        startFocusButton={(intent) => (
+          <StartFocusButton
+            materiaId={selectedMateria.id}
+            sfidaId={liveNodeDetail.id}
+            onStart={startFocusFromNode}
+            label={intent === 'RIPASSO' ? 'Ripassa con un blocco di Focus' : 'Avvia Focus'}
+            variant={intent === 'RIPASSO' ? 'ghost' : 'solid'}
+            className={intent === 'RIPASSO' ? 'w-full' : ''}
+            intent={intent}
+          />
+        )}
+        nodeEditMode={nodeEditMode}
+        nodeSaveState={nodeSaveState}
+        openNodeEditMode={openNodeEditMode}
+        cancelNodeEdit={cancelNodeEdit}
+        saveNodeEdits={saveNodeEdits}
+        editState={{
+          editNome,
+          setEditNome,
+          editObiettivo,
+          setEditObiettivo,
+          editOreStimate,
+          setEditOreStimate,
+          editEserciziMinimi,
+          setEditEserciziMinimi,
+          editDifficulty,
+          setEditDifficulty,
+          editFonti,
+          setEditFonti,
+          editPagine,
+          setEditPagine,
+          editAppuntiCompleti,
+          setEditAppuntiCompleti,
+          editPreviste,
+          setEditPreviste,
+          editNote,
+          setEditNote,
+          editParentId,
+          setEditParentId,
+          DIFFICULTY_OPTIONS
+        }}
+        onOpenAiNotesEditor={() => setAiNotesEditorOpen(true)}
+        onAttemptComplete={handleAttemptComplete}
+        onBossLockedAttempt={handleBossLockedAttempt}
+        onReview={(rating) => {
+          handleReview(liveNodeDetail, rating);
+          closeNodeDetail();
+        }}
+        onSaveQuiz={handleSaveQuiz}
+        onQuizResult={(esito) => actions.quizResult(selectedMateria.id, liveNodeDetail.id, esito)}
+        onLogEsercizi={(fatti, corretti, tags) => actions.logEsercizi(selectedMateria.id, liveNodeDetail.id, fatti, corretti, tags)}
+        onOpenOral={() => setOralTarget({ materia: selectedMateria, sfide: [liveNodeDetail], preselectedIds: [liveNodeDetail.id] })}
+        onRequestReopen={(n) => {
+          setReopenNodeTarget(n);
+          closeNodeDetail();
+        }}
+        onRequestDelete={(n) => {
+          setDeleteNodeTarget(n);
+          closeNodeDetail();
+        }}
+        onUpdateInheritedFonti={(payload) => actions.updateInheritedFonti({ materiaId: selectedMateria.id, ...payload })}
+        onTransferBossResources={(plan, direction) => {
+          if (!plan?.changed) {
+            pushToast(plan?.summary || 'Nessuna risorsa da trasferire.', 'info');
+            return;
+          }
+          actions.transferBossResources(selectedMateria.id, plan.nextSfide, plan.summary, direction);
+        }}
+        onToggleBossCountOwnStudio={(checked) =>
+          actions.updateSfidaAndSync(selectedMateria.id, liveNodeDetail.id, { bossCountOwnStudio: checked })
+        }
+        onLinkRelatedNode={({ targetMateriaId, targetSfidaId, label }) =>
+          actions.linkRelatedNode({
+            sourceMateriaId: selectedMateria.id,
+            sourceSfidaId: liveNodeDetail.id,
+            targetMateriaId,
+            targetSfidaId,
+            label
+          })
+        }
+        onUnlinkRelatedNode={(targetMateriaId, targetSfidaId) =>
+          actions.unlinkRelatedNode({
+            sourceMateriaId: selectedMateria.id,
+            sourceSfidaId: liveNodeDetail.id,
+            targetMateriaId,
+            targetSfidaId
+          })
+        }
+        onAddReminder={(text, pinned) => actions.addExamReminder(selectedMateria.id, liveNodeDetail.id, text, pinned)}
+        onToggleReminderPin={(remId) => actions.toggleExamReminderPin(selectedMateria.id, liveNodeDetail.id, remId)}
+        onToggleReminderDone={(remId) => actions.toggleExamReminderDone(selectedMateria.id, liveNodeDetail.id, remId)}
+        onDeleteReminder={(remId) => actions.deleteExamReminder(selectedMateria.id, liveNodeDetail.id, remId)}
+      />
+    );
+  };
 
   // V34.2 — Selezione multipla.
   // V44 — selezionare un argomento con sotto-argomenti (un capitolo)
@@ -818,7 +1051,7 @@ export default function QuadrantHub() {
         {/* Elenco materie: resta in vista mentre scorri l'albero. */}
         <div className="min-w-0 min-[1200px]:sticky min-[1200px]:top-4 min-[1200px]:max-h-[calc(100vh-2rem)] min-[1200px]:overflow-y-auto af-scroll rounded-[var(--af-radius-card)]">
           <MateriaListPanel
-            sections={YEAR_SECTIONS}
+            sections={yearSections}
             materieByYear={materieByYear}
             openYears={openYears}
             onToggleYear={toggleYear}
@@ -845,6 +1078,7 @@ export default function QuadrantHub() {
                 course={selectedCourseOfMateria}
                 quota={selectedQuota}
                 estimate={estimate}
+                calibration={derived.calibration}
                 onSimulazione={() => setSimulazioneOpen(true)}
                 onOrale={openOralForMateria}
                 onRicostruisci={() => setRicostruisciOpen(true)}
@@ -860,132 +1094,289 @@ export default function QuadrantHub() {
                   const el = document.getElementById('wm-readiness');
                   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }}
+                onEnrichNodes={() => setAiEnrichOpen(true)}
               />
 
-              {/* Skill Tree: il cuore della pagina, subito sotto la testata. */}
-              <section aria-label="Skill Tree" className="space-y-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div className="min-w-0">
-                    <h2 className="ds-h2 flex items-center gap-2">
-                      Skill Tree
-                      {selectedSfide.length > 0 && <span className={BADGE.slate}>{selectedSfide.length}</span>}
-                    </h2>
-                    <p className="text-[13px] text-slate-500 mt-0.5">Un argomento con sotto-argomenti è un Boss: si chiude per ultimo.</p>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={toggleSelectionMode}
-                      disabled={rootNodes.length === 0}
-                      title={rootNodes.length === 0 ? 'Nessun argomento da selezionare' : 'Seleziona più argomenti per eliminarli insieme'}
-                      className={`ds-btn ds-btn-sm ${selectionMode ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
-                    >
-                      <Icon name={selectionMode ? 'close' : 'check'} className="w-3.5 h-3.5" />
-                      {selectionMode ? 'Fine selezione' : 'Seleziona'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAiIndexModalOpen(true)}
-                      disabled={goblinActive}
-                      title={goblinActive ? 'Goblin Protocol attivo: importazione bloccata' : "Importa l'indice del programma generato con l'IA"}
-                      className="ds-btn ds-btn-ghost ds-btn-sm"
-                    >
-                      <Icon name="chip" className="w-3.5 h-3.5" />
-                      AI Index Matrix
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAiNotesOpen(true)}
-                      disabled={selectedSfide.length === 0}
-                      title={selectedSfide.length === 0 ? 'Prima crea gli argomenti' : 'Fai preparare gli appunti a un’IA esterna dal tuo materiale'}
-                      className="ds-btn ds-btn-ghost ds-btn-sm"
-                    >
-                      <Icon name="sparkles" className="w-3.5 h-3.5" />
-                      Appunti con l’IA
-                    </button>
-                    <button
-                      type="button"
-                      onClick={openAddSfida}
-                      disabled={goblinActive}
-                      title={goblinActive ? 'Goblin Protocol attivo: niente argomenti nuovi a ridosso dell’esame' : 'Aggiungi un argomento allo Skill Tree'}
-                      className="ds-btn ds-btn-secondary ds-btn-sm"
-                    >
-                      <Icon name="plus" className="w-3.5 h-3.5" />
-                      Argomento
-                    </button>
-                  </div>
-                </div>
+              {/* V46 — Workspace tabs: Skill Tree vs Da ricordare & Errori */}
+              <div className="ds-segmented !grid grid-cols-2 max-w-md" role="tablist" aria-label="Vista materia">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceTab === 'tree'}
+                  onClick={() => setWorkspaceTab('tree')}
+                  className="justify-center"
+                >
+                  <Icon name="layers" className="w-3.5 h-3.5" />
+                  Skill Tree ({selectedSfide.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={workspaceTab === 'reminders'}
+                  onClick={() => setWorkspaceTab('reminders')}
+                  className="justify-center"
+                >
+                  <Icon name="pin" className="w-3.5 h-3.5 text-accent" />
+                  Da ricordare ({activeRemindersCount})
+                </button>
+              </div>
 
-                {/* V34.2 — barra della selezione multipla, sempre visibile
-                    mentre la modalità è attiva (così è chiaro come uscirne). */}
-                {selectionMode && (
-                  <div className="sticky top-3 z-20 flex items-center justify-between flex-wrap gap-3 rounded-xl border border-primary/35 bg-panel-2/95 backdrop-blur px-4 py-2.5 shadow-pop">
-                    <span className="text-sm font-medium text-slate-100 flex items-center gap-2 ds-num">
-                      <Icon name="check" className="w-4 h-4 text-primary" />
-                      {selectedNodeIds.size === 0
-                        ? 'Tocca gli argomenti da selezionare (un capitolo porta con sé i suoi sotto-argomenti)'
-                        : selectedNodeIds.size === 1
-                        ? '1 argomento selezionato'
-                        : `${selectedNodeIds.size} argomenti selezionati`}
-                    </span>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button type="button" onClick={toggleSelectAll} className="ds-btn ds-btn-ghost ds-btn-sm" aria-pressed={tuttiSelezionati}>
-                        <Icon name={tuttiSelezionati ? 'close' : 'layers'} className="w-3.5 h-3.5" />
-                        {tuttiSelezionati ? 'Deseleziona tutto' : `Seleziona tutto (${selectedSfide.length})`}
-                      </button>
-                      <button type="button" onClick={toggleSelectionMode} className="ds-btn ds-btn-ghost ds-btn-sm">
-                        Annulla
+              {workspaceTab === 'reminders' ? (
+                <ExamRemindersPanel
+                  materia={selectedMateria}
+                  onSelectNode={(node) => {
+                    setWorkspaceTab('tree');
+                    openNodeDetail(node);
+                  }}
+                  onAddReminder={(sfidaId, text, pinned) => actions.addExamReminder(selectedMateria.id, sfidaId, text, pinned)}
+                  onTogglePin={(sfidaId, remId) => actions.toggleExamReminderPin(selectedMateria.id, sfidaId, remId)}
+                  onToggleDone={(sfidaId, remId) => actions.toggleExamReminderDone(selectedMateria.id, sfidaId, remId)}
+                  onDeleteReminder={(sfidaId, remId) => actions.deleteExamReminder(selectedMateria.id, sfidaId, remId)}
+                />
+              ) : (
+                <section aria-label="Skill Tree" className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="min-w-0">
+                      <h2 className="ds-h2 flex items-center gap-2">
+                        Skill Tree
+                        {selectedSfide.length > 0 && <span className={BADGE.slate}>{selectedSfide.length}</span>}
+                      </h2>
+                      <p className="text-[13px] text-slate-500 mt-0.5">Un argomento con sotto-argomenti è un Boss: si chiude per ultimo.</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={toggleSelectionMode}
+                        disabled={rootNodes.length === 0}
+                        title={rootNodes.length === 0 ? 'Nessun argomento da selezionare' : 'Seleziona più argomenti per eliminarli insieme'}
+                        className={`ds-btn ds-btn-sm ${selectionMode ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
+                      >
+                        <Icon name={selectionMode ? 'close' : 'check'} className="w-3.5 h-3.5" />
+                        {selectionMode ? 'Fine selezione' : 'Seleziona'}
                       </button>
                       <button
                         type="button"
-                        disabled={selectedNodeIds.size === 0}
-                        onClick={() => setBulkDeleteConfirmOpen(true)}
-                        className="ds-btn ds-btn-danger ds-btn-sm"
+                        onClick={() => setAiIndexModalOpen(true)}
+                        disabled={goblinActive}
+                        title={goblinActive ? 'Goblin Protocol attivo: importazione bloccata' : "Importa l'indice del programma generato con l'IA"}
+                        className="ds-btn ds-btn-ghost ds-btn-sm"
                       >
-                        <Icon name="trash" className="w-3.5 h-3.5" />
-                        Elimina
+                        <Icon name="chip" className="w-3.5 h-3.5" />
+                        AI Index Matrix
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiNotesOpen(true)}
+                        disabled={selectedSfide.length === 0}
+                        title={selectedSfide.length === 0 ? 'Prima crea gli argomenti' : 'Fai preparare gli appunti a un’IA esterna dal tuo materiale'}
+                        className="ds-btn ds-btn-ghost ds-btn-sm"
+                      >
+                        <Icon name="sparkles" className="w-3.5 h-3.5" />
+                        Appunti IA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiEnrichOpen(true)}
+                        disabled={selectedSfide.length === 0}
+                        title={selectedSfide.length === 0 ? 'Prima crea gli argomenti' : 'Stima con l’IA esercizi minimi e obiettivi su nodi già esistenti'}
+                        className="ds-btn ds-btn-ghost ds-btn-sm"
+                      >
+                        <Icon name="bolt" className="w-3.5 h-3.5 text-cyan-300" />
+                        Arricchisci IA
+                        {selectedMateria &&
+                          haProvaScritta(selectedMateria) &&
+                          selectedSfide.filter((s) => !(Number(s?.eserciziMinimi) > 0)).length > 0 && (
+                            <span className={`${BADGE.amber} !text-[10px] !py-0 !px-1.5 ds-num`}>
+                              {selectedSfide.filter((s) => !(Number(s?.eserciziMinimi) > 0)).length}
+                            </span>
+                          )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddSfida}
+                        disabled={goblinActive}
+                        title={goblinActive ? 'Goblin Protocol attivo: niente argomenti nuovi a ridosso dell’esame' : 'Aggiungi un argomento allo Skill Tree'}
+                        className="ds-btn ds-btn-secondary ds-btn-sm"
+                      >
+                        <Icon name="plus" className="w-3.5 h-3.5" />
+                        Argomento
                       </button>
                     </div>
                   </div>
-                )}
 
-                {rootNodes.length === 0 ? (
-                  <div className={CARD}>
-                    <EmptyState
-                      variant="tree"
-                      title="Nessun argomento ancora"
-                      subtitle="Mappa il programma: aggiungi gli argomenti a mano oppure importa l'indice con l'AI Index Matrix."
-                      action={
-                        <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
-                          <button type="button" onClick={openAddSfida} disabled={goblinActive} className={BTN_SECONDARY}>
-                            <Icon name="plus" className="w-4 h-4" />
-                            Primo argomento
+                  {/* V46 — Toolbar rapida per alberi corposi (ricerca, filtri stato, espandi/comprimi) */}
+                  {rootNodes.length > 0 && (
+                    <div className="ds-well p-2.5 flex flex-wrap items-center gap-2">
+                      <div className="relative flex-1 min-w-[200px]">
+                        <Icon name="search" className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="search"
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          placeholder="Cerca argomento o formula…"
+                          aria-label="Cerca argomento nello Skill Tree"
+                          className={`${INPUT_SM} !pl-8 !pr-7 text-xs`}
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                            aria-label="Pulisci ricerca"
+                          >
+                            <Icon name="close" className="w-3.5 h-3.5" />
                           </button>
-                          <button type="button" onClick={() => setAiIndexModalOpen(true)} disabled={goblinActive} className={BTN_GHOST}>
-                            <Icon name="chip" className="w-4 h-4" />
-                            AI Index Matrix
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtra argomenti">
+                        {[
+                          { id: 'ALL', label: 'Tutti' },
+                          { id: 'TODO', label: 'Da studiare' },
+                          { id: 'IN_PROGRESS', label: 'In corso' },
+                          { id: 'HARD', label: 'Ostici' },
+                          { id: 'NO_EX', label: 'Senza es.' }
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            aria-pressed={nodeFilter === f.id}
+                            onClick={() => setNodeFilter(f.id)}
+                            className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                              nodeFilter === f.id
+                                ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
+                                : 'border-line bg-panel text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            {f.label}
                           </button>
-                        </div>
-                      }
-                    />
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {rootNodes.map((node) => (
-                      <ParentModuleCard
-                        key={node.id}
-                        node={node}
-                        materia={selectedMateria}
-                        onSelect={openNodeDetail}
-                        bountyIds={bountySfidaIds}
-                        selectionMode={selectionMode}
-                        selectedIds={selectedNodeIds}
-                        onToggleSelect={toggleNodeSelection}
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-1 ml-auto">
+                        <button
+                          type="button"
+                          onClick={() => setExpandSignal((s) => ({ mode: 'expand', seq: (s?.seq || 0) + 1 }))}
+                          className={`${BTN_GHOST} ${BTN_SM} !px-2 text-[11px]`}
+                          title="Espandi tutti i capitoli"
+                        >
+                          Espandi tutto
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 }))}
+                          className={`${BTN_GHOST} ${BTN_SM} !px-2 text-[11px]`}
+                          title="Comprimi tutti i capitoli"
+                        >
+                          Comprimi tutto
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* V34.2 — barra della selezione multipla, sempre visibile
+                      mentre la modalità è attiva (così è chiaro come uscirne). */}
+                  {selectionMode && (
+                    <div className="sticky top-3 z-20 flex items-center justify-between flex-wrap gap-3 rounded-xl border border-primary/35 bg-panel-2/95 backdrop-blur px-4 py-2.5 shadow-pop">
+                      <span className="text-sm font-medium text-slate-100 flex items-center gap-2 ds-num">
+                        <Icon name="check" className="w-4 h-4 text-primary" />
+                        {selectedNodeIds.size === 0
+                          ? 'Tocca gli argomenti da selezionare (un capitolo porta con sé i suoi sotto-argomenti)'
+                          : selectedNodeIds.size === 1
+                          ? '1 argomento selezionato'
+                          : `${selectedNodeIds.size} argomenti selezionati`}
+                      </span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button type="button" onClick={toggleSelectAll} className="ds-btn ds-btn-ghost ds-btn-sm" aria-pressed={tuttiSelezionati}>
+                          <Icon name={tuttiSelezionati ? 'close' : 'layers'} className="w-3.5 h-3.5" />
+                          {tuttiSelezionati ? 'Deseleziona tutto' : `Seleziona tutto (${selectedSfide.length})`}
+                        </button>
+                        <button type="button" onClick={toggleSelectionMode} className="ds-btn ds-btn-ghost ds-btn-sm">
+                          Annulla
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedNodeIds.size === 0}
+                          onClick={() => setBulkDeleteConfirmOpen(true)}
+                          className="ds-btn ds-btn-danger ds-btn-sm"
+                        >
+                          <Icon name="trash" className="w-3.5 h-3.5" />
+                          Elimina
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {rootNodes.length === 0 ? (
+                    <div className={CARD}>
+                      <EmptyState
+                        variant="tree"
+                        title="Nessun argomento ancora"
+                        subtitle="Mappa il programma: aggiungi gli argomenti a mano oppure importa l'indice con l'AI Index Matrix."
+                        action={
+                          <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                            <button type="button" onClick={openAddSfida} disabled={goblinActive} className={BTN_SECONDARY}>
+                              <Icon name="plus" className="w-4 h-4" />
+                              Primo argomento
+                            </button>
+                            <button type="button" onClick={() => setAiIndexModalOpen(true)} disabled={goblinActive} className={BTN_GHOST}>
+                              <Icon name="chip" className="w-4 h-4" />
+                              AI Index Matrix
+                            </button>
+                          </div>
+                        }
                       />
-                    ))}
-                  </div>
-                )}
-              </section>
+                    </div>
+                  ) : (
+                    <div
+                      className={`grid grid-cols-1 gap-5 items-start ${
+                        isSplitLayout && liveNodeDetail ? 'lg:grid-cols-[minmax(0,1fr)_minmax(360px,430px)]' : ''
+                      }`}
+                    >
+                      <div className="space-y-3 min-w-0">
+                        {filteredRootNodes.length === 0 ? (
+                          <div className={`${CARD} text-center py-6 space-y-2`}>
+                            <p className="text-sm font-medium text-slate-200">Nessun argomento corrisponde al filtro</p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSearchQuery('');
+                                setNodeFilter('ALL');
+                              }}
+                              className={`${BTN_GHOST} ${BTN_SM}`}
+                            >
+                              Azzera ricerca e filtri
+                            </button>
+                          </div>
+                        ) : (
+                          filteredRootNodes.map((node) => (
+                            <ParentModuleCard
+                              key={node.id}
+                              node={node}
+                              materia={selectedMateria}
+                              onSelect={openNodeDetail}
+                              bountyIds={bountySfidaIds}
+                              sessionStatsBySfidaId={sessionStatsBySfidaId}
+                              selectionMode={selectionMode}
+                              selectedIds={selectedNodeIds}
+                              onToggleSelect={toggleNodeSelection}
+                              activeNodeId={liveNodeDetail?.id || null}
+                              expandSignal={effectiveExpandSignal}
+                            />
+                          ))
+                        )}
+                      </div>
+
+                      {isSplitLayout && liveNodeDetail && (
+                        <aside
+                          aria-label={`Dettaglio ${liveNodeDetail.nome}`}
+                          className={`${CARD} sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto af-scroll`}
+                        >
+                          {renderNodeDetailPanel(true)}
+                        </aside>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
 
               {/* Analisi della materia: verdetto d'esame (V36.0) e piano
                   appunti (V38.0). Una materia superata non ha più niente
@@ -1149,6 +1540,56 @@ export default function QuadrantHub() {
             <div className="flex items-center gap-2 flex-wrap">
               <span className={BADGE.blue}>{selectedCourse.cfu} CFU</span>
               <span className={BADGE.slate}>{selectedCourse.anno}° anno</span>
+              {selectedCourse.semestre && selectedCourse.semestre !== '-' && (
+                <span className={BADGE.slate}>
+                  {selectedCourse.semestre === '1-2' ? 'Annuale' : `${selectedCourse.semestre}° semestre`}
+                </span>
+              )}
+            </div>
+          )}
+
+          {formCourseId && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-xl border border-line bg-surface/50 p-3.5">
+              <div>
+                <span className={LABEL}>Anno di corso</span>
+                <div className="ds-segmented w-full !grid grid-cols-6 gap-0.5" role="radiogroup" aria-label="Anno di corso">
+                  {[1, 2, 3, 4, 5, null].map((a) => {
+                    const active = formAnno === a;
+                    return (
+                      <button
+                        key={String(a)}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setFormAnno(a)}
+                        className={`ds-segmented-btn !px-1 !text-xs ${active ? 'is-active' : ''}`}
+                      >
+                        {a ? `${a}°` : '—'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <span className={LABEL}>Semestre</span>
+                <div className="ds-segmented w-full !grid grid-cols-4 gap-0.5" role="radiogroup" aria-label="Semestre">
+                  {SEMESTRE_OPTIONS.map((opt) => {
+                    const active = formSemestre === opt.value;
+                    return (
+                      <button
+                        key={opt.value || 'none'}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        onClick={() => setFormSemestre(opt.value)}
+                        className={`ds-segmented-btn !px-1 !text-[11px] ${active ? 'is-active' : ''}`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
@@ -1168,7 +1609,7 @@ export default function QuadrantHub() {
           {formCourseId === CUSTOM_COURSE_ID && (
             <div>
               <span className={LABEL}>Nel piano di studi</span>
-              <div className="ds-segmented grid grid-cols-2" role="radiogroup" aria-label="Tipo di esame nel piano">
+              <div className="ds-segmented w-full !grid grid-cols-2" role="radiogroup" aria-label="Tipo di esame nel piano">
                 {[TIPO_PIANO.SCELTA, TIPO_PIANO.EXTRA].map((t) => (
                   <button key={t} type="button" role="radio" aria-checked={formTipoPiano === t} onClick={() => setFormTipoPiano(t)} className="justify-center">
                     {TIPO_PIANO_META[t].label}
@@ -1323,10 +1764,14 @@ export default function QuadrantHub() {
         onClose={() => setAiIndexModalOpen(false)}
         materiaId={selectedMateria?.id || null}
         materiaNome={selectedMateria?.nome || ''}
+        haScritto={selectedMateria ? haProvaScritta(selectedMateria) : true}
       />
 
       {/* V44 — Appunti con l'IA esterna. */}
       <AiNotesModal open={aiNotesOpen} onClose={() => setAiNotesOpen(false)} materia={selectedMateria} />
+      {selectedMateria && (
+        <AiEnrichNodesModal open={aiEnrichOpen} onClose={() => setAiEnrichOpen(false)} materia={selectedMateria} />
+      )}
       {nodeDetail && (
         <AiNotesModal
           open={aiNotesEditorOpen}
@@ -1383,7 +1828,7 @@ export default function QuadrantHub() {
               placeholder="Cosa vuol dire averlo chiuso? Es. saper ricavare le equazioni e risolvere gli esercizi tipo"
             />
           </div>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className={LABEL} htmlFor="wm-sfida-ore">
                 Ore previste
@@ -1395,6 +1840,21 @@ export default function QuadrantHub() {
                 step={0.5}
                 value={sfidaOreStimate}
                 onChange={(e) => setSfidaOreStimate(e.target.value)}
+                className={`${INPUT} ds-num`}
+              />
+            </div>
+            <div>
+              <label className={LABEL} htmlFor="wm-sfida-esercizi">
+                Esercizi minimi
+              </label>
+              <input
+                id="wm-sfida-esercizi"
+                type="number"
+                min={0}
+                max={500}
+                value={sfidaEserciziMinimi}
+                onChange={(e) => setSfidaEserciziMinimi(e.target.value)}
+                placeholder="0 (solo teoria)"
                 className={`${INPUT} ds-num`}
               />
             </div>
@@ -1448,394 +1908,17 @@ export default function QuadrantHub() {
         </form>
       </Modal>
 
-      {/* Modale: dettaglio argomento — qui vivono tutte le azioni, tenute
-          fuori dalle righe dell'albero per non affollarle. */}
-      <Modal open={!!nodeDetail} onClose={requestCloseNodeDetail} title={nodeDetail?.nome || ''} maxWidth="max-w-lg">
-        {nodeDetail &&
-          selectedMateria &&
-          (() => {
-            const status = deriveNodeStatus(nodeDetail, selectedSfide);
-            // V35.5 — fallback robusto per stati futuri.
-            const meta = STATUS_META[status] || STATUS_META.LOCKED;
-            const diffMeta = DIFFICULTY_META[nodeDetail.difficulty] || DIFFICULTY_META.MEDIUM;
-            const ownChildren = directChildrenOf(nodeDetail, selectedSfide);
-            const isBoss = ownChildren.length > 0;
-            const pendingOwnChildren = ownChildren.filter((c) => c.status !== 'COMPLETED').length;
-            // V35.5 — "In corso" resta completabile come "Da studiare".
-            const canComplete = status === NODE_STATUS.AVAILABLE || status === NODE_STATUS.IN_PROGRESS;
-            const bossLocked = isBoss && status === NODE_STATUS.LOCKED;
-            const isDone = status === NODE_STATUS.COMPLETED || status === NODE_STATUS.NEEDS_REVIEW;
-            const parentOptions = selectedSfide.filter((s) => s.id !== nodeDetail.id && !isDescendant(selectedSfide, nodeDetail.id, s.id));
-            const currentParent = selectedSfide.find((s) => s.id === nodeDetail.parentId) || null;
-            const isSaving = nodeSaveState === 'saving';
-            const canFocus = !selectedMateria.examPassed;
-            const focusMin = Number(nodeDetail.focusMinutes) || 0;
-            const focusSintesiMin = Number(nodeDetail.focusMinutesSintesi) || 0;
-
-            if (nodeEditMode) {
-              return (
-                <form
-                  className="space-y-4"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    saveNodeEdits(nodeDetail);
-                  }}
-                >
-                  <div>
-                    <label className={LABEL} htmlFor="wm-edit-nome">
-                      Titolo
-                    </label>
-                    <input
-                      id="wm-edit-nome"
-                      type="text"
-                      value={editNome}
-                      onChange={(e) => setEditNome(e.target.value)}
-                      className={INPUT}
-                      placeholder="Es. Equazioni di Navier-Stokes"
-                      disabled={isSaving}
-                    />
-                  </div>
-
-                  <div>
-                    <label className={LABEL} htmlFor="wm-edit-obiettivo">
-                      Obiettivo
-                    </label>
-                    <textarea
-                      id="wm-edit-obiettivo"
-                      value={editObiettivo}
-                      onChange={(e) => setEditObiettivo(e.target.value)}
-                      rows={2}
-                      className={`${INPUT} resize-none`}
-                      placeholder="Cosa vuol dire averlo chiuso?"
-                      disabled={isSaving}
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <label className={`${LABEL} flex items-center gap-1.5`} htmlFor="wm-edit-note">
-                        <Icon name="note" className="w-3.5 h-3.5 text-secondary" />
-                        Appunti
-                        {editNote.trim() ? <span className="text-slate-500 font-normal ds-num">· {editNote.trim().length} car.</span> : null}
-                      </label>
-                      <button type="button" onClick={() => setAiNotesEditorOpen(true)} disabled={isSaving} className="ds-btn ds-btn-quiet ds-btn-sm mb-1.5">
-                        <Icon name="sparkles" className="w-3.5 h-3.5 text-secondary" />
-                        Con l’IA
-                      </button>
-                    </div>
-                    <textarea
-                      id="wm-edit-note"
-                      value={editNote}
-                      onChange={(e) => setEditNote(e.target.value)}
-                      rows={10}
-                      className={`${INPUT} resize-y font-mono text-[13px] leading-relaxed`}
-                      placeholder={'Formule, passaggi chiave, errori tipici, pagina della dispensa…\nQuello che serve per ripassare senza cercare altrove.'}
-                      disabled={isSaving}
-                    />
-                    <p className="text-xs text-slate-500 mt-1.5">Li ritrovi aprendo l'argomento e a ogni ripasso Spider-Sense.</p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className={LABEL} htmlFor="wm-edit-ore">
-                        Ore previste
-                      </label>
-                      <input
-                        id="wm-edit-ore"
-                        type="number"
-                        min={0.5}
-                        step={0.5}
-                        value={editOreStimate}
-                        onChange={(e) => setEditOreStimate(e.target.value)}
-                        className={`${INPUT} ds-num`}
-                        disabled={isSaving}
-                      />
-                    </div>
-                    <div>
-                      <label className={LABEL}>Difficoltà</label>
-                      <Dropdown value={editDifficulty} onChange={setEditDifficulty} options={DIFFICULTY_OPTIONS} disabled={isSaving} ariaLabel="Difficoltà" />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={LABEL}>Dentro a</label>
-                    <Dropdown
-                      value={editParentId}
-                      onChange={setEditParentId}
-                      placeholder="Nessuno: argomento principale"
-                      ariaLabel="Argomento padre"
-                      options={[{ value: '', label: 'Nessuno: argomento principale' }, ...parentOptions.map((s) => ({ value: s.id, label: s.nome }))]}
-                      disabled={isSaving}
-                    />
-                  </div>
-
-                  <FontiEditor
-                    fonti={editFonti}
-                    onFontiChange={setEditFonti}
-                    pagineAppunti={editPagine}
-                    onPagineAppuntiChange={setEditPagine}
-                    appuntiCompleti={editAppuntiCompleti}
-                    onAppuntiCompletiChange={setEditAppuntiCompleti}
-                    pagineAppuntiPreviste={editPreviste}
-                    onPagineAppuntiPrevisteChange={setEditPreviste}
-                    calibration={derived.calibration}
-                    oreStimate={editOreStimate}
-                    compact
-                  />
-
-                  <div className="flex items-center justify-end gap-2 pt-1">
-                    <button type="button" onClick={cancelNodeEdit} disabled={isSaving} className={BTN_GHOST}>
-                      Annulla
-                    </button>
-                    <button type="submit" disabled={!editNome.trim() || isSaving} className={BTN_SUCCESS}>
-                      {isSaving ? (
-                        <>
-                          <Icon name="cloud" className="w-4 h-4 af-cloud-syncing" />
-                          Salvataggio…
-                        </>
-                      ) : (
-                        <>
-                          <Icon name="check" className="w-4 h-4" />
-                          Salva modifiche
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
-              );
-            }
-
-            return (
-              <div className="space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2 flex-wrap min-w-0">
-                    <span className={meta.badge}>
-                      <Icon name={meta.icon} className="w-3 h-3" />
-                      {meta.label}
-                    </span>
-                    <span className={BADGE.slate}>
-                      {diffMeta.label}
-                      {nodeDetail.difficulty === 'HARD' ? ' · +30% XP' : ''}
-                    </span>
-                    {isBoss && (
-                      <span className={BADGE.violet}>
-                        <Icon name="skull" className="w-3 h-3" />
-                        Boss · {ownChildren.length}
-                      </span>
-                    )}
-                    {bountySfidaIds.has(nodeDetail.id) && (
-                      <span className={BADGE.red} title="Bounty: alta frizione nei ripassi">
-                        <Icon name="crosshair" className="w-3 h-3" />
-                        Bounty
-                      </span>
-                    )}
-                  </div>
-                  <button type="button" onClick={() => openNodeEditMode(nodeDetail)} className="ds-btn ds-btn-ghost ds-btn-sm shrink-0">
-                    <Icon name="edit" className="w-3.5 h-3.5" />
-                    Modifica
-                  </button>
-                </div>
-
-                {nodeDetail.obiettivo && <p className="text-[15px] text-slate-200 leading-relaxed">{nodeDetail.obiettivo}</p>}
-
-                {/* Fatti essenziali dell'argomento. */}
-                <dl className="grid grid-cols-2 gap-3 rounded-xl border border-line bg-surface/60 p-3.5">
-                  <div>
-                    <dt className="text-[11px] text-slate-500">Ore previste</dt>
-                    <dd className="text-sm font-semibold text-slate-100 ds-num mt-0.5">{formatHoursMinutes(Number(nodeDetail.oreStimate) || 0)}</dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-slate-500">Focus accumulato</dt>
-                    <dd className="text-sm font-semibold text-slate-100 ds-num mt-0.5">
-                      {minutiLabel(focusMin)}
-                      {focusSintesiMin > 0 && <span className="text-accent font-normal text-xs"> · {minutiLabel(focusSintesiMin)} di sintesi</span>}
-                    </dd>
-                  </div>
-                  {currentParent && (
-                    <div className="col-span-2">
-                      <dt className="text-[11px] text-slate-500">Dentro a</dt>
-                      <dd className="text-sm text-slate-200 mt-0.5 break-words">{currentParent.nome}</dd>
-                    </div>
-                  )}
-                  {isDone && nodeDetail.nextReviewDate && (
-                    <div className="col-span-2">
-                      <dt className="text-[11px] text-slate-500">Prossimo ripasso</dt>
-                      <dd className="text-sm text-slate-200 mt-0.5 ds-num">
-                        {formatDateOnlyHuman(nodeDetail.nextReviewDate)}
-                        {(() => {
-                          const d = daysUntilDateOnly(nodeDetail.nextReviewDate);
-                          if (d == null) return null;
-                          if (d < 0) return <span className="text-accent"> · in ritardo di {d === -1 ? '1 giorno' : `${-d} giorni`}</span>;
-                          if (d === 0) return <span className="text-accent"> · oggi</span>;
-                          return null;
-                        })()}
-                        <span className="text-slate-500">
-                          {nodeDetail.lastReviewRating && REVIEW_RATING_META[nodeDetail.lastReviewRating]
-                            ? ` · ultimo giudizio ${REVIEW_RATING_META[nodeDetail.lastReviewRating].label.toLowerCase()}`
-                            : ''}
-                          {nodeDetail.reviewCount > 0 ? ` · ${nodeDetail.reviewCount} ripassi` : ''}
-                          {nodeDetail.srsIntervalDays > 0 ? ` · intervallo ${nodeDetail.srsIntervalDays} gg` : ''}
-                        </span>
-                      </dd>
-                    </div>
-                  )}
-                </dl>
-
-                {/* V36.0 — Appunti in sola lettura: la prima cosa che
-                    serve quando lo Spider-Sense chiede un ripasso. */}
-                {nodeDetail.note && (
-                  <div className="rounded-xl border border-line bg-surface/60 p-3.5">
-                    <p className="ds-eyebrow flex items-center gap-1.5 mb-2">
-                      <Icon name="note" className="w-3.5 h-3.5 text-secondary" />
-                      Appunti
-                    </p>
-                    <p className="text-[13px] text-slate-200 whitespace-pre-wrap leading-relaxed font-mono">{nodeDetail.note}</p>
-                  </div>
-                )}
-
-                {/* V38.0 — i due bilanci dell'argomento (fonti e appunti). */}
-                <NodeWorkSummary sfida={nodeDetail} calibration={derived.calibration} />
-
-                {/* Da studiare / in corso: Focus o completamento. */}
-                {canComplete && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-                    {canFocus ? (
-                      <StartFocusButton materiaId={selectedMateria.id} sfidaId={nodeDetail.id} onStart={startFocusFromNode} />
-                    ) : (
-                      <span />
-                    )}
-                    <button type="button" onClick={() => handleAttemptComplete(nodeDetail)} className={BTN_SUCCESS}>
-                      <Icon name="check" className="w-4 h-4" />
-                      Completa argomento
-                    </button>
-                  </div>
-                )}
-
-                {/* V16.0 — Boss non ancora sconfitto: si spiega cosa manca. */}
-                {bossLocked && (
-                  <div className="space-y-2 pt-1">
-                    <div className="rounded-xl border border-line bg-surface/60 px-4 py-3 flex items-start gap-3">
-                      <Icon name="lock" className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                      <p className="text-[13px] text-slate-300">
-                        È un Boss: si chiude quando tutti i suoi sotto-argomenti sono completati.{' '}
-                        <span className="text-slate-500 ds-num">
-                          {pendingOwnChildren === 1 ? 'Ne manca 1' : `Ne mancano ${pendingOwnChildren}`} su {ownChildren.length}.
-                        </span>
-                      </p>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {canFocus ? (
-                        <StartFocusButton materiaId={selectedMateria.id} sfidaId={nodeDetail.id} onStart={startFocusFromNode} />
-                      ) : (
-                        <span />
-                      )}
-                      <button type="button" onClick={handleBossLockedAttempt} aria-disabled="true" className={`${BTN_SUCCESS} opacity-40`}>
-                        <Icon name="lock" className="w-4 h-4" />
-                        Completa argomento
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Già studiato: interrogazione, poi il giudizio del ripasso
-                    (V36.0: prima si tenta di richiamare, poi si giudica). */}
-                {status === NODE_STATUS.IN_PROGRESS && (
-                  <NodeQuizPanel
-                    node={nodeDetail}
-                    materiaId={selectedMateria.id}
-                    onSaveQuiz={handleSaveQuiz}
-                    onRegister={(esito) => actions.quizResult(selectedMateria.id, nodeDetail.id, esito)}
-                  />
-                )}
-
-                {isDone && (
-                  <>
-                    <NodeQuizPanel
-                      node={nodeDetail}
-                      materiaId={selectedMateria.id}
-                      onSaveQuiz={handleSaveQuiz}
-                      onRegister={(esito) => actions.quizResult(selectedMateria.id, nodeDetail.id, esito)}
-                    />
-                    <div className="space-y-2">
-                      <p className={`text-sm font-semibold flex items-center gap-2 ${status === NODE_STATUS.NEEDS_REVIEW ? 'text-accent' : 'text-slate-200'}`}>
-                        <Icon name="radar" className="w-4 h-4" />
-                        {status === NODE_STATUS.NEEDS_REVIEW ? 'Lo Spider-Sense formicola: com’è andato il ripasso?' : 'Ripasso anticipato: com’è andato?'}
-                      </p>
-                      <ReviewButtons
-                        sfida={nodeDetail}
-                        examDate={planningDate}
-                        load={reviewLoadByDate(selectedSfide, nodeDetail.id)}
-                        onReview={(rating) => {
-                          handleReview(nodeDetail, rating);
-                          closeNodeDetail();
-                        }}
-                      />
-                    </div>
-                    {canFocus && (
-                      <StartFocusButton
-                        materiaId={selectedMateria.id}
-                        sfidaId={nodeDetail.id}
-                        onStart={startFocusFromNode}
-                        label="Ripassa con un blocco di Focus"
-                        variant="ghost"
-                        className="w-full"
-                        intent="RIPASSO"
-                      />
-                    )}
-                  </>
-                )}
-
-                {/* V42 — pratica sull'argomento: esercizi fuori dal timer e
-                    interrogazione orale con K.A.R.E.N. */}
-                {(canComplete || isDone) && !selectedMateria.examPassed && (
-                  <div className="grid grid-cols-1 gap-2.5">
-                    <EserciziLogger node={nodeDetail} onLog={(fatti, corretti) => actions.logEsercizi(selectedMateria.id, nodeDetail.id, fatti, corretti)} />
-                    {(isDone || focusMin > 0) && (
-                      <button
-                        type="button"
-                        onClick={() => setOralTarget({ materia: selectedMateria, sfide: [nodeDetail] })}
-                        className={`${BTN_GHOST} w-full`}
-                      >
-                        <Icon name="speaker" className="w-4 h-4 text-secondary" />
-                        Interrogazione orale su questo argomento
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Azioni secondarie, in fondo: mai il primo pulsante cliccabile per sbaglio. */}
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-line flex-wrap">
-                  {isDone ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReopenNodeTarget(nodeDetail);
-                        closeNodeDetail();
-                      }}
-                      className="ds-btn ds-btn-quiet ds-btn-sm"
-                    >
-                      <Icon name="undo" className="w-3.5 h-3.5" />
-                      Riporta a "da completare"
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteNodeTarget(nodeDetail);
-                      closeNodeDetail();
-                    }}
-                    className="ds-btn ds-btn-quiet ds-btn-sm hover:!text-primary"
-                  >
-                    <Icon name="trash" className="w-3.5 h-3.5" />
-                    Elimina argomento
-                  </button>
-                </div>
-              </div>
-            );
-          })()}
-      </Modal>
+      {/* Drawer dettaglio argomento su iPad portrait e smartphone (< 1024px) */}
+      <Drawer
+        open={!isSplitLayout && !!liveNodeDetail}
+        onClose={requestCloseNodeDetail}
+        title={liveNodeDetail?.nome || ''}
+        maxWidth="max-w-xl"
+      >
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain af-scroll p-4 sm:p-5">
+          {renderNodeDetailPanel(false)}
+        </div>
+      </Drawer>
 
       <ConfirmDialog
         open={!!deleteNodeTarget}
@@ -1909,6 +1992,7 @@ export default function QuadrantHub() {
         onClose={() => setOralTarget(null)}
         materia={oralTarget?.materia || null}
         sfide={oralTarget?.sfide || []}
+        preselectedIds={oralTarget?.preselectedIds || null}
         onRegister={(sfidaId, esito) => {
           if (oralTarget?.materia) actions.quizResult(oralTarget.materia.id, sfidaId, esito);
         }}

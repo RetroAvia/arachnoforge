@@ -3,7 +3,9 @@ import Modal from './Modal.jsx';
 import Dropdown from './Dropdown.jsx';
 import { Icon } from './Icons.jsx';
 import { FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
-import { WORK_MODE, WORK_MODE_META, FONTE_TIPO_META, nodeSources, suggestPagesForSession } from '../utils/sintesiEngine.js';
+import { WORK_MODE, WORK_MODE_META, FONTE_TIPO_META, suggestPagesForSession } from '../utils/sintesiEngine.js';
+import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { argomentiSintesi } from '../utils/campusEngine.js';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { REVIEW_RATING, REVIEW_RATING_META, previewReviewIntervals, reviewLoadByDate } from '../utils/spiderSense.js';
@@ -71,11 +73,14 @@ export default function DebriefModal({
   const [recall, setRecall] = useState(null);
   const [eserciziFatti, setEserciziFatti] = useState('');
   const [eserciziCorretti, setEserciziCorretti] = useState('');
+  const [errorTags, setErrorTags] = useState([]);
+  const [examReminderText, setExamReminderText] = useState('');
   // V43 — memoria delle tecniche: quale tecnica hai usato (facoltativo).
   const [tecnica, setTecnica] = useState(null);
   const consigliata = isStudyTechnique(tecnicaConsigliata) ? tecnicaConsigliata : null;
   const appuntiId = useId();
   const baseId = useId();
+  const reminderId = useId();
 
   const sintesiDichiarata = intent === WORK_MODE.SINTESI;
   const nodoIniziale = sfida?.id || '';
@@ -86,7 +91,7 @@ export default function DebriefModal({
   }, [nodoId, sfideMateria, sfida]);
   const nodoCompletato = nodo?.status === 'COMPLETED';
 
-  const src = useMemo(() => (nodo ? nodeSources(nodo) : null), [nodo]);
+  const src = useMemo(() => (nodo ? resolveEffectiveSources(nodo, sfideMateria) : null), [nodo, sfideMateria]);
   const fontiAperte = useMemo(
     () => (src?.fonti || []).filter((f) => f && f.id && Math.max(0, Number(f.pagine) || 0) > Math.max(0, Number(f.pagineFatte) || 0)),
     [src]
@@ -138,7 +143,7 @@ export default function DebriefModal({
   const eraAperto = useRef(false);
   useEffect(() => {
     if (open && !eraAperto.current) {
-      const srcIniziale = sfida ? nodeSources(sfida) : null;
+      const srcIniziale = sfida ? resolveEffectiveSources(sfida, sfideMateria) : null;
       const aperteIniziali = !!srcIniziale && srcIniziale.totali > 0 && !srcIniziale.conclusa;
       const completatoIniziale = sfida?.status === 'COMPLETED';
       let iniziale;
@@ -158,11 +163,13 @@ export default function DebriefModal({
       setRecall(null);
       setEserciziFatti('');
       setEserciziCorretti('');
+      setErrorTags([]);
+      setExamReminderText('');
       setTecnica(consigliata);
       setMode(iniziale);
     }
     eraAperto.current = open;
-  }, [open, sfida, nodoIniziale, sintesiDichiarata, intent, consigliata]);
+  }, [open, sfida, sfideMateria, nodoIniziale, sintesiDichiarata, intent, consigliata]);
 
   // Se cambia l'argomento e il modo non è più fra quelli possibili, si passa al primo.
   useEffect(() => {
@@ -174,6 +181,11 @@ export default function DebriefModal({
     setPagineFonte({});
     setCompletaNodo(false);
     setRecall(null);
+    setErrorTags([]);
+  };
+
+  const toggleErrorTag = (tagId) => {
+    setErrorTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
   };
 
   const bloccato = submitting || (chiediRicordo && !recall);
@@ -194,16 +206,21 @@ export default function DebriefModal({
       });
     }
     const fatti = mode === WORK_MODE.ESERCIZI ? Math.min(200, intero(eserciziFatti)) : 0;
+    const corretti = fatti > 0 ? Math.min(fatti, intero(eserciziCorretti)) : 0;
+    const cleanReminder = examReminderText.trim();
     onSubmit(quality, {
       workMode: materia ? mode : null,
       pagineFonte: sintesi ? somma : 0,
       pagineFontePer: sintesi && somma > 0 ? perFonte : null,
+      sourceOwnerId: sintesi && somma > 0 ? src?.owner?.id || null : null,
       pagineAppuntiProdotte: sintesi && nodo ? intero(pagineAppunti) : 0,
       // Solo se l'hai cambiato: altrimenti vale quello della sessione.
       ...(nodoId !== nodoIniziale ? { sfidaId: nodoId || null } : {}),
       completaNodo: mostraTermina && completaNodo,
       eserciziFatti: fatti,
-      eserciziCorretti: fatti > 0 ? Math.min(fatti, intero(eserciziCorretti)) : 0,
+      eserciziCorretti: corretti,
+      errorTags: fatti > corretti ? errorTags : [],
+      examReminderText: nodo && cleanReminder ? cleanReminder : '',
       reviewRating: chiediRicordo ? recall : null,
       // V43 — solo su un argomento preciso: è lì che se ne misura l'effetto.
       tecnica: nodo && tecnica ? tecnica : null,
@@ -301,6 +318,12 @@ export default function DebriefModal({
                   <p className="text-xs text-slate-500 leading-relaxed">Senza un argomento la sessione conta per la materia, ma non aggiorna le pagine di nessun nodo.</p>
                 ) : fontiAperte.length > 0 ? (
                   <div className="space-y-2.5">
+                    {src?.inherited && src?.owner && (
+                      <p className="text-xs text-primary flex items-center gap-1.5">
+                        <Icon name="link" className="w-3.5 h-3.5 shrink-0" />
+                        <span>Fonti del capitolo (dal Boss: {src.owner.nome}) — aggiorni direttamente il Boss</span>
+                      </p>
+                    )}
                     <p className="text-[13px] text-slate-400">Pagine snellite oggi, fonte per fonte</p>
                     {fontiAperte.map((f) => {
                       const meta = FONTE_TIPO_META[f.tipo] || FONTE_TIPO_META.ALTRO;
@@ -454,8 +477,55 @@ export default function DebriefModal({
                 <p className="text-xs text-slate-500 leading-relaxed">
                   Facoltativi, ma sono il dato con cui si misura la tua pratica per lo scritto: corretti vuol dire senza guardare la soluzione.
                 </p>
+                {intero(eserciziFatti) > intero(eserciziCorretti) && (
+                  <div className="pt-1 space-y-1.5">
+                    <p className="text-xs text-slate-400">Dove hai perso punti? (facoltativo)</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ERROR_TAG_LIST.map((tag) => {
+                        const active = errorTags.includes(tag.id);
+                        return (
+                          <button
+                            key={tag.id}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={submitting}
+                            title={tag.tip}
+                            onClick={() => toggleErrorTag(tag.id)}
+                            className={`rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40 ${
+                              active
+                                ? 'border-accent/60 bg-accent/15 text-accent font-semibold'
+                                : 'border-line bg-surface text-slate-400 hover:border-line-strong hover:text-slate-200'
+                            }`}
+                          >
+                            {tag.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
+          </div>
+        )}
+
+        {nodo && (
+          <div className="ds-well p-3.5 space-y-1.5">
+            <label htmlFor={reminderId} className="ds-eyebrow flex items-center gap-1.5">
+              <Icon name="pin" className="w-3.5 h-3.5 text-accent" />
+              Nota da ricordare all’esame
+              <span className="normal-case tracking-normal font-normal text-slate-500">· facoltativa</span>
+            </label>
+            <input
+              id={reminderId}
+              type="text"
+              maxLength={240}
+              value={examReminderText}
+              onChange={(e) => setExamReminderText(e.target.value)}
+              disabled={submitting}
+              placeholder="Es. Integrali razionali: controlla sempre Δ < 0 prima di scomporre"
+              className={INPUT_SM}
+            />
           </div>
         )}
 

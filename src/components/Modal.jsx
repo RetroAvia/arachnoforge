@@ -172,7 +172,11 @@ export default function Modal({ open, onClose, title, children, maxWidth = 'max-
         ref={panelRef}
         className={`relative w-full ${maxWidth} ${CARD_NOPAD} !border-line-strong !shadow-pop flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[88vh] af-dropdown-in`}
       >
-        <div className="relative z-10 shrink-0 flex items-center justify-between gap-3 pl-5 sm:pl-6 pr-3 py-3.5 border-b border-line">
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-primary/65 via-secondary/55 to-transparent"
+          aria-hidden="true"
+        />
+        <div className="relative z-10 shrink-0 flex items-center justify-between gap-3 pl-5 sm:pl-6 pr-3 py-3.5 border-b border-line bg-surface/40">
           <h3 id={titleId} className="ds-h2 line-clamp-2 break-words min-w-0">
             {title}
           </h3>

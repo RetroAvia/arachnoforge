@@ -1,10 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icons.jsx';
 import Modal from '../../components/Modal.jsx';
 import { useKarenBrain } from '../../context/KarenBrainContext.jsx';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT, INPUT_SM, LABEL, BADGE } from '../../utils/designSystem.js';
+import { ERROR_TAG_LIST } from '../../utils/errorNotebook.js';
 import { todayDateOnlyKey } from '../../utils/dateUtils.js';
 import { haProvaScritta } from '../../utils/appelli.js';
+import { extractFlashQuestionsFromNotes } from '../../utils/aiNotes.js';
+import { jsonCandidates } from '../../utils/aiIndexParser.js';
+import { callGeminiByok, getGeminiByokKey, getGeminiByokModel, hasGeminiByokKey } from '../../services/geminiByokClient.js';
 
 // =====================================================================
 // V42 — GLI STRUMENTI DI PRATICA di un argomento e di una materia.
@@ -24,6 +28,56 @@ const MARK = {
   N: { label: 'No', cls: 'border-primary/50 bg-primary/10 text-primary' }
 };
 
+async function generateNodeQuizWithByok(node, sprint) {
+  const count = sprint ? 3 : 6;
+  const noteTrimmed = String(node.note || '').trim().slice(0, 2600);
+  const prompt = [
+    `Sei K.A.R.E.N., tutor di ingegneria universitaria. Genera esattamente ${count} domande di richiamo attivo (active recall) per l'argomento "${node.nome}".`,
+    node.obiettivo ? `Obiettivo: ${node.obiettivo}` : '',
+    noteTrimmed ? `Appunti dello studente:\n${noteTrimmed}` : 'Appunti assenti: resta sui concetti fondamentali, formule e trappole tipiche.',
+    '',
+    'Rispondi SOLO con JSON valido (nessun markdown o testo attorno):',
+    '{"domande":[{"domanda":"...","traccia":"risposta sintetica con formule/criteri in max 220 caratteri","tipo":"concetto|formula|dimostrazione|applicazione"}]}',
+    sprint ? 'Stile Sprint: domande brevi, ad alto rendimento d’esame.' : 'Stile Completo: copri teoria, formule e applicazioni.'
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const res = await callGeminiByok({
+    apiKey: getGeminiByokKey(),
+    model: getGeminiByokModel(),
+    prompt,
+    jsonMode: true,
+    maxOutputTokens: sprint ? 1200 : 2200
+  });
+  if (res.error) return { error: res.error };
+  for (const cand of jsonCandidates(res.text)) {
+    try {
+      const parsed = JSON.parse(cand);
+      const list = Array.isArray(parsed?.domande) ? parsed.domande : Array.isArray(parsed) ? parsed : null;
+      if (list && list.length > 0) {
+        const clean = list
+          .filter((x) => x && typeof x.domanda === 'string' && x.domanda.trim())
+          .slice(0, count)
+          .map((x) => ({
+            domanda: x.domanda.trim(),
+            traccia: typeof x.traccia === 'string' ? x.traccia.trim() : '',
+            tipo: typeof x.tipo === 'string' ? x.tipo.trim() : 'concetto'
+          }));
+        if (clean.length > 0) {
+          return {
+            quiz: { domande: clean, generatedAt: new Date().toISOString(), argomento: node.nome, sprint: !!sprint, byok: true },
+            thinContext: noteTrimmed.length < 80
+          };
+        }
+      }
+    } catch {
+      // continua coi candidati
+    }
+  }
+  return { error: 'Risposta Gemini non valida per il quiz.' };
+}
+
 /**
  * Interrogazione K.A.R.E.N. su un argomento: rispondi a mente, riveli la
  * traccia, segni come è andata, registri.
@@ -35,12 +89,20 @@ export function NodeQuizPanel({ node, materiaId, onSaveQuiz, onRegister }) {
   const [error, setError] = useState(null);
   const [thin, setThin] = useState(false);
   const [registrato, setRegistrato] = useState(false);
+  const [sprintMode, setSprintMode] = useState(true);
+  const [viewMode, setViewMode] = useState('flashcard'); // flashcard | list
+  const [flashIdx, setFlashIdx] = useState(0);
+  const [byokBusy, setByokBusy] = useState(false);
+
   const quiz = node.quiz && Array.isArray(node.quiz.domande) ? node.quiz : null;
+  const flashFromNotes = useMemo(() => extractFlashQuestionsFromNotes(node.note), [node.note]);
+  const isBusy = karen.quizGenerating || byokBusy;
 
   useEffect(() => {
     setMarks({});
     setRevealed(new Set());
     setRegistrato(false);
+    setFlashIdx(0);
   }, [node.id, quiz?.generatedAt]);
 
   const toggleReveal = (idx) =>
@@ -53,16 +115,49 @@ export function NodeQuizPanel({ node, materiaId, onSaveQuiz, onRegister }) {
 
   const handleGenerate = async () => {
     setError(null);
-    const result = await karen.generateNodeQuiz(materiaId, node.id);
-    if (result.error) {
-      setError(result.error);
+    let result = null;
+    if (karen.userId) {
+      result = await karen.generateNodeQuiz(materiaId, node.id, { sprint: sprintMode });
+      if (result?.error && hasGeminiByokKey()) {
+        setByokBusy(true);
+        result = await generateNodeQuizWithByok(node, sprintMode);
+        setByokBusy(false);
+      }
+    } else if (hasGeminiByokKey()) {
+      setByokBusy(true);
+      result = await generateNodeQuizWithByok(node, sprintMode);
+      setByokBusy(false);
+    } else {
+      result = await karen.generateNodeQuiz(materiaId, node.id, { sprint: sprintMode });
+    }
+
+    if (!result || result.error || !result.quiz?.domande?.length) {
+      setError(result?.error || 'Nessuna domanda generata.');
       return;
     }
     setThin(!!result.thinContext);
     setRevealed(new Set());
     setMarks({});
     setRegistrato(false);
+    setFlashIdx(0);
     onSaveQuiz(result.quiz);
+  };
+
+  const handleFromNotes = () => {
+    if (flashFromNotes.length === 0) return;
+    setError(null);
+    setThin(false);
+    setRevealed(new Set());
+    setMarks({});
+    setRegistrato(false);
+    setFlashIdx(0);
+    setViewMode('flashcard');
+    onSaveQuiz({
+      domande: sprintMode ? flashFromNotes.slice(0, 4) : flashFromNotes,
+      generatedAt: new Date().toISOString(),
+      argomento: node.nome,
+      fromNotes: true
+    });
   };
 
   const conteggio = Object.values(marks).reduce(
@@ -82,18 +177,99 @@ export function NodeQuizPanel({ node, materiaId, onSaveQuiz, onRegister }) {
     setRegistrato(true);
   };
 
+  const renderQuestionBody = (d, idx, autoAdvance = false) => (
+    <div className="min-w-0 flex-1">
+      <p className="text-sm text-slate-100 leading-relaxed">{d.domanda}</p>
+      <div className="flex items-center gap-3 mt-1.5 flex-wrap">
+        {d.tipo && <span className="text-[11px] text-slate-500">{d.tipo}</span>}
+        {d.traccia && (
+          <button
+            type="button"
+            onClick={() => toggleReveal(idx)}
+            aria-expanded={revealed.has(idx)}
+            className="text-[11px] font-semibold text-secondary hover:underline transition-colors"
+          >
+            {revealed.has(idx) ? 'Nascondi traccia' : 'Mostra traccia'}
+          </button>
+        )}
+      </div>
+      {revealed.has(idx) && d.traccia && (
+        <p className="text-xs text-slate-200 mt-2 leading-relaxed border-l-2 border-secondary/50 pl-2.5 bg-secondary/[0.04] py-1.5 rounded-r-md">{d.traccia}</p>
+      )}
+      <div className="flex items-center gap-1.5 mt-2.5 flex-wrap" role="radiogroup" aria-label={`Esito della domanda ${idx + 1}`}>
+        {Object.entries(MARK).map(([k, m]) => (
+          <button
+            key={k}
+            type="button"
+            role="radio"
+            aria-checked={marks[idx] === k}
+            disabled={registrato}
+            onClick={() => {
+              setMarks((prev) => ({ ...prev, [idx]: prev[idx] === k ? undefined : k }));
+              if (autoAdvance && marks[idx] !== k && quiz && idx + 1 < quiz.domande.length) {
+                setTimeout(() => setFlashIdx((cur) => (cur === idx && idx + 1 < quiz.domande.length ? idx + 1 : cur)), 180);
+              }
+            }}
+            className={`rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
+              marks[idx] === k ? m.cls : 'border-line text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const safeIdx = quiz && quiz.domande.length > 0 ? Math.min(flashIdx, quiz.domande.length - 1) : 0;
+  const activeCard = quiz?.domande?.[safeIdx] || null;
+  const flashPct = quiz?.domande?.length ? Math.round((segnate / quiz.domande.length) * 100) : 0;
+
   return (
     <div className="rounded-xl border border-line bg-surface/70">
       <div className="flex items-center justify-between gap-2 flex-wrap px-3.5 py-3 border-b border-line">
         <p className="text-sm font-semibold text-slate-100 flex items-center gap-2">
           <Icon name="chip" className="w-4 h-4 text-secondary" />
           Interrogazione K.A.R.E.N.
-          {quiz && <span className="text-xs font-normal text-slate-500 ds-num">· {quiz.domande.length} domande</span>}
+          {quiz && <span className="text-xs font-normal text-slate-500 ds-num">· {quiz.domande.length} dom.</span>}
         </p>
-        <button type="button" onClick={handleGenerate} disabled={karen.quizGenerating} className="ds-btn ds-btn-ghost ds-btn-sm">
-          <Icon name={karen.quizGenerating ? 'refresh' : 'sparkles'} className={`w-3.5 h-3.5 ${karen.quizGenerating ? 'animate-spin' : ''}`} />
-          {karen.quizGenerating ? 'In preparazione…' : quiz ? 'Rigenera' : 'Prepara le domande'}
-        </button>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="ds-segmented !p-0.5" role="group" aria-label="Lunghezza quiz">
+            <button
+              type="button"
+              onClick={() => setSprintMode(true)}
+              data-active={sprintMode}
+              className="ds-segmented-btn !min-h-0 !py-1 !px-2 text-[11px]"
+              title="3 domande ad alta resa (~3 min)"
+            >
+              Sprint 3
+            </button>
+            <button
+              type="button"
+              onClick={() => setSprintMode(false)}
+              data-active={!sprintMode}
+              className="ds-segmented-btn !min-h-0 !py-1 !px-2 text-[11px]"
+              title="6 domande complete"
+            >
+              6 dom.
+            </button>
+          </div>
+          {flashFromNotes.length >= 2 && (
+            <button
+              type="button"
+              onClick={handleFromNotes}
+              className="ds-btn ds-btn-ghost ds-btn-sm text-emerald-300 border-emerald-400/25"
+              title="Estrai le flashcard già presenti negli appunti (0 chiamate AI)"
+            >
+              <Icon name="bolt" className="w-3.5 h-3.5" />
+              Da appunti ({flashFromNotes.length})
+            </button>
+          )}
+          <button type="button" onClick={handleGenerate} disabled={isBusy} className="ds-btn ds-btn-ghost ds-btn-sm">
+            <Icon name={isBusy ? 'refresh' : 'sparkles'} className={`w-3.5 h-3.5 ${isBusy ? 'animate-spin' : ''}`} />
+            {isBusy ? 'In preparazione…' : quiz ? 'Rigenera' : 'Prepara domande'}
+          </button>
+        </div>
       </div>
 
       <div className="p-3.5 space-y-2.5">
@@ -107,56 +283,101 @@ export function NodeQuizPanel({ node, materiaId, onSaveQuiz, onRegister }) {
 
         {!quiz ? (
           <p className="text-xs text-slate-400 leading-relaxed">
-            Rispondere a mente prima di rileggere è ciò che fissa la memoria (active recall) — e rende onesto il giudizio del ripasso. Generata una volta, resta salvata
-            sull’argomento.
+            Rispondere a mente prima di rileggere è ciò che fissa la memoria (active recall). Scegli <span className="text-slate-200 font-medium">Sprint 3</span> per un ripasso lampo da esame o usa <span className="text-slate-200 font-medium">Da appunti</span> se le schede includono domande flash.
           </p>
         ) : (
           <>
-            <ol className="space-y-2">
-              {quiz.domande.map((d, idx) => (
-                <li key={`${d.domanda}-${idx}`} className="rounded-lg border border-line bg-panel px-3 py-2.5">
-                  <div className="flex items-start gap-2.5">
-                    <span className="text-[11px] font-semibold text-secondary ds-num shrink-0 mt-0.5 w-5">{idx + 1}.</span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm text-slate-100 leading-relaxed">{d.domanda}</p>
-                      <div className="flex items-center gap-3 mt-1 flex-wrap">
-                        {d.tipo && <span className="text-[11px] text-slate-500">{d.tipo}</span>}
-                        {d.traccia && (
-                          <button
-                            type="button"
-                            onClick={() => toggleReveal(idx)}
-                            aria-expanded={revealed.has(idx)}
-                            className="text-[11px] font-semibold text-slate-400 hover:text-secondary transition-colors"
-                          >
-                            {revealed.has(idx) ? 'Nascondi traccia' : 'Mostra traccia'}
-                          </button>
-                        )}
-                      </div>
-                      {revealed.has(idx) && d.traccia && (
-                        <p className="text-xs text-slate-300 mt-2 leading-relaxed border-l-2 border-secondary/40 pl-2.5">{d.traccia}</p>
-                      )}
-                      <div className="flex items-center gap-1.5 mt-2" role="radiogroup" aria-label={`Esito della domanda ${idx + 1}`}>
-                        {Object.entries(MARK).map(([k, m]) => (
-                          <button
-                            key={k}
-                            type="button"
-                            role="radio"
-                            aria-checked={marks[idx] === k}
-                            disabled={registrato}
-                            onClick={() => setMarks((prev) => ({ ...prev, [idx]: prev[idx] === k ? undefined : k }))}
-                            className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition-colors disabled:opacity-50 ${
-                              marks[idx] === k ? m.cls : 'border-line text-slate-500 hover:text-slate-300'
-                            }`}
-                          >
-                            {m.label}
-                          </button>
-                        ))}
-                      </div>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="ds-segmented !p-0.5" role="group" aria-label="Vista interrogazione">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('flashcard')}
+                  data-active={viewMode === 'flashcard'}
+                  className="ds-segmented-btn !min-h-0 !py-1 !px-2.5 text-[11px]"
+                >
+                  Flashcard
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  data-active={viewMode === 'list'}
+                  className="ds-segmented-btn !min-h-0 !py-1 !px-2.5 text-[11px]"
+                >
+                  Lista completa
+                </button>
+              </div>
+              {viewMode === 'flashcard' && (
+                <div className="flex items-center gap-1.5">
+                  {quiz.domande.map((_, idx) => (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => setFlashIdx(idx)}
+                      aria-label={`Domanda ${idx + 1}`}
+                      className={`w-6 h-6 rounded-md text-[11px] font-semibold ds-num border transition-colors ${
+                        idx === safeIdx
+                          ? 'border-secondary bg-secondary/15 text-secondary'
+                          : marks[idx] === 'S'
+                          ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
+                          : marks[idx] === 'P'
+                          ? 'border-accent/40 bg-accent/10 text-accent'
+                          : marks[idx] === 'N'
+                          ? 'border-primary/40 bg-primary/10 text-primary'
+                          : 'border-line text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      {idx + 1}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {viewMode === 'flashcard' && activeCard ? (
+              <div className="space-y-2.5">
+                <div className="ds-progress !h-1">
+                  <span className="bg-secondary" style={{ width: `${flashPct}%` }} />
+                </div>
+                <div className="rounded-lg border border-line bg-panel px-3.5 py-3">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="text-[11px] font-semibold text-secondary ds-num">
+                      Domanda {safeIdx + 1} di {quiz.domande.length}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setFlashIdx((c) => Math.max(0, c - 1))}
+                        disabled={safeIdx === 0}
+                        className="rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-white disabled:opacity-35"
+                      >
+                        ← Prec.
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFlashIdx((c) => Math.min(quiz.domande.length - 1, c + 1))}
+                        disabled={safeIdx >= quiz.domande.length - 1}
+                        className="rounded px-1.5 py-0.5 text-[11px] text-slate-400 hover:text-white disabled:opacity-35"
+                      >
+                        Succ. →
+                      </button>
                     </div>
                   </div>
-                </li>
-              ))}
-            </ol>
+                  {renderQuestionBody(activeCard, safeIdx, true)}
+                </div>
+              </div>
+            ) : (
+              <ol className="space-y-2">
+                {quiz.domande.map((d, idx) => (
+                  <li key={`${d.domanda}-${idx}`} className="rounded-lg border border-line bg-panel px-3 py-2.5">
+                    <div className="flex items-start gap-2.5">
+                      <span className="text-[11px] font-semibold text-secondary ds-num shrink-0 mt-0.5 w-5">{idx + 1}.</span>
+                      {renderQuestionBody(d, idx, false)}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+
             {onRegister && (
               <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
                 <p className="text-xs text-slate-500">
@@ -179,27 +400,56 @@ export function NodeQuizPanel({ node, materiaId, onSaveQuiz, onRegister }) {
   );
 }
 
-/** Esercizi fatti fuori dal timer. */
-export function EserciziLogger({ node, onLog }) {
+/** Esercizi fatti fuori dal timer (somma completa su tutto lo storico del nodo + target minimo). */
+export function EserciziLogger({ node, onLog, onAddReminder = null, exerciseMinutes = 15 }) {
   const [fatti, setFatti] = useState('');
   const [corretti, setCorretti] = useState('');
+  const [errorTags, setErrorTags] = useState([]);
+  const [notaRapida, setNotaRapida] = useState('');
   const f = Math.max(0, Math.round(Number(fatti) || 0));
   const c = Math.max(0, Math.min(f, Math.round(Number(corretti) || 0)));
-  const storico = (Array.isArray(node.esercizi) ? node.esercizi : []).slice(-5);
-  const tot = storico.reduce((a, e) => ({ f: a.f + (Number(e.fatti) || 0), c: a.c + (Number(e.corretti) || 0) }), { f: 0, c: 0 });
+  const haErrori = f > c;
+  const tutti = Array.isArray(node.esercizi) ? node.esercizi : [];
+  const totAll = tutti.reduce((a, e) => ({ f: a.f + (Number(e?.fatti) || 0), c: a.c + (Number(e?.corretti) || 0) }), { f: 0, c: 0 });
+  const minimi = Math.max(0, Math.round(Number(node?.eserciziMinimi) || 0));
+  const mancanti = Math.max(0, minimi - totAll.f);
+  const targetPct = minimi > 0 ? Math.min(100, Math.round((totAll.f / minimi) * 100)) : 0;
+  const estMinResidui = Math.round(mancanti * (Number(exerciseMinutes) > 0 ? Number(exerciseMinutes) : 15));
+
+  const toggleTag = (tagId) => {
+    setErrorTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
+  };
+
   return (
-    <div className="rounded-xl border border-line bg-surface/70 p-3.5 space-y-2.5">
+    <div className="ds-well p-3.5 space-y-2.5">
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <p className="text-sm font-semibold text-slate-100 flex items-center gap-2">
           <Icon name="grid" className="w-4 h-4 text-cyan-300" />
           Esercizi
+          {minimi > 0 && (
+            <span className={`${totAll.f >= minimi ? BADGE.green : BADGE.cyan} !text-[10px] !py-0 !px-1.5 ds-num`}>
+              {totAll.f} / {minimi} · Target minimo
+            </span>
+          )}
         </p>
-        {tot.f > 0 && (
+        {totAll.f > 0 && (
           <span className="text-xs text-slate-500 ds-num">
-            ultimi: {tot.c}/{tot.f} corretti
+            {totAll.c}/{totAll.f} corretti ({Math.round((totAll.c / totAll.f) * 100)}%)
           </span>
         )}
       </div>
+      {minimi > 0 && (
+        <div className="space-y-1">
+          <div className="ds-progress !h-1.5">
+            <span className={totAll.f >= minimi ? 'bg-emerald-400' : 'bg-cyan-400'} style={{ width: `${targetPct}%` }} />
+          </div>
+          <p className="text-[11px] text-slate-400 ds-num">
+            {mancanti === 0
+              ? 'Target minimo raggiunto!'
+              : `Mancano ${mancanti} esercizi (~${estMinResidui} min al tuo ritmo)`}
+          </p>
+        </div>
+      )}
       <div className="flex items-end gap-2.5 flex-wrap">
         <label className="block">
           <span className="block text-[11px] text-slate-500 mb-1">Svolti</span>
@@ -221,9 +471,14 @@ export function EserciziLogger({ node, onLog }) {
           type="button"
           disabled={f === 0}
           onClick={() => {
-            onLog(f, c);
+            onLog(f, c, haErrori ? errorTags : []);
+            if (onAddReminder && notaRapida.trim()) {
+              onAddReminder(notaRapida.trim(), true);
+              setNotaRapida('');
+            }
             setFatti('');
             setCorretti('');
+            setErrorTags([]);
           }}
           className={`${BTN_GHOST} ${BTN_SM}`}
         >
@@ -231,6 +486,42 @@ export function EserciziLogger({ node, onLog }) {
           Registra
         </button>
       </div>
+      {haErrori && (
+        <div className="space-y-1.5 pt-0.5">
+          <p className="text-[11px] text-slate-400">Motivo degli errori (facoltativo):</p>
+          <div className="flex flex-wrap gap-1.5">
+            {ERROR_TAG_LIST.map((tag) => {
+              const active = errorTags.includes(tag.id);
+              return (
+                <button
+                  key={tag.id}
+                  type="button"
+                  aria-pressed={active}
+                  title={tag.tip}
+                  onClick={() => toggleTag(tag.id)}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                    active
+                      ? 'border-accent/60 bg-accent/15 text-accent font-semibold'
+                      : 'border-line bg-panel text-slate-400 hover:border-line-strong hover:text-slate-200'
+                  }`}
+                >
+                  {tag.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+      {onAddReminder && f > 0 && (
+        <input
+          type="text"
+          maxLength={240}
+          value={notaRapida}
+          onChange={(e) => setNotaRapida(e.target.value)}
+          placeholder="Nota da ricordare per l'esame su questo esercizio (facoltativa)…"
+          className={`${INPUT_SM} text-xs`}
+        />
+      )}
       <p className="text-[11px] text-slate-500 leading-relaxed">Per quelli fatti fuori dal timer. Corretto = risolto senza guardare la soluzione.</p>
     </div>
   );

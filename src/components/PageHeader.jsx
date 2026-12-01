@@ -8,11 +8,11 @@ import { Icon } from './Icons.jsx';
  */
 export default function PageHeader({ eyebrow, icon, title, subtitle, actions = null, children = null }) {
   return (
-    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+    <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between pb-4 border-b border-line">
       <div className="min-w-0">
         {eyebrow && (
           <p className="ds-eyebrow flex items-center gap-1.5 mb-2">
-            {icon && <Icon name={icon} className="w-3.5 h-3.5" />}
+            {icon && <Icon name={icon} className="w-3.5 h-3.5 text-primary" />}
             {eyebrow}
           </p>
         )}
@@ -28,11 +28,14 @@ export default function PageHeader({ eyebrow, icon, title, subtitle, actions = n
 /** Piccola statistica per la testata (es. "Oggi 1h 24m"). */
 export function HeaderStat({ icon, label, value, tone = 'text-slate-100', title }) {
   return (
-    <div className="flex items-center gap-2.5 rounded-xl border border-line bg-panel/70 px-3 py-2" title={title}>
-      {icon && <Icon name={icon} className={`w-4 h-4 ${tone}`} />}
+    <div
+      className="flex items-center gap-2.5 rounded-xl border border-line bg-panel/85 px-3.5 py-2 shadow-[inset_0_1px_0_rgb(255_255_255/0.05)] hover:border-line-strong transition-colors"
+      title={title}
+    >
+      {icon && <Icon name={icon} className={`w-4 h-4 shrink-0 ${tone}`} />}
       <div className="leading-tight">
         <p className={`text-sm font-semibold ds-num ${tone}`}>{value}</p>
-        <p className="text-[11px] text-slate-500">{label}</p>
+        <p className="text-[11px] text-slate-400">{label}</p>
       </div>
     </div>
   );

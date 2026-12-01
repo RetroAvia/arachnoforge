@@ -8,13 +8,15 @@ import {
   treeOrder,
   mergeNote,
   NOTE_MODE,
-  AI_NOTES_BATCH_SUGGESTED,
+  NOTE_DENSITY,
+  NOTE_DENSITY_META,
   AI_NOTES_BATCH_WARN,
   AI_NOTES_KAREN_CHARS
 } from '../utils/aiNotes.js';
+import { callGeminiByok, getGeminiByokKey, getGeminiByokModel, hasGeminiByokKey } from '../services/geminiByokClient.js';
 import { formatoMeta } from '../utils/appelli.js';
 import { formatInt } from '../utils/format.js';
-import { BTN_PRIMARY, BTN_GHOST, BADGE, LABEL } from '../utils/designSystem.js';
+import { BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BADGE, LABEL } from '../utils/designSystem.js';
 
 function Step({ n, children }) {
   return (
@@ -58,22 +60,32 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
 
   const [scelti, setScelti] = useState(() => new Set());
   const [migliora, setMigliora] = useState(false);
+  const [density, setDensity] = useState(NOTE_DENSITY.ESSENZIALE);
   const [rawText, setRawText] = useState('');
   const [showPrompt, setShowPrompt] = useState(false);
   const [mode, setMode] = useState(NOTE_MODE.SOSTITUISCI);
+  const [byokConfigured, setByokConfigured] = useState(() => hasGeminiByokKey());
+  const [byokLoading, setByokLoading] = useState(false);
+  const [byokError, setByokError] = useState('');
+
+  const densityMeta = NOTE_DENSITY_META[density] || NOTE_DENSITY_META[NOTE_DENSITY.ESSENZIALE];
 
   // Selezione iniziale a ogni apertura: l'argomento dell'editor, oppure i
   // primi senza appunti (un blocco che l'IA regge in una risposta).
   const eraAperto = useRef(false);
   useEffect(() => {
     if (open && !eraAperto.current) {
+      setByokConfigured(hasGeminiByokKey());
+      setByokLoading(false);
+      setByokError('');
       if (singolo) {
         setScelti(new Set([sfidaFissa.id]));
         const conTesto = haAppunti(byId.get(sfidaFissa.id));
         setMigliora(conTesto);
         setMode(NOTE_MODE.SOSTITUISCI);
       } else {
-        const vuoti = albero.filter(({ sfida }) => !haAppunti(sfida)).slice(0, AI_NOTES_BATCH_SUGGESTED);
+        const suggested = NOTE_DENSITY_META[NOTE_DENSITY.ESSENZIALE].batchSuggested;
+        const vuoti = albero.filter(({ sfida }) => !haAppunti(sfida)).slice(0, suggested);
         setScelti(new Set(vuoti.map(({ sfida }) => sfida.id)));
         setMigliora(false);
         setMode(NOTE_MODE.AGGIUNGI);
@@ -94,8 +106,8 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
   const formato = useMemo(() => (materia ? formatoMeta(materia) : null), [materia]);
 
   const prompt = useMemo(
-    () => (sceltiOrdinati.length > 0 ? buildAiNotesPrompt({ materia: { ...materia, sfide: sfideEffettive }, sfide: sceltiOrdinati, migliora, formato }) : ''),
-    [materia, sfideEffettive, sceltiOrdinati, migliora, formato]
+    () => (sceltiOrdinati.length > 0 ? buildAiNotesPrompt({ materia: { ...materia, sfide: sfideEffettive }, sfide: sceltiOrdinati, migliora, formato, density }) : ''),
+    [materia, sfideEffettive, sceltiOrdinati, migliora, formato, density]
   );
 
   const parsed = useMemo(() => (rawText.trim() ? parseAiNotes(rawText, sfideEffettive) : null), [rawText, sfideEffettive]);
@@ -136,6 +148,28 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
     }
   }, [prompt, pushToast]);
 
+  const handleGenerateByok = useCallback(async () => {
+    const key = getGeminiByokKey();
+    if (!key || !prompt || byokLoading) return;
+    setByokLoading(true);
+    setByokError('');
+    try {
+      const { text } = await callGeminiByok({
+        apiKey: key,
+        prompt,
+        model: getGeminiByokModel(),
+        jsonMode: false,
+        maxOutputTokens: 8192
+      });
+      setRawText(text);
+      pushToast('Schede generate con Gemini BYOK: controlla l’anteprima prima di salvare.', 'success');
+    } catch (err) {
+      setByokError(err?.message || 'Errore nella generazione con Gemini BYOK.');
+    } finally {
+      setByokLoading(false);
+    }
+  }, [prompt, byokLoading, pushToast]);
+
   const handleSave = useCallback(() => {
     if (blocchi.length === 0) return;
     if (singolo && typeof onApply === 'function') {
@@ -161,9 +195,32 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
     <Modal open={open} onClose={handleClose} title={titolo} maxWidth="max-w-2xl">
       <div className="space-y-5">
         <p className="text-sm text-slate-400 leading-relaxed">
-          Fai scrivere gli appunti a un’IA esterna a partire dal <span className="text-slate-200">tuo</span> materiale: definizioni, formule con il significato
-          dei simboli, procedimenti, errori tipici e domande d’esame, nel formato che K.A.R.E.N. usa per interrogarti e correggerti.
+          Fai preparare schede o appunti mirati da un’IA esterna nel formato strutturato letto da K.A.R.E.N. (<span className="text-slate-200">Formulario</span>,{' '}
+          <span className="text-slate-200">Metodo</span>, <span className="text-slate-200">Trappole</span> e <span className="text-slate-200">Domande flash</span>).
         </p>
+
+        <div className="space-y-1.5">
+          <span className={LABEL}>Densità della scheda (ottimizzata per materie tecniche)</span>
+          <div className="ds-segmented w-full !grid grid-cols-3 gap-1" role="radiogroup" aria-label="Densità appunti">
+            {Object.values(NOTE_DENSITY).map((d) => {
+              const m = NOTE_DENSITY_META[d];
+              const active = density === d;
+              return (
+                <button
+                  key={d}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setDensity(d)}
+                  className={`ds-segmented-btn !text-xs ${active ? 'is-active' : ''}`}
+                >
+                  {m.label}
+                </button>
+              );
+            })}
+          </div>
+          <p className="text-[11px] text-slate-500 leading-snug">{densityMeta.hint}</p>
+        </div>
 
         <ol className="space-y-4">
           {!singolo && (
@@ -179,9 +236,9 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
                   <button
                     type="button"
                     className="ds-btn ds-btn-quiet ds-btn-sm"
-                    onClick={() => setScelti(new Set(albero.filter(({ sfida }) => !haAppunti(sfida)).slice(0, AI_NOTES_BATCH_SUGGESTED).map(({ sfida }) => sfida.id)))}
+                    onClick={() => setScelti(new Set(albero.filter(({ sfida }) => !haAppunti(sfida)).slice(0, densityMeta.batchSuggested).map(({ sfida }) => sfida.id)))}
                   >
-                    Prossimi senza appunti
+                    Prossimi {densityMeta.batchSuggested} senza appunti
                   </button>
                   <button type="button" className="ds-btn ds-btn-quiet ds-btn-sm" onClick={() => setScelti(new Set())}>
                     Nessuno
@@ -218,9 +275,9 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
                   );
                 })}
               </ul>
-              {scelti.size > AI_NOTES_BATCH_WARN && (
+              {scelti.size > Math.max(AI_NOTES_BATCH_WARN, densityMeta.batchSuggested) && (
                 <p className="text-xs text-accent mt-1.5">
-                  {formatInt(scelti.size)} argomenti in una volta: l’IA rischia di tagliare la risposta. Meglio {AI_NOTES_BATCH_SUGGESTED} per volta (puoi
+                  {formatInt(scelti.size)} argomenti in una volta: l’IA rischia di tagliare la risposta. Meglio {densityMeta.batchSuggested} per volta (puoi
                   ripetere: gli argomenti già fatti si vedono dai caratteri).
                 </p>
               )}
@@ -258,8 +315,14 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <button type="button" onClick={copyPrompt} disabled={!prompt} className={`${BTN_GHOST} ds-btn-sm`}>
                 <Icon name="note" className="w-3.5 h-3.5" />
-                Copia il prompt
+                Copia il prompt (per PDF/slide)
               </button>
+              {byokConfigured && sceltiOrdinati.length <= 5 && (
+                <button type="button" onClick={handleGenerateByok} disabled={!prompt || byokLoading} className={`${BTN_SECONDARY} ds-btn-sm`}>
+                  <Icon name={byokLoading ? 'refresh' : 'sparkles'} className={`w-3.5 h-3.5 ${byokLoading ? 'animate-spin' : ''}`} />
+                  {byokLoading ? 'Generazione Gemini…' : 'Genera subito (Gemini BYOK)'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setShowPrompt((v) => !v)}
@@ -271,6 +334,7 @@ export default function AiNotesModal({ open, onClose, materia, sfidaFissa = null
                 {showPrompt ? 'Nascondi' : 'Leggi il prompt'}
               </button>
             </div>
+            {byokError && <p role="alert" className="text-xs text-primary mt-1.5">{byokError}</p>}
             {!prompt && <p className="text-xs text-slate-500 mt-1.5">Scegli almeno un argomento.</p>}
             {showPrompt && prompt && (
               <pre className="mt-2 max-h-64 overflow-y-auto af-scroll ds-well p-3 text-[12px] text-slate-400 whitespace-pre-wrap break-words leading-relaxed select-all font-mono">

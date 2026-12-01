@@ -88,6 +88,7 @@ export default function BossFight() {
   const lastStandTimeoutRef = useRef(null);
   const lastStandIntervalRef = useRef(null);
   const remainingSecondsRef = useRef(remainingSeconds);
+  const roundSettledRef = useRef(false);
   // Ref stabile verso `endRound` (definito più sotto, dopo `tick`): rompe
   // la dipendenza circolare tick -> endRound -> tick senza mai lasciare
   // `tick` con una closure stantia sull'ultimo round del Gauntlet.
@@ -139,12 +140,21 @@ export default function BossFight() {
     return { win, xpGain, hpRemaining: finalHp, timeRemainingSeconds: finalRemaining, totalSeconds: finalTotal, elapsedSeconds, minuti, efficiency };
   };
 
-  const endFight = useCallback((win, finalHp) => {
+  const endFight = useCallback((win, finalHp, remainingOverride = null) => {
+    if (roundSettledRef.current) return;
+    roundSettledRef.current = true;
+    const liveRemaining = endTimestampRef.current
+      ? Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000))
+      : remainingSecondsRef.current;
+    const finalRemaining =
+      typeof remainingOverride === 'number' && Number.isFinite(remainingOverride)
+        ? Math.max(0, Math.round(remainingOverride))
+        : liveRemaining;
     clearAllIntervals();
     endTimestampRef.current = null;
     freezeEndRef.current = null;
-    const finalRemaining = remainingSeconds;
     const finalTotal = totalSeconds;
+    setRemainingSeconds(finalRemaining);
     setFrozen(false);
     setPhase(win ? PHASES.WON : PHASES.LOST);
     actions.bossFightResult({
@@ -161,7 +171,7 @@ export default function BossFight() {
     setScoreSalvato(false);
     setReportOpen(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [actions, materia, remainingSeconds, totalSeconds]);
+  }, [actions, materia, totalSeconds]);
 
   const tick = useCallback(() => {
     if (!endTimestampRef.current) return;
@@ -169,7 +179,7 @@ export default function BossFight() {
     const remaining = Math.max(0, Math.ceil(remainingMs / 1000));
     setRemainingSeconds(remaining);
     if (remainingMs <= 0) {
-      endRoundRef.current?.(hpRef.current > 0, hpRef.current);
+      endRoundRef.current?.(hpRef.current > 0, hpRef.current, 0);
     }
   }, []);
 
@@ -184,16 +194,25 @@ export default function BossFight() {
    * incatena il Villain successivo se si è vinto e mancano round, oppure
    * chiude la run (sconfitta in qualunque round, o vittoria sul sesto).
    */
-  const endRound = useCallback((win, finalHp) => {
+  const endRound = useCallback((win, finalHp, remainingOverride = null) => {
     if (!gauntletMode) {
-      endFight(win, finalHp);
+      endFight(win, finalHp, remainingOverride);
       return;
     }
+    if (roundSettledRef.current) return;
+    roundSettledRef.current = true;
+    const liveRemaining = endTimestampRef.current
+      ? Math.max(0, Math.ceil((endTimestampRef.current - Date.now()) / 1000))
+      : remainingSecondsRef.current;
+    const finalRemaining =
+      typeof remainingOverride === 'number' && Number.isFinite(remainingOverride)
+        ? Math.max(0, Math.round(remainingOverride))
+        : liveRemaining;
     clearAllIntervals();
     endTimestampRef.current = null;
     freezeEndRef.current = null;
-    const finalRemaining = remainingSeconds;
     const finalTotal = totalSeconds;
+    setRemainingSeconds(finalRemaining);
     setFrozen(false);
     const roundReport = buildReport(win, finalHp, finalRemaining, finalTotal);
     actions.bossFightResult({
@@ -211,6 +230,7 @@ export default function BossFight() {
       actions.logEvent(`Sinister Six Gauntlet — Villain ${gauntletRound}/${GAUNTLET_SIZE} abbattuto. Prossimo ingaggio in arrivo.`, 'SUCCESS');
       setGauntletRound((r) => r + 1);
       const durationSeconds = Math.max(60, Math.round(durationMinutes * 60));
+      roundSettledRef.current = false;
       endTimestampRef.current = Date.now() + durationSeconds * 1000;
       setTotalSeconds(durationSeconds);
       setRemainingSeconds(durationSeconds);
@@ -235,7 +255,7 @@ export default function BossFight() {
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gauntletMode, gauntletRound, actions, materia, remainingSeconds, totalSeconds, durationMinutes, tick, endFight]);
+  }, [gauntletMode, gauntletRound, actions, materia, totalSeconds, durationMinutes, tick, endFight]);
 
   useEffect(() => { endRoundRef.current = endRound; }, [endRound]);
 
@@ -278,6 +298,7 @@ export default function BossFight() {
 
   const startFight = () => {
     const durationSeconds = Math.max(60, Math.round(durationMinutes * 60));
+    roundSettledRef.current = false;
     endTimestampRef.current = Date.now() + durationSeconds * 1000;
     setTotalSeconds(durationSeconds);
     setRemainingSeconds(durationSeconds);
@@ -375,6 +396,7 @@ export default function BossFight() {
   };
 
   const resetToSetup = () => {
+    roundSettledRef.current = false;
     setPhase(PHASES.SETUP);
     setHp(MAX_HP);
     setRemainingSeconds(0);

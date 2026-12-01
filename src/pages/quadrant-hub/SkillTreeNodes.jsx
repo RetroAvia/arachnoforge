@@ -1,8 +1,11 @@
-import React, { useState, memo } from 'react';
+import React, { useState, useEffect, useMemo, memo } from 'react';
 import { Icon } from '../../components/Icons.jsx';
 import { deriveNodeStatus, NODE_STATUS, directChildrenOf } from '../../utils/skillTree.js';
 import { DIFFICULTY_META } from '../../utils/xpEngine.js';
 import { REVIEW_RATING, REVIEW_RATING_META, previewReviewIntervals } from '../../utils/spiderSense.js';
+import { computeNodeFriction, FRICTION_LEVEL } from '../../utils/friction.js';
+import { computeBossRollup } from '../../utils/nodeGraph.js';
+import { formatHoursMinutes } from '../../utils/dateUtils.js';
 import { BADGE } from '../../utils/designSystem.js';
 
 // =====================================================================
@@ -168,17 +171,50 @@ function activateOnKey(e, handler) {
  * V16.0: un figlio è SEMPRE completabile; se risulta LOCKED è perché è a
  * sua volta un Boss con sotto-argomenti ancora aperti.
  */
+function NodeMicroTelemetry({ node, sessionStats }) {
+  const focusOre = Math.round(((Number(node?.focusMinutes) || 0) / 60) * 100) / 100;
+  const minimi = Math.max(0, Math.round(Number(node?.eserciziMinimi) || 0));
+  const svolti = (Array.isArray(node?.esercizi) ? node.esercizi : []).reduce((acc, e) => acc + (Number(e?.fatti) || 0), 0);
+  const friction = computeNodeFriction(node, sessionStats);
+  if (focusOre <= 0 && minimi <= 0 && friction.level !== FRICTION_LEVEL.OSTICO) return null;
+  return (
+    <>
+      {focusOre > 0 && (
+        <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 ds-num" title="Tempo speso su questo argomento">
+          <Icon name="clock" className="w-3 h-3 text-slate-500" />
+          {formatHoursMinutes(focusOre)}
+        </span>
+      )}
+      {minimi > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 text-[11px] ds-num ${svolti >= minimi ? 'text-emerald-300' : 'text-cyan-300'}`}
+          title={`Esercizi svolti: ${svolti} su ${minimi}`}
+        >
+          {svolti}/{minimi} es.
+        </span>
+      )}
+      {friction.level === FRICTION_LEVEL.OSTICO && (
+        <span className={`${BADGE.red} !text-[10px] !py-0 !px-1.5`} title={friction.reasons.join(' · ') || 'Argomento ostico'}>
+          Ostico
+        </span>
+      )}
+    </>
+  );
+}
+
 const ChildNodeRow = memo(function ChildNodeRow({
   node,
   materia,
   onSelect,
   bountyIds = EMPTY_SET,
+  sessionStatsBySfidaId = null,
   selectionMode = false,
   selectedIds = EMPTY_SET,
   onToggleSelect,
   hasChildren = false,
   isExpanded = false,
-  onToggleExpand
+  onToggleExpand,
+  activeNodeId = null
 }) {
   if (!node) return null;
   const siblingSfide = Array.isArray(materia?.sfide) ? materia.sfide : [];
@@ -188,6 +224,7 @@ const ChildNodeRow = memo(function ChildNodeRow({
   const pendingOwnChildren = ownChildren.filter((c) => c.status !== 'COMPLETED').length;
   const isBounty = bountyIds.has(node.id);
   const isSelected = selectedIds.has(node.id);
+  const isFocused = activeNodeId === node.id;
   const handleActivate = () => (selectionMode ? onToggleSelect(node.id) : onSelect(node));
 
   return (
@@ -203,6 +240,8 @@ const ChildNodeRow = memo(function ChildNodeRow({
         className={`group relative flex items-start gap-3 rounded-xl border pl-3.5 pr-3 py-2.5 cursor-pointer overflow-hidden transition-colors duration-150 ${
           isSelected
             ? 'border-primary/50 bg-primary/[0.07]'
+            : isFocused
+            ? 'border-secondary/60 bg-secondary/[0.08] ring-1 ring-secondary/35'
             : 'border-line bg-surface/70 hover:bg-panel-2 hover:border-line-strong'
         }`}
       >
@@ -218,6 +257,7 @@ const ChildNodeRow = memo(function ChildNodeRow({
           <div className="mt-1 flex items-center gap-x-3 gap-y-1 flex-wrap">
             <span className={`text-[11px] font-medium ${meta.text}`}>{meta.label}</span>
             <DifficultyTag difficulty={node.difficulty} />
+            <NodeMicroTelemetry node={node} sessionStats={sessionStatsBySfidaId?.get?.(node.id) || null} />
             {status === NODE_STATUS.LOCKED && pendingOwnChildren > 0 && (
               <span className="text-[11px] text-slate-500">
                 {pendingOwnChildren === 1 ? 'manca 1 sotto-argomento' : `mancano ${pendingOwnChildren} sotto-argomenti`}
@@ -273,11 +313,14 @@ const ChildTree = memo(function ChildTree({
   materia,
   onSelect,
   bountyIds = EMPTY_SET,
+  sessionStatsBySfidaId = null,
   selectionMode = false,
   selectedIds = EMPTY_SET,
-  onToggleSelect
+  onToggleSelect,
+  activeNodeId = null,
+  expandSignal = null
 }) {
-  const safeSfide = Array.isArray(sfide) ? sfide : [];
+  const safeSfide = useMemo(() => (Array.isArray(sfide) ? sfide : []), [sfide]);
   const children = safeSfide.filter((s) => s && (s.parentId || null) === parentId);
 
   const [expandedIds, setExpandedIds] = useState(() => {
@@ -288,6 +331,21 @@ const ChildTree = memo(function ChildTree({
     });
     return initial;
   });
+
+  useEffect(() => {
+    if (!expandSignal || !expandSignal.mode) return;
+    if (expandSignal.mode === 'collapse') {
+      setExpandedIds(new Set());
+    } else if (expandSignal.mode === 'expand') {
+      const next = new Set();
+      safeSfide.forEach((child) => {
+        if (child && (child.parentId || null) === parentId) {
+          if (safeSfide.some((s) => s && s.parentId === child.id)) next.add(child.id);
+        }
+      });
+      setExpandedIds(next);
+    }
+  }, [expandSignal, safeSfide, parentId]);
 
   if (children.length === 0) return null;
 
@@ -313,12 +371,14 @@ const ChildTree = memo(function ChildTree({
               materia={materia}
               onSelect={onSelect}
               bountyIds={bountyIds}
+              sessionStatsBySfidaId={sessionStatsBySfidaId}
               selectionMode={selectionMode}
               selectedIds={selectedIds}
               onToggleSelect={onToggleSelect}
               hasChildren={hasChildren}
               isExpanded={isExpanded}
               onToggleExpand={hasChildren ? () => toggleExpand(child.id) : undefined}
+              activeNodeId={activeNodeId}
             />
             {hasChildren && isExpanded && (
               <ChildTree
@@ -328,9 +388,12 @@ const ChildTree = memo(function ChildTree({
                 materia={materia}
                 onSelect={onSelect}
                 bountyIds={bountyIds}
+                sessionStatsBySfidaId={sessionStatsBySfidaId}
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                activeNodeId={activeNodeId}
+                expandSignal={expandSignal}
               />
             )}
           </div>
@@ -350,9 +413,12 @@ export const ParentModuleCard = memo(function ParentModuleCard({
   materia,
   onSelect,
   bountyIds = EMPTY_SET,
+  sessionStatsBySfidaId = null,
   selectionMode = false,
   selectedIds = EMPTY_SET,
-  onToggleSelect
+  onToggleSelect,
+  activeNodeId = null,
+  expandSignal = null
 }) {
   const siblingSfide = Array.isArray(materia?.sfide) ? materia.sfide : [];
   const status = deriveNodeStatus(node, siblingSfide);
@@ -363,14 +429,25 @@ export const ParentModuleCard = memo(function ParentModuleCard({
   const pendingChildren = childCount - doneChildren;
   const isBounty = bountyIds.has(node.id);
   const isSelected = selectedIds.has(node.id);
+  const isFocused = activeNodeId === node.id;
   const handleActivate = () => (selectionMode ? onToggleSelect(node.id) : onSelect(node));
+  const rollup = childCount > 0 ? computeBossRollup(node, siblingSfide, null, sessionStatsBySfidaId) : null;
 
   const [childrenOpen, setChildrenOpen] = useState(() => childCount <= CHILD_LIST_AUTO_COLLAPSE_THRESHOLD);
+
+  useEffect(() => {
+    if (!expandSignal || !expandSignal.mode || childCount === 0) return;
+    setChildrenOpen(expandSignal.mode === 'expand');
+  }, [expandSignal, childCount]);
 
   return (
     <div
       className={`ds-card-nopad transition-colors duration-150 ${
-        isSelected ? '!border-primary/50 ring-1 ring-primary/30' : ''
+        isSelected
+          ? '!border-primary/50 ring-1 ring-primary/30'
+          : isFocused
+          ? '!border-secondary/60 ring-1 ring-secondary/35'
+          : ''
       }`}
     >
       <span className={`absolute left-0 top-0 bottom-0 w-[3px] ${meta.bar}`} aria-hidden="true" />
@@ -407,6 +484,27 @@ export const ParentModuleCard = memo(function ParentModuleCard({
               {meta.label}
             </span>
             <DifficultyTag difficulty={node.difficulty} />
+            <NodeMicroTelemetry node={node} sessionStats={sessionStatsBySfidaId?.get?.(node.id) || null} />
+            {rollup && (
+              <>
+                {rollup.totalFocusMinutes > 0 && (
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 ds-num" title="Ore Focus totali (Boss + sotto-argomenti)">
+                    <Icon name="clock" className="w-3 h-3 text-slate-500" />
+                    {formatHoursMinutes(rollup.totalFocusMinutes / 60)} tot.
+                  </span>
+                )}
+                {rollup.fontiTotali > 0 && (
+                  <span className="text-[11px] text-accent ds-num" title="Avanzamento fonti capitolo">
+                    Fonti {rollup.fontiFatte}/{rollup.fontiTotali} pag.
+                  </span>
+                )}
+                {(rollup.eserciziSvolti > 0 || rollup.eserciziMinimi > 0) && (
+                  <span className="text-[11px] text-cyan-300 ds-num" title="Esercizi aggregati del capitolo">
+                    {rollup.eserciziMinimi > 0 ? `${rollup.eserciziSvolti}/${rollup.eserciziMinimi} es.` : `${rollup.eserciziSvolti} es.`}
+                  </span>
+                )}
+              </>
+            )}
             {isBounty && (
               <span className={BADGE.red} title="Bounty: argomento ad alta frizione nei ripassi">
                 <Icon name="crosshair" className="w-3 h-3" />
@@ -427,21 +525,21 @@ export const ParentModuleCard = memo(function ParentModuleCard({
             type="button"
             onClick={() => setChildrenOpen((v) => !v)}
             aria-expanded={childrenOpen}
-            className="w-full flex items-center gap-3 rounded-lg px-2 py-1.5 -mx-2 text-left hover:bg-white/[0.03] transition-colors"
+            className="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-white/[0.03] transition-colors"
           >
-            <span className="ds-progress flex-1 max-w-[220px] !h-1">
+            <span className="ds-progress flex-1 min-w-[40px] max-w-[150px] !h-1">
               <span
                 className="bg-emerald-400"
                 style={{ width: `${childCount > 0 ? Math.round((doneChildren / childCount) * 100) : 0}%` }}
               />
             </span>
-            <span className="text-xs text-slate-400 ds-num whitespace-nowrap">
+            <span className="text-xs text-slate-400 ds-num min-w-0 truncate">
               {doneChildren}/{childCount} completati
               {status === NODE_STATUS.LOCKED && pendingChildren > 0 && (
-                <span className="text-slate-500"> · {pendingChildren === 1 ? 'ne manca 1' : `ne mancano ${pendingChildren}`} per il Boss</span>
+                <span className="text-slate-500"> · {pendingChildren === 1 ? 'ne manca 1' : `ne mancano ${pendingChildren}`}</span>
               )}
             </span>
-            <span className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-slate-400">
+            <span className="ml-auto shrink-0 inline-flex items-center gap-1 text-xs font-medium text-slate-400">
               {childrenOpen ? 'Nascondi' : 'Mostra'}
               <Icon name="chevronDown" className={`w-3.5 h-3.5 transition-transform duration-200 ${childrenOpen ? 'rotate-180' : ''}`} />
             </span>
@@ -455,9 +553,12 @@ export const ParentModuleCard = memo(function ParentModuleCard({
                 materia={materia}
                 onSelect={onSelect}
                 bountyIds={bountyIds}
+                sessionStatsBySfidaId={sessionStatsBySfidaId}
                 selectionMode={selectionMode}
                 selectedIds={selectedIds}
                 onToggleSelect={onToggleSelect}
+                activeNodeId={activeNodeId}
+                expandSignal={expandSignal}
               />
             </div>
           )}

@@ -16,36 +16,23 @@ import CloudConflictDialog from '../components/CloudConflictDialog.jsx';
 // V37.0 — la macchina a stati vive in src/state/reducer.js: qui resta
 // solo il Provider (effetti, sincronizzazione, azioni). Vedi il commento
 // in testa a quel file per il motivo dell'estrazione.
-import { reducer, findMateria, BURNOUT_MINUTES_THRESHOLD } from '../state/reducer.js';
+import { reducer, findMateria } from '../state/reducer.js';
 import { validateImportedProfile } from '../utils/storage.js';
 import {
   computeBloodPactPenalty,
   computeTotalBankedXp,
-  FATIGUE_STAMINA_THRESHOLD,
   FOCUS_QUALITY,
   FOCUS_QUALITY_META
 } from '../utils/xpEngine.js';
 import { getSkillDef, canUnlockSkill, computeSkillEffects } from '../data/techTree.js';
-import { computeCalibration } from '../utils/calibration.js';
-import { computeExamReadiness } from '../utils/examReadiness.js';
-import { materiaSintesiPlan } from '../utils/sintesiEngine.js';
-import { computeCampusSnapshot, FASE, buildCampusCalendar, sintesiMateria } from '../utils/campusEngine.js';
-import { withPlanningDates, appelloDaChiudere, haProvaScritta } from '../utils/appelli.js';
-import { buildKarenPlanContext } from '../services/karenEngine/planContext.js';
-import { streakStatus, restAllowance } from '../utils/streakEngine.js';
+import { sintesiMateria } from '../utils/campusEngine.js';
+import { haProvaScritta } from '../utils/appelli.js';
 import { findDuplicateMateria } from '../data/vanvitelliCourseMap.js';
-import { isBountyTarget, computeFriction } from '../utils/friction.js';
-import { getDateKey, crossedThreeAM, daysUntilDateOnly, mondayOfDateKey } from '../utils/dateUtils.js';
-import { evaluateTrophies } from '../data/trophies.js';
+import { getDateKey, crossedThreeAM, daysUntilDateOnly } from '../utils/dateUtils.js';
 import { TIMER_STATUS } from '../hooks/useTimerEngine.js';
 import { useFocusTimer } from '../hooks/useFocusTimer.js';
 import { useAudioEngine } from '../hooks/useAudioEngine.js';
-import { useProgression } from '../hooks/useProgression.js';
-import { useSpiderSense } from '../hooks/useSpiderSense.js';
-import { useKarenAutoRouter } from '../hooks/useKarenAutoRouter.js';
-import { computePrimaryTarget } from '../utils/karenSuggestor.js';
 import { generateDailyQuests } from '../utils/dailyPatrol.js';
-import { useAchievements } from '../hooks/useAchievements.js';
 import { isMaxCarnageActive, isCarnageHour } from '../utils/maxCarnage.js';
 import { canClaimWebSling, rollWebSlingRewardWithPity } from '../utils/webSling.js';
 import { createSfideTreeFromAiIndex } from '../utils/aiIndexParser.js';
@@ -63,7 +50,7 @@ import {
 } from '../utils/localBackups.js';
 import { createSessionId, getDeviceId, classifyRemoteWrite } from '../utils/syncIdentity.js';
 import { useKarenBrain } from './KarenBrainContext.jsx';
-import { computeTechniqueMemory } from '../utils/techniqueMemory.js';
+import { useArachnoDerived } from './useArachnoDerived.js';
 import { mergeNote, NOTE_MODE } from '../utils/aiNotes.js';
 
 /** V44 — da quanti argomenti eliminati insieme si salva un punto di ripristino. */
@@ -161,7 +148,6 @@ export function ArachnoForgeProvider({ children }) {
   }, []);
   const [sensoryZero, setSensoryZero] = useState(false);
   const [toasts, setToasts] = useState([]);
-  const [nowTick, setNowTick] = useState(0);
 
   // V28.1 — Pillar 2 (Secure Admin Override): terzo backend di
   // persistenza, attivabile SOLO per utenti reali (mai in Modalità
@@ -1187,195 +1173,24 @@ export function ArachnoForgeProvider({ children }) {
     lastSeenLogIdRef.current = log[log.length - 1].id;
   }, [state.combatLog, pushToast, audio, hydrationEpoch]);
 
-  // Heartbeat temporale: lo Spider-Sense Engine dipende dal giorno solare
-  // corrente (nextReviewDate <= oggi), non solo dallo stato applicativo.
-  // Senza questo tick, una sessione lasciata aperta a cavallo di
-  // mezzanotte mostrerebbe conteggi "in sospeso" non aggiornati finché
-  // l'utente non compie un'azione qualsiasi.
-  useEffect(() => {
-    const id = setInterval(() => setNowTick((n) => n + 1), 60000);
-    return () => clearInterval(id);
-  }, []);
-
-  // V37.0 — PRESTAZIONI: `evaluateTrophies` è una scansione completa di
-  // profilo, materie, nodi e starLog, e girava DUE volte per ogni cambio
-  // di stato — una in useAchievements e una dentro `derived`. Ora la
-  // valutazione vive qui, una sola volta, con dipendenze strette: solo i
-  // contatori che un trofeo può davvero leggere. Entrambi i consumatori
-  // ricevono lo stesso risultato, che quindi non può nemmeno divergere.
-  const evaluatedTrophies = useMemo(
-    () => evaluateTrophies(state),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [
-      state.profile,
-      state.materie,
-      state.starLog,
-      state.trophies,
-      state.inventory,
-      state.gradeHistory
-    ]
-  );
-
-  const unlockedTrophyIds = useMemo(
-    () => new Set(state.trophies.map((t) => t.id)),
-    [state.trophies]
-  );
-
-  // The Achievement Engine (V23.0, Modulo 3) — hook dedicato che ascolta
-  // in background lo stato globale e sblocca i trofei da solo, con
-  // fanfare tier-aware.
-  useAchievements({ evaluated: evaluatedTrophies, unlockedIds: unlockedTrophyIds, dispatch, pushToast, audio });
-
-  // "Il Cervello" della progressione (rank, XP bancato, toast di Level Up),
-  // isolato in un custom hook dedicato.
-  const progression = useProgression(state.profile, pushToast, audio, hydrationEpoch);
-
-  // V25.0 — Pillar 3: effetti aggregati dello Skill Tree, ricalcolati SOLO
-  // quando la lista di abilità sbloccate cambia (mai ad ogni render/XP
-  // gain) — consumati sia qui (derived, per la UI) sia dentro il reducer
-  // (che li ricalcola autonomamente da state.profile.unlockedSkills, per
-  // restare puro e non dipendere da valori esterni memoizzati).
-  const skillEffects = useMemo(
-    () => computeSkillEffects(state.profile.unlockedSkills),
-    [state.profile.unlockedSkills]
-  );
-
-  // V39.0 — La chiave del giorno corrente, come dipendenza ESPLICITA dei
-  // calcoli che dipendono da "oggi". Il battito `nowTick` qui sopra
-  // rilanciava solo `derived`, che però ricopiava valori già calcolati:
-  // con l'app aperta a cavallo della mezzanotte i ripassi scaduti non
-  // comparivano, la capacità non si aggiornava e Primary Target contava
-  // un giorno in più della Quota Odierna. È una stringa: cambia una
-  // volta al giorno, quindi non costa nulla tenerla nelle dipendenze.
-  const dayKey = getDateKey();
-
-  // "Il Cervello" dello Spider-Sense Engine (Spaced Repetition), isolato in
-  // un custom hook dedicato.
-  // V42 — le materie con la data della PROSSIMA prova (lo scritto, poi
-  // l'orale) al posto di `examDate`: è la vista che ogni motore del piano
-  // riceve (vedi utils/appelli.js#withPlanningDates).
-  const materiePiano = useMemo(() => withPlanningDates(state.materie, dayKey), [state.materie, dayKey]);
-  const spiderSense = useSpiderSense(materiePiano, dayKey);
-
-  // V36.0 — "Karen impara da te": capacità giornaliera reale e fattore di
-  // calibrazione delle stime, misurati sul TUO storico (utils/calibration.js)
-  // e calcolati UNA volta sola qui, a livello di Provider. Da qui in giù
-  // ogni motore (Quota Odierna, Spider-Score, Fine Prevista, Exam
-  // Readiness) parte dagli stessi due numeri: nessun consumatore li
-  // ricalcola per conto proprio, quindi non possono divergere.
-  const calibration = useMemo(
-    () => computeCalibration(state),
-    // Dipendenze minime reali: la capacità viene dallo storico sessioni
-    // (e dalla fase del semestre), il bias dai nodi completati, più le due
-    // impostazioni del piano. `dayKey` perché la finestra è relativa a oggi.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.starLog, state.materie, state.campus, state.settings.capacitaManuale, state.settings.giorniRiposo, dayKey]
-  );
-
-  // V36.0 — la riduzione di carico consigliata dal Daily Brief smette di
-  // essere un banner decorativo e diventa il moltiplicatore REALE del
-  // budget di studio del giorno (vedi allocateDailyBudget).
-  const karenLoadAdjustmentPct =
-    karenBrain.directives && Number.isFinite(karenBrain.directives.mission_control?.load_adjustment_pct)
-      ? karenBrain.directives.mission_control.load_adjustment_pct
-      : 0;
-
-  // V42 — il calendario accademico per il planner (fase e ore di lezione
-  // di ogni giorno futuro).
-  const calendar = useMemo(() => buildCampusCalendar(state.campus, state.materie), [state.campus, state.materie]);
-
-  // V42 — il lavoro FATTO OGGI per materia, per tipo: il planner lo usa per
-  // tenere fermi gli obiettivi di oggi mentre studi ("fatto 2h10 di 4h30").
-  const { doneToday, doneKey, todayMinutesByMode } = useMemo(() => {
-    const map = new Map();
-    const perModo = { SINTESI: 0, STUDIO: 0, RIPASSO: 0, ESERCIZI: 0, ALTRO: 0 };
-    const materieById = new Map(state.materie.map((m) => [m.id, m]));
-    state.starLog.forEach((e) => {
-      if (!e || e.type !== 'FOCUS_SESSION' || e.dateKey !== dayKey) return;
-      const min = Number(e.minutes) || 0;
-      const modo = perModo[e.workMode] != null ? e.workMode : 'ALTRO';
-      perModo[e.simulazione ? 'ESERCIZI' : modo] += min;
-      if (!e.materiaId) return;
-      const d = map.get(e.materiaId) || { sintesi: 0, studio: 0, esercizi: 0, ripasso: 0, altro: 0 };
-      const h = min / 60;
-      const m = materieById.get(e.materiaId);
-      const senzaNodi = !m || !Array.isArray(m.sfide) || m.sfide.length === 0;
-      // Conta nel residuo solo ciò che il residuo ha davvero scalato:
-      // il lavoro su un argomento (o su una materia senza argomenti).
-      const suNodo = !!e.sfidaId || senzaNodi;
-      if (e.simulazione) d.altro += h;
-      else if (e.workMode === 'SINTESI') d.sintesi += h;
-      else if (e.workMode === 'RIPASSO') d.ripasso += h;
-      else if ((e.workMode === 'STUDIO' || e.workMode === 'ESERCIZI') && suNodo) d[e.workMode === 'ESERCIZI' ? 'esercizi' : 'studio'] += h;
-      else d.altro += h;
-      map.set(e.materiaId, d);
-    });
-    const key = [...map.entries()]
-      .map(([id, d]) => `${id}:${Math.round((d.sintesi + d.studio + d.esercizi + d.ripasso + d.altro) * 60)}`)
-      .join('|');
-    return { doneToday: map, doneKey: key, todayMinutesByMode: perModo };
-  }, [state.starLog, state.materie, dayKey]);
-
-  // "Il Cervello" del K.A.R.E.N. Auto-Router / Quantum Router (V23.0,
-  // Modulo 1): Daily Quota + status a 3 livelli per ogni Materia aperta,
-  // isolato in un custom hook dedicato.
-  // V39.0 — "Empire State University": fase (lezioni/sessione), lezioni
-  // di oggi, prossima lezione, coda post-lezione e passo settimanale.
-  // Ricalcolato col battito di un minuto (`nowTick`) perché dipende
-  // dall'ora: una lezione passa da "in corso" a "da sistemare" alle
-  // 11:00, non al prossimo salvataggio.
-  const campusSnapshot = useMemo(
-    () => computeCampusSnapshot(state.campus, new Date(), state.materie, state.starLog, { ritmoSintesi: calibration.sintesiPagesPerHourRaw }),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.campus, state.materie, state.starLog, nowTick, calibration.sintesiPagesPerHourRaw]
-  );
-
-  // V40.0 — la sintesi delle lezioni davvero da sistemare entra nel piano
-  // come riserva di tempo limitata (mai uno slot rubato a un esame).
-  const sintesiLezioni = useMemo(() => {
-    if (campusSnapshot.fase !== FASE.LEZIONI || campusSnapshot.coda.length === 0) return null;
-    return campusSnapshot.coda.map((l) => ({ materiaId: l.materiaId, ore: (l.sintesiMancanteMin || 0) / 60 }));
-  }, [campusSnapshot]);
-
-  const karenAutoRouter = useKarenAutoRouter(materiePiano, {
-    calibration,
-    loadAdjustmentPct: karenLoadAdjustmentPct,
-    sintesiLezioni,
-    lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
-    calendar,
-    doneToday,
-    doneKey
+  const {
+    derived,
+    dayKey,
+    campusSnapshot,
+    spiderSense,
+    karenAutoRouter,
+    primaryTarget,
+    materiePiano
+  } = useArachnoDerived({
+    state,
+    karenBrain,
+    karenFocusDirective,
+    hydrationEpoch,
+    dispatch,
+    pushToast,
+    audio,
+    timerCtxRef
   });
-
-  // Karen's Tactical Suggestor (Primary Target): ricalcolato qui, a
-  // livello di Provider, così sia Mission Control (Daily Patrol HUD) sia
-  // il Web-Matrix possono leggerlo da `derived` senza calcolarlo due volte
-  // con risultati potenzialmente disallineati.
-  // V39.0 — coincide con la prima materia in focus del planner (vedi
-  // computePrimaryTarget): una sola risposta a "cosa faccio oggi".
-  const focusTopId = karenAutoRouter.dailyFocusQuotas[0]?.materiaId ?? null;
-  const primaryTarget = useMemo(
-    () => computePrimaryTarget(materiePiano, calibration, focusTopId, karenAutoRouter.byMateriaId),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [materiePiano, calibration, focusTopId, karenAutoRouter.byMateriaId, dayKey]
-  );
-
-  // V43 — la Readiness di OGGI (Suit Telemetry), solo se misurata: regola
-  // quanto consuma la Stamina. Un briefing di ieri non conta.
-  const staminaReadinessScore =
-    karenBrain.readinessKnown && karenBrain.briefing && karenBrain.briefing.date === karenBrain.todayStr && Number.isFinite(Number(karenBrain.readinessScore))
-      ? Number(karenBrain.readinessScore)
-      : null;
-
-  // V42 — il contesto del piano che accompagna ogni chiusura di sessione.
-  useEffect(() => {
-    timerCtxRef.current = {
-      primaryTargetMateriaId: primaryTarget ? primaryTarget.materia.id : null,
-      capacityHours: Number(calibration.hoursPerDay) > 0 ? Number(calibration.hoursPerDay) : 4.5,
-      readinessScore: staminaReadinessScore,
-      lessonMateriaIds: (campusSnapshot.coda || []).map((l) => l.materiaId)
-    };
-  }, [primaryTarget, calibration.hoursPerDay, staminaReadinessScore, campusSnapshot.coda]);
 
   // Daily Patrol Engine (V23.0, Modulo 2) — Rigenerazione giornaliera:
   // quando la dateKey persistita non corrisponde a "oggi" (primo avvio,
@@ -1467,13 +1282,92 @@ export function ArachnoForgeProvider({ children }) {
       setAppelloEsito: (materiaId, appelloId, esito, extra = {}) =>
         dispatch({ type: 'SET_APPELLO_ESITO', payload: { materiaId, appelloId, esito, ...extra } }),
       addSimulazione: (materiaId, simulazione) => dispatch({ type: 'ADD_SIMULAZIONE', payload: { materiaId, simulazione } }),
-      logEsercizi: (materiaId, sfidaId, fatti, corretti) => dispatch({ type: 'LOG_ESERCIZI', payload: { materiaId, sfidaId, fatti, corretti } }),
+      logEsercizi: (materiaId, sfidaId, fatti, corretti, errorTags = []) =>
+        dispatch({ type: 'LOG_ESERCIZI', payload: { materiaId, sfidaId, fatti, corretti, errorTags } }),
+      // V46 — Nodi Vivi & Comunicanti, Note d'Esame, Autopilot:
+      updateInheritedFonti: (payload) => dispatch({ type: 'UPDATE_INHERITED_FONTI', payload }),
+      transferBossResources: (materiaId, nextSfide, summary, direction = 'distribute') => {
+        const materia = findMateria(stateRef.current, materiaId);
+        if (!materia || !Array.isArray(nextSfide)) return;
+        const previousSfide = materia.sfide;
+        dispatch({ type: 'TRANSFER_BOSS_RESOURCES', payload: { materiaId, nextSfide, summary, direction } });
+        pushToast(
+          direction === 'consolidate'
+            ? `Risorse accorpate sul capitolo in ${materia.nome}.`
+            : `Risorse distribuite sui sotto-argomenti in ${materia.nome}.`,
+          'info',
+          {
+            duration: 10000,
+            action: {
+              label: 'Annulla',
+              onClick: () => dispatch({ type: 'RESTORE_BOSS_TRANSFER', payload: { materiaId, previousSfide } })
+            }
+          }
+        );
+      },
+      linkRelatedNode: (payload) => dispatch({ type: 'LINK_RELATED_NODE', payload }),
+      unlinkRelatedNode: (payload) => dispatch({ type: 'UNLINK_RELATED_NODE', payload }),
+      addExamReminder: (materiaId, sfidaId, text, pinned = true) =>
+        dispatch({ type: 'ADD_EXAM_REMINDER', payload: { materiaId, sfidaId, text, pinned } }),
+      toggleExamReminderPin: (materiaId, sfidaId, reminderId) =>
+        dispatch({ type: 'TOGGLE_EXAM_REMINDER_PIN', payload: { materiaId, sfidaId, reminderId } }),
+      toggleExamReminderDone: (materiaId, sfidaId, reminderId) =>
+        dispatch({ type: 'TOGGLE_EXAM_REMINDER_DONE', payload: { materiaId, sfidaId, reminderId } }),
+      deleteExamReminder: (materiaId, sfidaId, reminderId) =>
+        dispatch({ type: 'DELETE_EXAM_REMINDER', payload: { materiaId, sfidaId, reminderId } }),
+      setRecoveryDay: (dateKey) => dispatch({ type: 'SET_RECOVERY_DAY', payload: { dateKey } }),
       quizResult: (materiaId, sfidaId, esito) => {
         dispatch({ type: 'QUIZ_RESULT', payload: { materiaId, sfidaId, ...esito } });
         audio.playSuccessChime();
       },
       // V42 — "Chiudi la giornata" e piano di domani.
       closeDay: (payload) => dispatch({ type: 'CLOSE_DAY', payload }),
+      // V45 — Registrazione manuale di sessioni offline / dimenticanza timer, con Annulla.
+      logManualSession: (payload) => {
+        const cur = stateRef.current;
+        const snap = {
+          profile: cur.profile,
+          materie: cur.materie,
+          starLog: cur.starLog,
+          dailyPatrols: cur.dailyPatrols
+        };
+        const ctx = timerCtxRef.current || {};
+        const enriched = {
+          ...payload,
+          capacityHours: ctx.capacityHours ?? 4.5,
+          readinessScore: ctx.readinessScore ?? null,
+          primaryTargetMateriaId: ctx.primaryTargetMateriaId
+        };
+        dispatch({ type: 'LOG_MANUAL_SESSION', payload: enriched });
+        pushToast(`Sessione manuale registrata (${Math.round(Number(payload?.focusMinutes) || 0)} min).`, 'success', {
+          duration: 9000,
+          action: { label: 'Annulla', onClick: () => dispatch({ type: 'UNDO_MANUAL_SESSION', payload: { previousStateSnapshot: snap } }) }
+        });
+        audio.playSuccessChime();
+      },
+      deleteManualSession: (entry) => {
+        if (!entry || entry.manual !== true) return;
+        const cur = stateRef.current;
+        const snap = {
+          profile: cur.profile,
+          materie: cur.materie,
+          starLog: cur.starLog,
+          dailyPatrols: cur.dailyPatrols
+        };
+        dispatch({
+          type: 'DELETE_MANUAL_SESSION',
+          payload: {
+            sessionId: entry.id || null,
+            timestamp: entry.timestamp || null,
+            dateKey: entry.dateKey || null,
+            minutes: entry.minutes
+          }
+        });
+        pushToast(`Sessione manuale rimossa (${Math.round(Number(entry.minutes) || 0)} min).`, 'info', {
+          duration: 9000,
+          action: { label: 'Annulla', onClick: () => dispatch({ type: 'UNDO_MANUAL_SESSION', payload: { previousStateSnapshot: snap } }) }
+        });
+      },
       saveTomorrowPlan: (plan) => dispatch({ type: 'SAVE_TOMORROW_PLAN', payload: { plan } }),
       markTomorrowPlanStarted: () => dispatch({ type: 'MARK_TOMORROW_PLAN_STARTED' }),
       saveKarenWeekly: (weekKey, payload, meta = {}) =>
@@ -1772,6 +1666,50 @@ export function ArachnoForgeProvider({ children }) {
         audio.playDataImport();
         return { count: entries.length };
       },
+      // V45 — Arricchimento IA su nodi esistenti, con snapshot + Annulla.
+      applyAiEnrichNodes: (materiaId, items) => {
+        const materia = findMateria(stateRef.current, materiaId);
+        if (!materia || !Array.isArray(items) || items.length === 0) return { count: 0 };
+        const previousSfide = materia.sfide;
+        saveSnapshot(user.id, stateRef.current, {
+          reason: SNAPSHOT_REASON.PRE_PATCH,
+          label: `Arricchisci nodi IA · ${materia.nome}`
+        }).catch(() => undefined);
+        dispatch({ type: 'ENRICH_SFIDE_IA', payload: { materiaId, items } });
+        pushToast(`Aggiornati ${items.length} ${items.length === 1 ? 'argomento' : 'argomenti'} con l’IA.`, 'success', {
+          duration: 10000,
+          action: {
+            label: 'Annulla',
+            onClick: () => dispatch({ type: 'RESTORE_ENRICH_SFIDE_IA', payload: { materiaId, previousSfide } })
+          }
+        });
+        audio.playDataImport();
+        return { count: items.length };
+      },
+      // V45 — K.A.R.E.N. Intelligence Bridge: snapshot preventivo + patch atomica + Annulla.
+      applyIntelligencePatch: (operations, summary = '') => {
+        if (!Array.isArray(operations) || operations.length === 0) return { appliedCount: 0 };
+        const cur = stateRef.current;
+        saveSnapshot(user.id, cur, {
+          reason: SNAPSHOT_REASON.PRE_PATCH,
+          label: summary ? summary.slice(0, 60) : `${operations.length} correttivi Bridge`
+        }).catch(() => undefined);
+        const rollbackSnapshot = {
+          materie: cur.materie,
+          settings: cur.settings,
+          tomorrowPlan: cur.tomorrowPlan
+        };
+        dispatch({ type: 'APPLY_INTELLIGENCE_PATCH', payload: { operations } });
+        pushToast(`Intelligence Bridge: ${operations.length} ${operations.length === 1 ? 'modifica applicata' : 'modifiche applicate'}.`, 'success', {
+          duration: 10000,
+          action: {
+            label: 'Annulla',
+            onClick: () => dispatch({ type: 'RESTORE_INTELLIGENCE_PATCH', payload: { rollbackSnapshot } })
+          }
+        });
+        audio.playDataImport();
+        return { appliedCount: operations.length };
+      },
       bulkImportSkillTree: (materiaId, parsedNodes) => {
         const result = createSfideTreeFromAiIndex(parsedNodes);
         if (!result.valid) return result;
@@ -1912,183 +1850,6 @@ export function ArachnoForgeProvider({ children }) {
     // `updateSfidaAndSync` legge davvero.
     [pushToast, audio, authSignOut, storageMode, user.id, flushSave, runPersist, enterConflictState, hydrate]
   );
-
-  const derived = useMemo(() => {
-    const fatigued = state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
-    // Il "prossimo esame" è la prossima PROVA nel futuro di una materia non
-    // superata (V42: dopo lo scritto, l'orale dello stesso appello).
-    const upcomingExams = materiePiano
-      .filter((m) => m && m.examDate && !m.examPassed && (daysUntilDateOnly(m.examDate) ?? -1) >= 0)
-      .sort((a, b) => a.examDate.localeCompare(b.examDate));
-    const nextExam = upcomingExams[0] || null;
-
-    // V42 — la Traiettoria guarda TUTTI gli esami dei prossimi 30 giorni
-    // (prima solo il prossimo: un esame critico al secondo posto restava
-    // "verde" in Sidebar).
-    let trajectory = 'GREEN';
-    upcomingExams
-      .filter((m) => (daysUntilDateOnly(m.examDate) ?? 99) <= 30)
-      .forEach((m) => {
-        const q = karenAutoRouter.byMateriaId.get(m.id);
-        if (q?.status === 'CRITICO') trajectory = 'RED';
-        else if (q?.status === 'ATTENZIONE' && trajectory !== 'RED') trajectory = 'YELLOW';
-      });
-
-    const unlockedAtById = new Map(state.trophies.map((r) => [r.id, r.unlockedAt]));
-    const trophyList = evaluatedTrophies.map((t) => ({
-      ...t,
-      unlockedAt: unlockedAtById.get(t.id) || null
-    }));
-
-    // V31.3 — Bounty Board (Friction Analytics). V42 — solo materie ancora
-    // da sostenere: un esame superato non ha più "argomenti che ti costano".
-    const bountyTargets = state.materie
-      .filter((m) => m && !m.examPassed)
-      .flatMap((m) => (Array.isArray(m.sfide) ? m.sfide : []).map((s) => ({ materia: m, sfida: s })))
-      .filter(({ sfida }) => (sfida.tentativiSuccessi || 0) + (sfida.tentativiFalliti || 0) >= 3 && isBountyTarget(sfida))
-      .map(({ materia, sfida }) => ({
-        materiaId: materia.id,
-        materiaNome: materia.nome,
-        sfidaId: sfida.id,
-        sfidaNome: sfida.nome,
-        friction: computeFriction(sfida.tentativiSuccessi, sfida.tentativiFalliti)
-      }))
-      .sort((a, b) => b.friction - a.friction)
-      .slice(0, 5);
-
-    const todayKey = dayKey;
-    const todayMinutes = state.starLog
-      .filter((e) => e.type === 'FOCUS_MINUTES' && e.dateKey === todayKey)
-      .reduce((sum, e) => sum + e.minutes, 0);
-    // V42 — il rischio burnout si misura sulla TUA giornata: oltre una volta
-    // e mezza la capacità (mai sotto le 5 ore).
-    const capacityMin = Math.round((Number(calibration.hoursPerDay) || 4.5) * 60);
-    const burnoutThresholdMin = Math.max(BURNOUT_MINUTES_THRESHOLD, Math.round(capacityMin * 1.5));
-    const burnoutRisk = todayMinutes > burnoutThresholdMin;
-
-    // V36.0/V42 — EXAM READINESS: sui pilastri veri (copertura di studio,
-    // memoria, pratica, piano globale).
-    const radarByMateriaId = new Map(spiderSense.memoryRadar.byMateria.map((r) => [r.materiaId, r]));
-    const examReadinessByMateriaId = new Map(
-      materiePiano
-        .filter((m) => m && !m.examPassed)
-        .map((m) => [
-          m.id,
-          computeExamReadiness(m, radarByMateriaId.get(m.id) || null, calibration, { planQuota: karenAutoRouter.byMateriaId.get(m.id) || null, todayKey })
-        ])
-    );
-    const nextExamReadiness = nextExam ? examReadinessByMateriaId.get(nextExam.id) || null : null;
-
-    // V38.0/V42 — piano di sintesi di ogni materia, con la data di chiusura
-    // degli appunti del piano GLOBALE (tutte le materie insieme).
-    const sintesiPlanByMateriaId = new Map(
-      materiePiano
-        .filter((m) => m && !m.examPassed)
-        .map((m) => [m.id, materiaSintesiPlan(m, calibration, { chiusuraAppunti: karenAutoRouter.byMateriaId.get(m.id)?.chiusuraAppuntiDateKey })])
-    );
-
-    // V42 — la serie di studio, con i riposi della settimana.
-    const streak = streakStatus(state.profile, { todayKey, todayMinutes, restDaysPerWeek: restAllowance(state.settings) });
-
-    // V42 — appelli passati di cui registrare l'esito.
-    const appelliDaChiudere = state.materie.map((m) => appelloDaChiudere(m, todayKey)).filter(Boolean);
-
-    // V42 — il piano preparato ieri sera, e se oggi è già stata chiusa.
-    const tomorrowPlanToday = state.tomorrowPlan && state.tomorrowPlan.dateKey === todayKey ? state.tomorrowPlan : null;
-    const dayClosedToday = (state.dayClosures || []).some((c) => c.dateKey === todayKey);
-    const weekKey = mondayOfDateKey(todayKey);
-
-    // V42 — gli ingressi del planner, per gli scenari del Piano della
-    // sessione ("e se spostassi questo appello?"): stessi numeri del piano vero.
-    const planInputs = {
-      calibration,
-      loadAdjustmentPct: karenLoadAdjustmentPct,
-      sintesiLezioni,
-      lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
-      calendar,
-      doneToday,
-      todayKey
-    };
-
-    // V43 — quale tecnica di studio funziona per te (dai ripassi, dalle
-    // interrogazioni e dagli esercizi dopo le sessioni in cui l'hai usata).
-    const techniqueMemory = computeTechniqueMemory(state.materie);
-
-    // V42 — il piano di oggi da consegnare a K.A.R.E.N. a ogni rigenerazione.
-    const karenPlanContext = buildKarenPlanContext({
-      planToday: karenAutoRouter.today,
-      quotas: karenAutoRouter.quotas,
-      materie: materiePiano,
-      campus: campusSnapshot,
-      streak,
-      starLog: state.starLog,
-      todayKey,
-      techniqueMemory
-    });
-
-    return {
-      techniqueMemory,
-      fatigued,
-      nextExam,
-      upcomingExams,
-      trajectory,
-      trophyList,
-      todayMinutes,
-      todayMinutesByMode,
-      burnoutRisk,
-      burnoutThresholdMin,
-      // Spider-Sense Engine — delegato a useSpiderSense.
-      upcomingReviews: spiderSense.upcomingReviews,
-      allTrackedReviews: spiderSense.allTrackedReviews,
-      memoryRadar: spiderSense.memoryRadar,
-      goblinMaterie: spiderSense.goblinMaterie,
-      // Progressione — delegato a useProgression.
-      totalBankedXp: progression.totalBankedXp,
-      rankTitle: progression.rankTitle,
-      rankMeta: progression.rankMeta,
-      xpNeeded: progression.xpNeeded,
-      xpPct: progression.xpPct,
-      skillEffects,
-      effectiveBloodPactPenalty: computeBloodPactPenalty(skillEffects.bloodPactReduction),
-      // Il piano (V42: globale, vedi utils/studyPlanner.js).
-      materiePiano,
-      karenQuotas: karenAutoRouter.quotas,
-      karenQuotaByMateriaId: karenAutoRouter.byMateriaId,
-      karenEventHorizonList: karenAutoRouter.eventHorizonList,
-      karenDailyFocusIds: karenAutoRouter.dailyFocusIds,
-      karenMonotaskActive: karenAutoRouter.monotaskActive,
-      karenDailyFocusQuotas: karenAutoRouter.dailyFocusQuotas,
-      karenQueuedQuotas: karenAutoRouter.queuedQuotas,
-      karenFrozenQuotas: karenAutoRouter.frozenQuotas,
-      karenBudget: karenAutoRouter.budget,
-      karenCumulativeOverload: karenAutoRouter.cumulativeOverload,
-      karenSintesi: karenAutoRouter.sintesi,
-      planToday: karenAutoRouter.today,
-      planReviews: karenAutoRouter.reviews,
-      planTimeline: karenAutoRouter.timeline,
-      primaryTarget,
-      isMaxCarnageActive: isMaxCarnageActive(state.profile),
-      carnageCharges: Number(state.profile.carnageCharges) || 0,
-      carnageCanActivate: (Number(state.profile.carnageCharges) || 0) > 0 && !isMaxCarnageActive(state.profile) && isCarnageHour(),
-      canClaimWebSling: canClaimWebSling(state.profile),
-      bountyTargets,
-      karenAdaptiveTimerActive: !!karenFocusDirective,
-      karenFocusDirective,
-      calibration,
-      examReadinessByMateriaId,
-      sintesiPlanByMateriaId,
-      campus: campusSnapshot,
-      nextExamReadiness,
-      streak,
-      appelliDaChiudere,
-      tomorrowPlanToday,
-      dayClosedToday,
-      weekKey,
-      karenPlanContext,
-      planInputs
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state, nowTick, spiderSense, progression, karenAutoRouter, primaryTarget, skillEffects, karenFocusDirective, calibration, evaluatedTrophies, campusSnapshot, materiePiano, todayMinutesByMode, dayKey, karenLoadAdjustmentPct, sintesiLezioni, calendar, doneToday]);
 
   const value = useMemo(
     () => ({

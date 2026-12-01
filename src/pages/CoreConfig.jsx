@@ -6,6 +6,17 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import PasswordDialog from '../components/PasswordDialog.jsx';
 import CombatLog from '../components/CombatLog.jsx';
 import PageHeader from '../components/PageHeader.jsx';
+import Dropdown from '../components/Dropdown.jsx';
+import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
+import {
+  BYOK_MODELS,
+  getGeminiByokKey,
+  setGeminiByokKey,
+  clearGeminiByokKey,
+  getGeminiByokModel,
+  setGeminiByokModel,
+  testGeminiByokKey
+} from '../services/geminiByokClient.js';
 import { SCHEMA_VERSION, SUITS } from '../data/defaultSchema.js';
 import { validateAdminPassphrase, isAdminPassphraseConfigured } from '../utils/adminOverride.js';
 import { validateImportedProfile } from '../utils/storage.js';
@@ -28,7 +39,8 @@ import { CARD_NOPAD, BTN_SECONDARY, BTN_GHOST, BTN_DANGER, INPUT, LABEL, BADGE }
 const SUIT_OPTIONS = [
   { id: SUITS.CLASSIC, nome: 'Classic Suit', descrizione: 'Rosso cremisi e blu elettrico', swatch: ['#E23636', '#1D83F0'] },
   { id: SUITS.SYMBIOTE, nome: 'Symbiote Suit', descrizione: 'Nero e argento, bagliore viola', swatch: ['#cbd5e1', '#8b5cf6'] },
-  { id: SUITS.Y2099, nome: '2099 Suit', descrizione: 'Ciano e magenta futuristici', swatch: ['#d946ef', '#22d3ee'] }
+  { id: SUITS.Y2099, nome: '2099 Suit', descrizione: 'Ciano e magenta futuristici', swatch: ['#d946ef', '#22d3ee'] },
+  { id: SUITS.PAPER, nome: 'Paper Lab (Chiaro)', descrizione: 'Sfondo chiaro riposante per iPad e biblioteca', swatch: ['#f8fafc', '#2563eb'] }
 ];
 
 const SECTIONS = [
@@ -38,6 +50,7 @@ const SECTIONS = [
   { id: 'cfg-piano', label: 'Piano di studio', icon: 'calendar' },
   { id: 'cfg-avvisi', label: 'Suoni e notifiche', icon: 'speaker' },
   { id: 'cfg-calibrazione', label: 'Calibrazione', icon: 'gauge' },
+  { id: 'cfg-bridge', label: 'Intelligence Bridge', icon: 'sparkles' },
   { id: 'cfg-backup', label: 'Backup e dati', icon: 'archive' },
   { id: 'cfg-avanzate', label: 'Avanzate', icon: 'terminal' }
 ];
@@ -523,6 +536,13 @@ export default function CoreConfig() {
   };
 
   const [logsOpen, setLogsOpen] = useState(false);
+  const [bridgeOpen, setBridgeOpen] = useState(false);
+  const [byokKeyInput, setByokKeyInput] = useState(() => getGeminiByokKey());
+  const [byokHasSaved, setByokHasSaved] = useState(() => getGeminiByokKey().length >= 10);
+  const [byokShowKey, setByokShowKey] = useState(false);
+  const [byokModel, setByokModel] = useState(() => getGeminiByokModel());
+  const [byokTesting, setByokTesting] = useState(false);
+  const [byokStatus, setByokStatus] = useState(null);
 
   // V39 — le copie locali dei campi seguono lo stato quando cambia da fuori
   // (sincronizzazione, import, reset).
@@ -788,7 +808,7 @@ export default function CoreConfig() {
 
           {/* ------------------------------------------------ ASPETTO */}
           <Section id="cfg-aspetto" title="Aspetto" subtitle="Il costume cambia i colori di tutta l'app; gli interruttori, quanto si muove.">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
               {SUIT_OPTIONS.map((suit) => {
                 const active = state.settings.suit === suit.id;
                 // V32.0 — Classic sempre disponibile; Symbiote dopo il primo
@@ -1039,15 +1059,30 @@ export default function CoreConfig() {
                   text: cal.resaConfident
                     ? `Da 100 pagine di fonte ne ricavi ${Math.round(cal.resaSintesi * 100)} di appunti tuoi (${cal.resaSampleSize} argomenti con sintesi chiusa).`
                     : `Quanto si restringe il materiale nelle tue mani: servono 3 argomenti con sintesi chiusa (ne hai ${cal.resaSampleSize}).`
+                },
+                {
+                  label: 'Ritmo esercizi',
+                  value: `${formatDecimal(Number(cal.exerciseMinutes) || 15, 1)} min/es`,
+                  confident: cal.exerciseConfident,
+                  text: cal.exerciseConfident
+                    ? `Mediana misurata su ${cal.exerciseSampleSize} sessioni in modo Esercizi: stima le ore residue dei target minimi.`
+                    : `Valore di partenza (15 min/es): servono almeno 3 sessioni in modo Esercizi con esercizi svolti indicati (ne hai ${cal.exerciseSampleSize || 0}).`
                 }
-              ].map((c) => (
-                <div key={c.label} className={`${CARD_NOPAD} p-4`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-xs text-slate-400">{c.label}</p>
-                    <span className={c.confident ? BADGE.green : BADGE.slate}>{c.confident ? 'Misurato' : 'Stima'}</span>
+              ].map((c, idx) => (
+                <div
+                  key={c.label}
+                  className={`${CARD_NOPAD} p-4 ${
+                    idx === 6 ? 'sm:col-span-2 xl:col-span-3 sm:flex sm:items-center sm:justify-between sm:gap-6' : ''
+                  }`}
+                >
+                  <div className={idx === 6 ? 'shrink-0' : ''}>
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs text-slate-400">{c.label}</p>
+                      <span className={c.confident ? BADGE.green : BADGE.slate}>{c.confident ? 'Misurato' : 'Stima'}</span>
+                    </div>
+                    <p className="text-xl font-bold text-white mt-1.5 ds-num">{c.value}</p>
                   </div>
-                  <p className="text-xl font-bold text-white mt-1.5 ds-num">{c.value}</p>
-                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">{c.text}</p>
+                  <p className={`text-xs text-slate-500 leading-relaxed ${idx === 6 ? 'mt-1.5 sm:mt-0 sm:max-w-xl' : 'mt-1'}`}>{c.text}</p>
                 </div>
               ))}
             </div>
@@ -1057,6 +1092,140 @@ export default function CoreConfig() {
                 totali giornalieri (heatmap, minuti, calibrazione) restano completi per sempre.
               </p>
             )}
+          </Section>
+
+          {/* ------------------------------------------------ INTELLIGENCE BRIDGE & BYOK */}
+          <Section
+            id="cfg-bridge"
+            title="K.A.R.E.N. Intelligence Bridge"
+            subtitle="Fai analizzare il tuo piano da un'IA esterna senza costi ricorrenti: esporta un Dossier & Patch gratuito, o collega la tua chiave personale Gemini Free Tier (salvata solo in questo browser)."
+          >
+            <Panel>
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-slate-100 flex items-center gap-2 flex-wrap">
+                    Protocollo Dossier & Patch
+                    <span className={BADGE.green}>Zero API · 100% Free</span>
+                  </p>
+                  <p className="text-[13px] text-slate-400 mt-0.5 leading-relaxed">
+                    Esporta materie, ore, ritardi e attriti, incollali su Claude, ChatGPT o Gemini web, e importa i correttivi approvandoli uno a uno.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setBridgeOpen(true)} className={`${BTN_SECONDARY} shrink-0`}>
+                  <Icon name="sparkles" className="w-4 h-4" />
+                  Apri Intelligence Bridge
+                </button>
+              </div>
+
+              <div className="px-5 py-4 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div>
+                    <p className="text-sm font-medium text-slate-100 flex items-center gap-2 flex-wrap">
+                      Chiave API Google Gemini (BYOK opzionale)
+                      {byokHasSaved && <span className={BADGE.blue}>Configurata in locale</span>}
+                    </p>
+                    <p className="text-[12px] text-slate-500 mt-0.5">
+                      Resta solo nel <code className="text-slate-300">localStorage</code> di questo dispositivo: mai inviata a Supabase e mai inclusa negli export JSON.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={byokShowKey ? 'text' : 'password'}
+                      value={byokKeyInput}
+                      onChange={(e) => setByokKeyInput(e.target.value)}
+                      placeholder="AIza..."
+                      autoComplete="off"
+                      spellCheck="false"
+                      aria-label="Chiave API Gemini personale"
+                      className={`${INPUT} min-h-[44px] pr-10 font-mono text-xs`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setByokShowKey((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 p-1"
+                      aria-label={byokShowKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                    >
+                      <Icon name={byokShowKey ? 'eyeOff' : 'eye'} className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <Dropdown
+                    value={byokModel}
+                    onChange={(val) => {
+                      setByokModel(val);
+                      setGeminiByokModel(val);
+                    }}
+                    options={BYOK_MODELS.map((m) => ({ value: m.id, label: m.label }))}
+                    ariaLabel="Modello Gemini"
+                    className="sm:w-72 shrink-0"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!byokKeyInput.trim()}
+                    onClick={() => {
+                      const clean = byokKeyInput.trim();
+                      setGeminiByokKey(clean);
+                      setGeminiByokModel(byokModel);
+                      setByokHasSaved(clean.length >= 10);
+                      setByokStatus({ ok: true, text: 'Chiave salvata in locale.' });
+                      pushToast('Chiave Gemini BYOK salvata su questo dispositivo.', 'success');
+                    }}
+                    className={`${BTN_SECONDARY} ds-btn-sm`}
+                  >
+                    <Icon name="check" className="w-3.5 h-3.5" />
+                    Salva chiave
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!byokKeyInput.trim() || byokTesting}
+                    onClick={async () => {
+                      const clean = byokKeyInput.trim();
+                      if (!clean) return;
+                      setByokTesting(true);
+                      setByokStatus(null);
+                      try {
+                        const res = await testGeminiByokKey(clean, byokModel);
+                        setByokStatus({ ok: true, text: `Connessione riuscita (${res.model}).` });
+                      } catch (err) {
+                        setByokStatus({ ok: false, text: err?.message || 'Verifica fallita.' });
+                      } finally {
+                        setByokTesting(false);
+                      }
+                    }}
+                    className={`${BTN_GHOST} ds-btn-sm`}
+                  >
+                    <Icon name={byokTesting ? 'refresh' : 'bolt'} className={`w-3.5 h-3.5 ${byokTesting ? 'animate-spin' : ''}`} />
+                    {byokTesting ? 'Verifica…' : 'Verifica chiave'}
+                  </button>
+                  {byokHasSaved && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearGeminiByokKey();
+                        setByokKeyInput('');
+                        setByokHasSaved(false);
+                        setByokStatus({ ok: true, text: 'Chiave rimossa dal dispositivo.' });
+                      }}
+                      className={`${BTN_DANGER} ds-btn-sm`}
+                    >
+                      <Icon name="trash" className="w-3.5 h-3.5" />
+                      Rimuovi
+                    </button>
+                  )}
+                </div>
+
+                {byokStatus && (
+                  <p className={`text-xs ${byokStatus.ok ? 'text-emerald-300' : 'text-primary'}`}>
+                    {byokStatus.text}
+                  </p>
+                )}
+              </div>
+            </Panel>
           </Section>
 
           {/* ------------------------------------------------ BACKUP */}
@@ -1278,6 +1447,8 @@ export default function CoreConfig() {
         confirmLabel="Esci"
         danger={false}
       />
+
+      <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />
     </div>
   );
 }

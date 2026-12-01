@@ -1,0 +1,382 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import Modal from './Modal.jsx';
+import { Icon } from './Icons.jsx';
+import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
+import { WORK_MODE, WORK_MODE_META, nodeSources } from '../utils/sintesiEngine.js';
+import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
+import { computeFocusXp, DIFFICULTY } from '../utils/xpEngine.js';
+import { todayDateOnlyKey, formatDateOnlyHuman } from '../utils/dateUtils.js';
+import { formatInt } from '../utils/format.js';
+import { BTN_PRIMARY, BTN_GHOST, INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
+
+const DURATION_PRESETS = [15, 25, 30, 45, 60, 90, 120];
+const WORK_MODES = [WORK_MODE.STUDIO, WORK_MODE.SINTESI, WORK_MODE.ESERCIZI, WORK_MODE.RIPASSO];
+
+export default function ManualSessionModal({
+  open,
+  onClose,
+  defaultMateriaId = '',
+  defaultSfidaId = '',
+  defaultWorkMode = null
+}) {
+  const { state, actions, derived } = useArachnoForge();
+  const todayKey = todayDateOnlyKey();
+
+  const [dateKey, setDateKey] = useState(todayKey);
+  const [hour, setHour] = useState(() => String(new Date().getHours()));
+  const [materiaId, setMateriaId] = useState(defaultMateriaId || '');
+  const [sfidaId, setSfidaId] = useState(defaultSfidaId || '');
+  const [workMode, setWorkMode] = useState(defaultWorkMode || WORK_MODE.STUDIO);
+  const [minutes, setMinutes] = useState('45');
+  const [eserciziFatti, setEserciziFatti] = useState('');
+  const [eserciziCorretti, setEserciziCorretti] = useState('');
+  const [pagineFonte, setPagineFonte] = useState('');
+  const [pagineAppunti, setPagineAppunti] = useState('');
+  const [reviewRating, setReviewRating] = useState('');
+  const [nota, setNota] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    const nowH = new Date().getHours();
+    setDateKey(todayDateOnlyKey());
+    setHour(String(nowH));
+    setMateriaId(defaultMateriaId || '');
+    setSfidaId(defaultSfidaId || '');
+    setWorkMode(defaultWorkMode || WORK_MODE.STUDIO);
+    setMinutes(defaultWorkMode === WORK_MODE.RIPASSO ? String(derived.calibration?.reviewMinutes || 15) : '45');
+    setEserciziFatti('');
+    setEserciziCorretti('');
+    setPagineFonte('');
+    setPagineAppunti('');
+    setReviewRating('');
+    setNota('');
+  }, [open, defaultMateriaId, defaultSfidaId, defaultWorkMode, derived.calibration?.reviewMinutes]);
+
+  const activeMaterie = useMemo(
+    () => (Array.isArray(state.materie) ? state.materie : []).filter((m) => m && !m.examPassed),
+    [state.materie]
+  );
+
+  const selectedMateria = useMemo(
+    () => activeMaterie.find((m) => m.id === materiaId) || null,
+    [activeMaterie, materiaId]
+  );
+
+  const { pendingNodes, completedNodes } = useMemo(() => {
+    const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];
+    return {
+      pendingNodes: all.filter((s) => s && s.status !== 'COMPLETED'),
+      completedNodes: all.filter((s) => s && s.status === 'COMPLETED')
+    };
+  }, [selectedMateria]);
+
+  const selectedNode = useMemo(() => {
+    const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];
+    return all.find((s) => s.id === sfidaId) || null;
+  }, [selectedMateria, sfidaId]);
+
+  const handleMateriaSelect = (nextId) => {
+    setMateriaId(nextId);
+    setSfidaId('');
+  };
+
+  const handleSfidaSelect = (nextId) => {
+    setSfidaId(nextId);
+    const node = (selectedMateria?.sfide || []).find((s) => s.id === nextId);
+    if (!node) return;
+    if (node.status === 'COMPLETED') {
+      setWorkMode(WORK_MODE.RIPASSO);
+      setMinutes(String(derived.calibration?.reviewMinutes || 15));
+    } else if (nodeSources(node).residue > 0 && !nodeSources(node).conclusa) {
+      setWorkMode(WORK_MODE.SINTESI);
+    } else {
+      setWorkMode(WORK_MODE.STUDIO);
+    }
+  };
+
+  const safeMinutes = Math.round(Number(minutes) || 0);
+  const minutesValid = Number.isFinite(safeMinutes) && safeMinutes >= 5 && safeMinutes <= 480;
+
+  const previewXp = useMemo(() => {
+    if (!minutesValid) return 0;
+    const isFatigued = dateKey === todayKey && state.profile.stamina === 0;
+    return computeFocusXp({
+      focusMinutes: safeMinutes,
+      baseMinutes: safeMinutes,
+      cfu: selectedMateria ? selectedMateria.cfu : 0,
+      isOverdrive: false,
+      isFatigued,
+      difficulty: selectedNode ? selectedNode.difficulty : DIFFICULTY.MEDIUM,
+      streak: state.profile.streak,
+      quality: null,
+      xpBonusPct: derived.skillEffects.xpBonusPct,
+      overdriveMultiplier: 1,
+      streakThresholdBonus: derived.skillEffects.streakThresholdBonus,
+      isMaxCarnage: false
+    });
+  }, [minutesValid, safeMinutes, dateKey, todayKey, state.profile.stamina, state.profile.streak, selectedMateria, selectedNode, derived.skillEffects]);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!minutesValid) return;
+    actions.logManualSession({
+      dateKey: dateKey <= todayKey ? dateKey : todayKey,
+      hour: Math.max(0, Math.min(23, Math.round(Number(hour) || 0))),
+      focusMinutes: safeMinutes,
+      materiaId: materiaId || null,
+      sfidaId: sfidaId || null,
+      workMode,
+      eserciziFatti: Number(eserciziFatti) || 0,
+      eserciziCorretti: Number(eserciziCorretti) || 0,
+      pagineFonte: Number(pagineFonte) || 0,
+      pagineAppuntiProdotte: Number(pagineAppunti) || 0,
+      reviewRating: reviewRating || null,
+      nota
+    });
+    onClose();
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title="Registra sessione manuale" maxWidth="max-w-lg">
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <p className="text-xs text-slate-400 leading-relaxed">
+          Studio offline sui libri o timer dimenticato? Registra il blocco qui: aggiorna Quota Odierna, Star Log, telemetria nodo e XP standard.
+        </p>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="af-manual-date" className={LABEL}>Data</label>
+            <input
+              id="af-manual-date"
+              type="date"
+              value={dateKey}
+              max={todayKey}
+              onChange={(e) => setDateKey(e.target.value || todayKey)}
+              className={INPUT_SM}
+            />
+          </div>
+          <div>
+            <label htmlFor="af-manual-hour" className={LABEL}>Ora indicativa</label>
+            <select id="af-manual-hour" value={hour} onChange={(e) => setHour(e.target.value)} className={INPUT_SM}>
+              {Array.from({ length: 24 }, (_, h) => (
+                <option key={h} value={String(h)}>{String(h).padStart(2, '0')}:00</option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="af-manual-materia" className={LABEL}>Materia</label>
+            <select id="af-manual-materia" value={materiaId} onChange={(e) => handleMateriaSelect(e.target.value)} className={INPUT_SM}>
+              <option value="">Studio generico (nessuna materia)</option>
+              {activeMaterie.map((m) => (
+                <option key={m.id} value={m.id}>{m.nome}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="af-manual-sfida" className={LABEL}>Argomento</label>
+            <select
+              id="af-manual-sfida"
+              value={sfidaId}
+              onChange={(e) => handleSfidaSelect(e.target.value)}
+              disabled={!selectedMateria}
+              className={INPUT_SM}
+            >
+              <option value="">{selectedMateria ? 'Tutta la materia (generico)' : 'Seleziona prima una materia'}</option>
+              {pendingNodes.length > 0 && (
+                <optgroup label="Da studiare">
+                  {pendingNodes.map((s) => (
+                    <option key={s.id} value={s.id}>{s.nome}</option>
+                  ))}
+                </optgroup>
+              )}
+              {completedNodes.length > 0 && (
+                <optgroup label="Completati (Ripasso / Esercizi)">
+                  {completedNodes.map((s) => (
+                    <option key={s.id} value={s.id}>{s.nome}</option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <span className={LABEL}>Tipo di lavoro</span>
+          <div className="ds-segmented w-full !grid grid-cols-2 sm:grid-cols-4 gap-1">
+            {WORK_MODES.map((m) => {
+              const meta = WORK_MODE_META[m];
+              const active = workMode === m;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setWorkMode(m)}
+                  className={`ds-segmented-btn justify-center ${active ? 'is-active' : ''}`}
+                >
+                  <Icon name={meta.icon} className={`w-3.5 h-3.5 shrink-0 ${active ? meta.color : 'text-slate-500'}`} />
+                  <span className="truncate">{meta.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <label htmlFor="af-manual-minutes" className={`${LABEL} !mb-0`}>Durata effettiva (minuti)</label>
+            <span className="text-[11px] text-slate-500 ds-num">5–480 min</span>
+          </div>
+          <div className="flex flex-wrap gap-1.5 mb-2">
+            {DURATION_PRESETS.map((p) => {
+              const active = safeMinutes === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setMinutes(String(p))}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium ds-num border transition-colors ${
+                    active ? 'border-secondary/60 bg-secondary/15 text-secondary' : 'border-line bg-surface-2 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {p}′
+                </button>
+              );
+            })}
+          </div>
+          <input
+            id="af-manual-minutes"
+            type="number"
+            min={5}
+            max={480}
+            value={minutes}
+            onChange={(e) => setMinutes(e.target.value)}
+            className={INPUT_SM}
+          />
+        </div>
+
+        {workMode === WORK_MODE.ESERCIZI && selectedNode && (
+          <div className="grid grid-cols-2 gap-3 ds-well p-3">
+            <div>
+              <label htmlFor="af-manual-es-fatti" className={LABEL}>Esercizi svolti (opz.)</label>
+              <input
+                id="af-manual-es-fatti"
+                type="number"
+                min={0}
+                max={500}
+                value={eserciziFatti}
+                onChange={(e) => setEserciziFatti(e.target.value)}
+                placeholder="Es. 5"
+                className={INPUT_SM}
+              />
+            </div>
+            <div>
+              <label htmlFor="af-manual-es-ok" className={LABEL}>Di cui corretti</label>
+              <input
+                id="af-manual-es-ok"
+                type="number"
+                min={0}
+                max={Number(eserciziFatti) || 500}
+                value={eserciziCorretti}
+                onChange={(e) => setEserciziCorretti(e.target.value)}
+                placeholder="Es. 4"
+                className={INPUT_SM}
+              />
+            </div>
+          </div>
+        )}
+
+        {workMode === WORK_MODE.SINTESI && selectedNode && (
+          <div className="grid grid-cols-2 gap-3 ds-well p-3">
+            <div>
+              <label htmlFor="af-manual-src-pg" className={LABEL}>Pagine fonte snellite (opz.)</label>
+              <input
+                id="af-manual-src-pg"
+                type="number"
+                min={0}
+                max={2000}
+                value={pagineFonte}
+                onChange={(e) => setPagineFonte(e.target.value)}
+                placeholder="Es. 18"
+                className={INPUT_SM}
+              />
+            </div>
+            <div>
+              <label htmlFor="af-manual-app-pg" className={LABEL}>Pagine tuoi appunti</label>
+              <input
+                id="af-manual-app-pg"
+                type="number"
+                min={0}
+                max={500}
+                value={pagineAppunti}
+                onChange={(e) => setPagineAppunti(e.target.value)}
+                placeholder="Es. 4"
+                className={INPUT_SM}
+              />
+            </div>
+          </div>
+        )}
+
+        {workMode === WORK_MODE.RIPASSO && selectedNode && selectedNode.status === 'COMPLETED' && (
+          <div className="ds-well p-3 space-y-2">
+            <span className={LABEL}>Giudizio richiamo FSRS (facoltativo)</span>
+            <div className="grid grid-cols-4 gap-1.5">
+              {Object.values(REVIEW_RATING).map((r) => {
+                const meta = REVIEW_RATING_META[r];
+                const active = reviewRating === r;
+                return (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setReviewRating((prev) => (prev === r ? '' : r))}
+                    className={`px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      active ? 'border-secondary/60 bg-secondary/15 text-white' : 'border-line bg-surface-2 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span className={meta.color}>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {dateKey < todayKey && (
+              <p className="text-[11px] text-slate-500 leading-snug">
+                Se scegli un giudizio, la memoria FSRS verrà datata al {formatDateOnlyHuman(dateKey)} (se non esistono ripassi più recenti).
+              </p>
+            )}
+          </div>
+        )}
+
+        <div>
+          <label htmlFor="af-manual-nota" className={LABEL}>Nota breve (facoltativa)</label>
+          <input
+            id="af-manual-nota"
+            type="text"
+            value={nota}
+            onChange={(e) => setNota(e.target.value)}
+            maxLength={160}
+            placeholder="Es. Ripetuto teoremi su quaderno in biblioteca"
+            className={INPUT_SM}
+          />
+        </div>
+
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-line bg-surface-2/80 px-3.5 py-2.5 text-xs">
+          <span className="text-slate-400">
+            Politica equilibrata: nessun moltiplicatore Overdrive/Carnage.
+          </span>
+          <span className={`${BADGE.amber} shrink-0 ds-num`}>+{formatInt(previewXp)} XP</span>
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-1">
+          <button type="button" onClick={onClose} className={BTN_GHOST}>Annulla</button>
+          <button type="submit" disabled={!minutesValid} className={BTN_PRIMARY}>
+            <Icon name="check" className="w-4 h-4" />
+            Salva sessione
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

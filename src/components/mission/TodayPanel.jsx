@@ -65,6 +65,7 @@ function TodaySubjectRow({ p, todayKey }) {
   const lavori = [
     p.todaySintesiHours > 0 && `sintesi ${formatHoursMinutes(p.todaySintesiHours)}`,
     p.todayStudioHours > 0 && `studio ${formatHoursMinutes(p.todayStudioHours)}`,
+    p.todayEserciziHours > 0 && `esercizi ${formatHoursMinutes(p.todayEserciziHours)}`,
     p.todayFinalReviewHours > 0 && `ripasso finale ${formatHoursMinutes(p.todayFinalReviewHours)}`
   ].filter(Boolean);
   return (
