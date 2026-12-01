@@ -361,7 +361,7 @@ export function useSuitTelemetry() {
    * Guardia anti-race identica a triggerOracleScan: una generazione già
    * in volo blocca un secondo click.
    */
-  const generateNodeQuiz = useCallback(async (materiaId, sfidaId) => {
+  const generateNodeQuiz = useCallback(async (materiaId, sfidaId, opts = {}) => {
     if (quizInFlightRef.current) {
       return { quiz: null, error: 'Interrogazione già in preparazione.' };
     }
@@ -372,15 +372,9 @@ export function useSuitTelemetry() {
     if (mountedRef.current) setQuizGenerating(true);
     await awaitSaveBeforeAi(beforeAiRef.current);
 
-    // V37.0 — la data viaggia anche in modalità quiz: è il "secchio"
-    // giornaliero su cui l'Edge Function conta le generazioni
-    // (MAX_QUIZ_GENERATIONS_PER_DAY). Senza, il server ricadrebbe sulla
-    // data UTC e il tetto si azzererebbe a un'ora sbagliata per chi vive
-    // a est di Greenwich — lo stesso Timezone Trap già risolto per il
-    // briefing nella v2.
     const invokeOnce = () =>
       supabase.functions.invoke('karen-oracle', {
-        body: { mode: 'quiz', materiaId, sfidaId, date: currentDateRef.current || todayDateOnlyKey() }
+        body: { mode: 'quiz', materiaId, sfidaId, sprint: opts?.sprint === true, date: currentDateRef.current || todayDateOnlyKey() }
       });
 
     try {
@@ -437,10 +431,14 @@ export function useSuitTelemetry() {
     }
   }, []);
 
-  /** V42 — Interrogazione ORALE simulata su uno o più argomenti di una materia. */
+  /** V42/V45 — Interrogazione ORALE simulata (supporta modalità Sprint 3-4 domande). */
   const generateOralExam = useCallback(
-    async (materiaId, sfidaIds = []) => {
-      const { data, error: err } = await invokeKaren('oral', { mode: 'oral', materiaId, sfidaIds }, "K.A.R.E.N. non è riuscita a preparare l'interrogazione orale.");
+    async (materiaId, sfidaIds = [], opts = {}) => {
+      const { data, error: err } = await invokeKaren(
+        'oral',
+        { mode: 'oral', materiaId, sfidaIds, sprint: opts?.sprint === true },
+        "K.A.R.E.N. non è riuscita a preparare l'interrogazione orale."
+      );
       if (err) return { oral: null, error: err };
       if (!data?.oral) return { oral: null, error: 'Risposta senza domande utilizzabili.' };
       return { oral: data.oral, thinContext: data.thin_context === true, error: null };

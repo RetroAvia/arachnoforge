@@ -357,6 +357,50 @@ export function computeSpiderScore(materia, calibration = null) {
 export const PIANO_CFU_TOTALI = VANVITELLI_COURSES.reduce((sum, c) => sum + (Number(c.cfu) || 0), 0);
 
 export const DIFFICULTY_SLIDER_LABELS = ['Banale', 'Gestibile', 'Media', 'Ostica', 'Incubo'];
+
+/** Normalizza l'anno di corso (1..5), oppure null se non impostato. */
+export function normalizeAnno(v) {
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+}
+
+/** Normalizza il semestre ('1' | '2' | '1-2'), oppure null. */
+export function normalizeSemestre(v) {
+  if (v === null || v === undefined) return null;
+  const raw = String(v).trim().toLowerCase();
+  if (!raw || raw === '-' || raw === 'none') return null;
+  if (raw === '1' || raw === 'primo' || raw === '1°') return '1';
+  if (raw === '2' || raw === 'secondo' || raw === '2°') return '2';
+  if (raw === '1-2' || raw === '1/2' || raw === 'annuale') return '1-2';
+  return null;
+}
+
+/** Anno effettivo di una materia (override utente oppure dal corso Vanvitelli). */
+export function materiaAnno(materia) {
+  if (!materia || typeof materia !== 'object') return null;
+  const explicit = normalizeAnno(materia.anno);
+  if (explicit != null) return explicit;
+  const course = materia.courseId ? getCourseById(materia.courseId) : null;
+  return course ? normalizeAnno(course.anno) : null;
+}
+
+/** Semestre effettivo di una materia (override utente oppure dal corso Vanvitelli). */
+export function materiaSemestre(materia) {
+  if (!materia || typeof materia !== 'object') return null;
+  const explicit = normalizeSemestre(materia.semestre);
+  if (explicit != null) return explicit;
+  const course = materia.courseId ? getCourseById(materia.courseId) : null;
+  return course ? normalizeSemestre(course.semestre) : null;
+}
+
+export function semestreLabel(sem) {
+  const s = normalizeSemestre(sem);
+  if (s === '1') return '1° sem.';
+  if (s === '2') return '2° sem.';
+  if (s === '1-2') return 'Annuale';
+  return '';
+}
 // V36.0 — `URGENCY_SLIDER_LABELS` rimosso: lo slider manuale di Urgenza
 // non esiste più dalla V20.0 (la pressione temporale si calcola dalla data
 // d'esame reale) e le sue etichette erano rimaste qui senza un solo

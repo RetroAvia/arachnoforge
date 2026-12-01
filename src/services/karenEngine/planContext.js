@@ -73,6 +73,7 @@ export function buildKarenPlanContext({ planToday, quotas = [], materie = [], ca
       done_hours: r2(p.doneTodayHours),
       sintesi_hours: r2(p.todaySintesiHours),
       studio_hours: r2(p.todayStudioHours),
+      esercizi_hours: r2(p.todayEserciziHours || 0),
       finale_hours: r2(p.todayFinalReviewHours),
       status: p.status,
       late_hours: r2(p.lateHours),

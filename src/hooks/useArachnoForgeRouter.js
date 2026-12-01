@@ -23,9 +23,18 @@ export const ROUTES = {
 const VALID_ROUTES = new Set(Object.values(ROUTES));
 const DEFAULT_ROUTE = ROUTES.MISSION_CONTROL;
 
+/**
+ * Estrae la rotta dall'hash ignorando eventuale query string (?sandbox=1, ecc.)
+ * e slash finali. Esportata pura per verifica automatica.
+ */
+export function parseHashRoute(hash) {
+  const raw = String(hash || '').replace(/^#\/?/, '').trim();
+  const route = raw.split('?')[0].replace(/\/+$/, '').trim();
+  return VALID_ROUTES.has(route) ? route : DEFAULT_ROUTE;
+}
+
 function parseHash() {
-  const raw = window.location.hash.replace(/^#\/?/, '').trim();
-  return VALID_ROUTES.has(raw) ? raw : DEFAULT_ROUTE;
+  return parseHashRoute(window.location.hash);
 }
 
 /**

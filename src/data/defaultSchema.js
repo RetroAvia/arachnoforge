@@ -2,7 +2,7 @@ import { PERSISTED_STATUS } from '../utils/skillTree.js';
 import { DIFFICULTY } from '../utils/xpEngine.js';
 import { computeInitialReview, DEFAULT_EASE, INITIAL_REVIEW_INTERVAL_DAYS, migrateSrsFields } from '../utils/spiderSense.js';
 import { syncAppelli, isFormatoEsame, FORMATO_ESAME } from '../utils/appelli.js';
-import { getCourseById, TIPO_PIANO } from './vanvitelliCourseMap.js';
+import { getCourseById, TIPO_PIANO, normalizeAnno, normalizeSemestre } from './vanvitelliCourseMap.js';
 import { convertProfileToCurveV2, XP_CURVE_VERSION } from '../utils/xpEngine.js';
 import { isValidDateKey } from '../utils/dateUtils.js';
 import { HOURS_PER_NODE_DAY } from '../utils/materiaMeta.js';
@@ -47,12 +47,17 @@ import { normalizeTechniqueList } from '../utils/techniqueMemory.js';
 // esercizi e memoria FSRS sui nodi, XP del completamento tracciati,
 // piano di domani e bilanci di fine giornata, serie con i giorni di
 // riposo, curva dei livelli nuova (vedi le singole migrazioni).
-export const SCHEMA_VERSION = '13.0.0';
+// V45 (14.0.0): separazione pulita `focusMinutesStudio` vs `minutiEsercizi`
+// (migrazione idempotente pre-v14), `eserciziMinimi` e `oreEffettiveStudio` sui nodi.
+// V46 (15.0.0): nodi comunicanti (`bossCountOwnStudio`, `relatedNodes`), note
+// importanti d'esame & error log (`examReminders`, `errorTags` su `esercizi`),
+// tema chiaro `PAPER` e recupero giornaliero (`recoveryDayKey`).
+export const SCHEMA_VERSION = '15.0.0';
 // V39.0 (12.0.0): `campus` — semestri, orario settimanale, fase di
 // studio (lezioni/sessione). Vedi utils/campusEngine.js. `sfida.
 // chiusoDaVerbale` marca i nodi chiusi d'ufficio dall'esame verbalizzato,
 // esclusi dalla calibrazione.
-export const SUITS = { CLASSIC: 'classic', SYMBIOTE: 'symbiote', Y2099: '2099' };
+export const SUITS = { CLASSIC: 'classic', SYMBIOTE: 'symbiote', Y2099: '2099', PAPER: 'paper' };
 export const DEFAULT_CFU = 6;
 
 export function createDefaultState() {
@@ -202,7 +207,9 @@ export function createDefaultState() {
       annoImmatricolazione: null,
       erasmus: false,
       // V42 — "Chiudi la giornata": da che ora Mission Control te lo propone.
-      chiusuraOra: 19
+      chiusuraOra: 19,
+      // V46 — "Giornata No / Ricalibra" (Autopilot Anti-Burnout): data attiva
+      recoveryDayKey: null
     },
     materie: [],
     starLog: [],
@@ -267,6 +274,9 @@ const MAX_QUIZ_ESITI_PER_NODO = 12;
 const MAX_SINTESI_MANUALE_PER_NODO = 20;
 const MAX_SIMULAZIONI_PER_MATERIA = 20;
 const MAX_NOTE_LOG_PER_NODO = 12;
+const MAX_RELATED_PER_NODO = 12;
+const MAX_REMINDERS_PER_NODO = 30;
+const VALID_ERROR_TAGS = new Set(['IPOTESI', 'SEGNO', 'UNITA', 'IMPOSTAZIONE', 'CALCOLO']);
 export const MAX_DAY_CLOSURES = 90;
 
 function nonNegInt(v) {
@@ -282,12 +292,72 @@ function recentList(raw, max, map) {
     .slice(-max);
 }
 
+function normalizeErrorTags(raw) {
+  if (!Array.isArray(raw) || raw.length === 0) return [];
+  const out = [];
+  raw.forEach((t) => {
+    const k = typeof t === 'string' ? t.trim().toUpperCase() : '';
+    if (VALID_ERROR_TAGS.has(k) && !out.includes(k)) out.push(k);
+  });
+  return out.slice(0, 5);
+}
+
 function normalizeEsercizi(raw) {
   return recentList(raw, MAX_ESERCIZI_PER_NODO, (e) => {
     const fatti = nonNegInt(e.fatti);
     if (fatti <= 0) return null;
-    return { at: e.at.slice(0, 10), fatti, corretti: Math.min(fatti, nonNegInt(e.corretti)), minuti: nonNegInt(e.minuti) };
+    const tags = normalizeErrorTags(e.errorTags);
+    return {
+      at: e.at.slice(0, 10),
+      fatti,
+      corretti: Math.min(fatti, nonNegInt(e.corretti)),
+      minuti: nonNegInt(e.minuti),
+      ...(tags.length > 0 ? { errorTags: tags } : {})
+    };
   });
+}
+
+function normalizeRelatedNodes(raw, selfId) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  raw.forEach((r) => {
+    if (!r || typeof r !== 'object') return;
+    const materiaId = typeof r.materiaId === 'string' && r.materiaId ? r.materiaId : null;
+    const sfidaId = typeof r.sfidaId === 'string' && r.sfidaId ? r.sfidaId : null;
+    if (!materiaId || !sfidaId || sfidaId === selfId) return;
+    const key = `${materiaId}:${sfidaId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({
+      materiaId,
+      sfidaId,
+      label: typeof r.label === 'string' ? r.label.trim().slice(0, 80) : ''
+    });
+  });
+  return out.slice(0, MAX_RELATED_PER_NODO);
+}
+
+function normalizeExamReminders(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  raw.forEach((r, idx) => {
+    if (!r || typeof r !== 'object') return;
+    const text = typeof r.text === 'string' ? r.text.trim().slice(0, 280) : '';
+    if (!text) return;
+    const id = typeof r.id === 'string' && r.id ? r.id : `rem_legacy_${idx}`;
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push({
+      id,
+      text,
+      createdAt: typeof r.createdAt === 'string' ? r.createdAt : new Date(0).toISOString(),
+      pinned: r.pinned === true,
+      done: r.done === true
+    });
+  });
+  return out.slice(-MAX_REMINDERS_PER_NODO);
 }
 
 function normalizeSimulazioni(raw) {
@@ -351,7 +421,7 @@ function normalizeDayClosures(raw) {
  * forma 3.0.0: la catena di sblocco lineare diventa parentId verso il
  * fratello precedente; i vecchi nodi COMPLETED ricevono una prima
  * nextReviewDate calcolata da oggi (+7gg) se non già presente. */
-function migrateSfida(raw, index, arr) {
+function migrateSfida(raw, index, arr, { isPreV14 = false } = {}) {
   const legacyStatus = raw.status;
   const status = legacyStatus === 'COMPLETED' ? PERSISTED_STATUS.COMPLETED : PERSISTED_STATUS.PENDING;
   const parentId = 'parentId' in raw ? raw.parentId : (index > 0 ? arr[index - 1].id : null);
@@ -371,6 +441,23 @@ function migrateSfida(raw, index, arr) {
     : (status === PERSISTED_STATUS.COMPLETED
       ? (LEGACY_FIXED_INTERVALS[raw.lastReviewRating] || INITIAL_REVIEW_INTERVAL_DAYS)
       : 0);
+  // V45 — Separazione pulita tra studio teorico e esercizi: fino alla V44
+  // i minuti di `ESERCIZI` finivano SIA in `focusMinutesStudio` SIA in
+  // `minutiEsercizi`. Sui profili < 14.0.0 scorporiamo una sola volta la
+  // quota sovrapposta per evitare doppi conteggi nei ritmi e nei dossier.
+  const minutiSintesiVal = Number.isFinite(raw.focusMinutesSintesi) && raw.focusMinutesSintesi > 0 ? raw.focusMinutesSintesi : 0;
+  const minutiEserciziVal = nonNegInt(raw.minutiEsercizi);
+  const minutiRipassoVal = nonNegInt(raw.minutiRipasso);
+  const focusTotVal = Math.max(0, Number(raw.focusMinutes) || 0);
+  let minutiStudioVal = Number.isFinite(raw.focusMinutesStudio) && raw.focusMinutesStudio > 0
+    ? raw.focusMinutesStudio
+    : Number.isFinite(raw.focusMinutesSintesi)
+    ? 0
+    : focusTotVal;
+  if (isPreV14 && minutiEserciziVal > 0 && minutiStudioVal > 0 && minutiSintesiVal + minutiStudioVal + minutiEserciziVal + minutiRipassoVal > focusTotVal) {
+    minutiStudioVal = Math.max(0, minutiStudioVal - minutiEserciziVal);
+  }
+
   return {
     id: raw.id,
     nome: typeof raw.nome === 'string' && raw.nome.trim() ? raw.nome : 'Argomento senza nome',
@@ -387,6 +474,10 @@ function migrateSfida(raw, index, arr) {
     oreStimate: Number.isFinite(raw.oreStimate) && raw.oreStimate > 0
       ? raw.oreStimate
       : (Number.isFinite(raw.giorni) && raw.giorni > 0 ? raw.giorni * HOURS_PER_NODE_DAY : 2),
+    oreEffettiveStudio: Number.isFinite(Number(raw.oreEffettiveStudio)) && Number(raw.oreEffettiveStudio) > 0
+      ? Math.round(Number(raw.oreEffettiveStudio) * 100) / 100
+      : null,
+    eserciziMinimi: Math.min(500, nonNegInt(raw.eserciziMinimi)),
     parentId: parentId || null,
     difficulty: raw.difficulty || DIFFICULTY.MEDIUM,
     status,
@@ -401,22 +492,8 @@ function migrateSfida(raw, index, arr) {
     // prima non hanno la separazione: restano a `0` e la calibrazione
     // sa ricadere su `focusMinutes` per quelli, invece di considerarli
     // campioni a zero ore.
-    focusMinutesSintesi: Number.isFinite(raw.focusMinutesSintesi) && raw.focusMinutesSintesi > 0 ? raw.focusMinutesSintesi : 0,
-    // Un nodo pre-V38 non ha la separazione, ma non è ambiguo: prima di
-    // V38 la sintesi non esisteva come attività tracciata, quindi TUTTE
-    // le sue ore erano ore di studio. Seminarle qui è necessario, non
-    // cosmetico: scriverle a `0` avrebbe fatto due danni silenziosi al
-    // primo avvio dopo l'aggiornamento — le ore residue di ogni materia
-    // sarebbero tornate al budget pieno (in V37 il tempo tracciato
-    // veniva sottratto), gonfiando di colpo Fine Prevista, Spider-Score
-    // e Quota Odierna; e il ritmo di lettura misurato in V37 si sarebbe
-    // azzerato, perché ogni nodo completato sarebbe risultato studiato
-    // in zero ore e quindi scartato dal campione.
-    focusMinutesStudio: Number.isFinite(raw.focusMinutesStudio) && raw.focusMinutesStudio > 0
-      ? raw.focusMinutesStudio
-      : Number.isFinite(raw.focusMinutesSintesi)
-      ? 0
-      : Math.max(0, Number(raw.focusMinutes) || 0),
+    focusMinutesSintesi: minutiSintesiVal,
+    focusMinutesStudio: minutiStudioVal,
     // V38.0 — Le FONTI da snellire (libro, slide, dispense del prof) con
     // il loro avanzamento. Vuoto = nessuna sintesi da fare su questo
     // nodo, che è il caso di chi studia direttamente dai propri appunti.
@@ -486,6 +563,10 @@ function migrateSfida(raw, index, arr) {
       appunti: nonNegInt(e.appunti)
     })),
     pagineAppuntiPreviste: nonNegInt(raw.pagineAppuntiPreviste),
+    // V46 — Nodi comunicanti & promemoria d'esame:
+    bossCountOwnStudio: raw.bossCountOwnStudio === true,
+    relatedNodes: normalizeRelatedNodes(raw.relatedNodes, raw.id),
+    examReminders: normalizeExamReminders(raw.examReminders),
     // V42 — XP del completamento: `null` su un nodo completato prima della
     // V42 (importo non noto: riaprirlo non ritira niente).
     xpAwarded: Number.isFinite(Number(raw.xpAwarded)) && raw.xpAwarded !== null ? Math.max(0, Number(raw.xpAwarded)) : status === PERSISTED_STATUS.COMPLETED ? null : 0,
@@ -549,7 +630,7 @@ function withUniqueIds(list, prefix) {
   });
 }
 
-function migrateMateria(raw) {
+function migrateMateria(raw, opts = {}) {
   const sfideRaw = withUniqueIds((Array.isArray(raw.sfide) ? raw.sfide : []).filter(isRecord), `${raw.id}-s`);
   const cfu = typeof raw.cfu === 'number' ? raw.cfu : (raw.isCritical ? 9 : DEFAULT_CFU);
   const course = getCourseById(raw.courseId);
@@ -580,12 +661,14 @@ function migrateMateria(raw) {
     ricostruzione: raw.ricostruzione && typeof raw.ricostruzione === 'object' && typeof raw.ricostruzione.dal === 'string' ? { dal: raw.ricostruzione.dal } : null,
     cfu,
     createdAt: raw.createdAt || new Date().toISOString(),
-    sfide: sfideRaw.map(migrateSfida),
+    sfide: sfideRaw.map((s, idx, arr) => migrateSfida(s, idx, arr, opts)),
     // V17.0 — Web-Path Planner (Vanvitelli Exam Engine): collega la Materia
     // a un corso ufficiale del piano di studi (null per "Materia Libera").
     // Retro-compatibile: profili < v17 non hanno questi campi, ricevono i
     // default neutri qui sotto senza mai lanciare un'eccezione.
     courseId: raw.courseId || null,
+    anno: normalizeAnno(raw.anno),
+    semestre: normalizeSemestre(raw.semestre),
     perceivedDifficulty: Number.isFinite(raw.perceivedDifficulty) ? raw.perceivedDifficulty : 3,
     // Campo legacy pre-V20.0 (slider manuale di Urgenza, sostituito dal
     // calcolo automatico sulla data d'esame): conservato per non alterare
@@ -705,13 +788,17 @@ export function hydrateState(rawState) {
         ]
       : [];
 
+  const rawVersion = isRecord(rawState.metadata) && typeof rawState.metadata.version === 'string' ? rawState.metadata.version : '';
+  const majorVersion = parseInt(rawVersion.split('.')[0], 10);
+  const isPreV14 = !Number.isFinite(majorVersion) || majorVersion < 14;
+
   // V41 — solo voci che sono oggetti, con id presenti e unici (vedi
   // withUniqueIds): una voce `null` in un backup fermava l'avvio.
   const rawStarLog = Array.isArray(rawState.starLog) ? rawState.starLog.filter((e) => e && typeof e === 'object' && !Array.isArray(e)) : [];
   const materieRaw = Array.isArray(rawState.materie) ? withUniqueIds(rawState.materie.filter(isRecord), 'materia') : null;
   const materie = materieRaw
     ? materieRaw.map((raw) => {
-        const m = migrateMateria(raw);
+        const m = migrateMateria(raw, { isPreV14 });
         // V42 — minuti "liberi" di una materia senza argomenti, ricostruiti
         // una volta dallo Star Log (prima non esistevano): lo studio fatto
         // su una materia non ancora mappata ora accorcia la sua stima.
@@ -789,13 +876,16 @@ export function sanitizeSettings(settings) {
   const riposiSett = Number(settings.streakRiposiSettimana);
   const anno = Number(settings.annoImmatricolazione);
   const ora = Number(settings.chiusuraOra);
+  const validSuits = Object.values(SUITS);
   return {
     ...settings,
+    suit: validSuits.includes(settings.suit) ? settings.suit : SUITS.CLASSIC,
     giorniRiposo: riposo,
     capacitaManuale: Number.isFinite(cap) && cap >= 0.5 && cap <= 12 ? Math.round(cap * 4) / 4 : null,
     streakRiposiSettimana: Number.isInteger(riposiSett) && riposiSett >= 0 && riposiSett <= 3 ? riposiSett : 2,
     annoImmatricolazione: Number.isInteger(anno) && anno >= 2000 && anno <= 2100 ? anno : null,
     erasmus: settings.erasmus === true,
-    chiusuraOra: Number.isInteger(ora) && ora >= 15 && ora <= 23 ? ora : 19
+    chiusuraOra: Number.isInteger(ora) && ora >= 15 && ora <= 23 ? ora : 19,
+    recoveryDayKey: isValidDateKey(settings.recoveryDayKey) ? settings.recoveryDayKey : null
   };
 }
