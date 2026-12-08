@@ -10,6 +10,12 @@ import { pruneStarLog } from '../utils/starLogMaintenance.js';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
 import { createDefaultCampus, normalizeCampus } from '../utils/campusEngine.js';
 import { normalizeTechniqueList } from '../utils/techniqueMemory.js';
+import {
+  DEFAULT_GCAL_SETTINGS,
+  createDefaultGoogleCalendarState,
+  sanitizeGoogleCalendarSettings,
+  normalizeGoogleCalendarState
+} from '../utils/googleCalendar.js';
 
 /**
  * Schema di default ArachnoForge — versione dati 10.0.0 "Piano Reale"
@@ -52,7 +58,9 @@ import { normalizeTechniqueList } from '../utils/techniqueMemory.js';
 // V46 (15.0.0): nodi comunicanti (`bossCountOwnStudio`, `relatedNodes`), note
 // importanti d'esame & error log (`examReminders`, `errorTags` su `esercizi`),
 // tema chiaro `PAPER` e recupero giornaliero (`recoveryDayKey`).
-export const SCHEMA_VERSION = '15.0.0';
+// V47 (16.0.0): integrazione bidirezionale Google Calendar
+// (`settings.googleCalendar` e cache locale `googleCalendar`).
+export const SCHEMA_VERSION = '16.0.0';
 // V39.0 (12.0.0): `campus` — semestri, orario settimanale, fase di
 // studio (lezioni/sessione). Vedi utils/campusEngine.js. `sfida.
 // chiusoDaVerbale` marca i nodi chiusi d'ufficio dall'esame verbalizzato,
@@ -209,7 +217,9 @@ export function createDefaultState() {
       // V42 — "Chiudi la giornata": da che ora Mission Control te lo propone.
       chiusuraOra: 19,
       // V46 — "Giornata No / Ricalibra" (Autopilot Anti-Burnout): data attiva
-      recoveryDayKey: null
+      recoveryDayKey: null,
+      // V47 — Google Calendar bidirezionale (Bridge Apps Script + Edge Function)
+      googleCalendar: { ...DEFAULT_GCAL_SETTINGS }
     },
     materie: [],
     starLog: [],
@@ -263,7 +273,9 @@ export function createDefaultState() {
     tomorrowPlan: null,
     dayClosures: [],
     // V42 — ultimo bilancio settimanale di K.A.R.E.N. (copia locale).
-    karenWeekly: null
+    karenWeekly: null,
+    // V47 — Cache eventi, calendari e stato sync Google Calendar.
+    googleCalendar: createDefaultGoogleCalendarState()
   };
 }
 
@@ -862,7 +874,8 @@ export function hydrateState(rawState) {
     // V42 — "Chiudi la giornata" e bilancio settimanale.
     tomorrowPlan: normalizeTomorrowPlan(rawState.tomorrowPlan),
     dayClosures: normalizeDayClosures(rawState.dayClosures),
-    karenWeekly: rawState.karenWeekly && typeof rawState.karenWeekly === 'object' && typeof rawState.karenWeekly.weekKey === 'string' ? rawState.karenWeekly : null
+    karenWeekly: rawState.karenWeekly && typeof rawState.karenWeekly === 'object' && typeof rawState.karenWeekly.weekKey === 'string' ? rawState.karenWeekly : null,
+    googleCalendar: normalizeGoogleCalendarState(rawState.googleCalendar)
   };
 }
 
@@ -886,6 +899,7 @@ export function sanitizeSettings(settings) {
     annoImmatricolazione: Number.isInteger(anno) && anno >= 2000 && anno <= 2100 ? anno : null,
     erasmus: settings.erasmus === true,
     chiusuraOra: Number.isInteger(ora) && ora >= 15 && ora <= 23 ? ora : 19,
-    recoveryDayKey: isValidDateKey(settings.recoveryDayKey) ? settings.recoveryDayKey : null
+    recoveryDayKey: isValidDateKey(settings.recoveryDayKey) ? settings.recoveryDayKey : null,
+    googleCalendar: sanitizeGoogleCalendarSettings(settings.googleCalendar)
   };
 }

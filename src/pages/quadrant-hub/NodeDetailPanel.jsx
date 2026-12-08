@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icons.jsx';
 import Dropdown from '../../components/Dropdown.jsx';
 import MathText from '../../components/MathText.jsx';
@@ -80,6 +80,12 @@ export default function NodeDetailPanel({
   const [linkMateriaId, setLinkMateriaId] = useState(materia?.id || '');
   const [linkSfidaId, setLinkSfidaId] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
+
+  useEffect(() => {
+    setRemText('');
+    setLinkSfidaId('');
+    setLinkLabel('');
+  }, [node?.id]);
 
   const status = deriveNodeStatus(node, selectedSfide);
   const meta = STATUS_META[status] || STATUS_META.LOCKED;

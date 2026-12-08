@@ -71,7 +71,7 @@ const SHORTCUTS = [
 ];
 
 function PaletteDialog({ onClose, initialSection }) {
-  const { state, derived, setSensoryZero } = useArachnoForge();
+  const { state, actions, gcalSync, derived, setSensoryZero, storageMode } = useArachnoForge();
   const timer = useFocusTimerContext();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -233,6 +233,57 @@ function PaletteDialog({ onClose, initialSection }) {
       }
     });
     out.push({
+      id: 'act-toggle-paper',
+      group: 'Azioni',
+      label: state.settings?.suit === 'paper' ? 'Passa a tema scuro' : 'Passa a Paper Lab (tema chiaro)',
+      hint: 'Cambia istantaneamente contrasto giorno/notte',
+      icon: state.settings?.suit === 'paper' ? 'moon' : 'sun',
+      kw: 'tema chiaro scuro paper lab giorno notte contrasto',
+      action: () => {
+        const isPaper = state.settings?.suit === 'paper';
+        if (isPaper) {
+          let lastDark = 'classic';
+          try {
+            const saved = localStorage.getItem('af_last_dark_suit');
+            if (saved && saved !== 'paper') lastDark = saved;
+          } catch {
+            /* storage non disponibile */
+          }
+          actions.updateSettings({ suit: lastDark });
+        } else {
+          try {
+            if (state.settings?.suit) localStorage.setItem('af_last_dark_suit', state.settings.suit);
+          } catch {
+            /* storage non disponibile */
+          }
+          actions.updateSettings({ suit: 'paper' });
+        }
+      }
+    });
+    if (state.settings?.googleCalendar?.enabled && storageMode === 'cloud') {
+      out.push({
+        id: 'act-gcal-sync',
+        group: 'Azioni',
+        label: 'Sincronizza Google Calendar ora',
+        hint: 'Importa impegni reali ed esporta blocchi studio e appelli',
+        icon: 'refresh',
+        kw: 'google calendar sync sincronizza eventi agenda',
+        action: () => gcalSync?.syncNow({ silent: false })
+      });
+    }
+    out.push({
+      id: 'act-gcal-settings',
+      group: 'Azioni',
+      label: 'Configura Google Calendar',
+      hint: 'Bridge bidirezionale, capacità e filtri calendari',
+      icon: 'calendar',
+      kw: 'google calendar impostazioni bridge apps script',
+      action: () => {
+        goTo(ROUTES.CORE_CONFIG);
+        requestIntent(INTENT.SETTINGS_GCAL);
+      }
+    });
+    out.push({
       id: 'act-backup',
       group: 'Azioni',
       label: 'Backup e ripristino dei dati',
@@ -289,7 +340,7 @@ function PaletteDialog({ onClose, initialSection }) {
       });
     });
     return out;
-  }, [state.materie, timer, derived.primaryTarget, derived.upcomingReviews.length, setSensoryZero]);
+  }, [state.materie, state.settings?.suit, state.settings?.googleCalendar?.enabled, actions, gcalSync, storageMode, timer, derived.primaryTarget, derived.upcomingReviews.length, setSensoryZero]);
 
   const results = useMemo(() => {
     const q = normalize(query.trim());

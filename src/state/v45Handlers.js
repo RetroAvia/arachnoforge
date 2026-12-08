@@ -5,7 +5,14 @@
 //  - APPLY_INTELLIGENCE_PATCH / RESTORE_INTELLIGENCE_PATCH
 // =====================================================================
 import { sanitizeSettings } from '../data/defaultSchema.js';
-import { computeFocusXp, computeFocusStaminaCost, applyXpDelta, applyXpDeltaWithTokens, DIFFICULTY } from '../utils/xpEngine.js';
+import {
+  computeFocusXp,
+  computeFocusStaminaCost,
+  applyXpDelta,
+  applyXpDeltaWithTokens,
+  DIFFICULTY,
+  FATIGUE_STAMINA_THRESHOLD
+} from '../utils/xpEngine.js';
 import { PERSISTED_STATUS } from '../utils/skillTree.js';
 import { computeSkillEffects } from '../data/techTree.js';
 import { REVIEW_RATING } from '../utils/spiderSense.js';
@@ -86,7 +93,7 @@ export function handleLogManualSession(state, action, deps) {
 
   const skillEffects = computeSkillEffects(state.profile.unlockedSkills);
   const difficulty = targetNode ? targetNode.difficulty : DIFFICULTY.MEDIUM;
-  const isFatigued = isToday && state.profile.stamina === 0;
+  const isFatigued = isToday && state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
   const xpGain = computeFocusXp({
     focusMinutes,
     baseMinutes: focusMinutes,
@@ -141,6 +148,7 @@ export function handleLogManualSession(state, action, deps) {
     workMode,
     pagineFonte,
     pagineAppuntiProdotte,
+    ...(inheritedFromBoss && workMode === WORK_MODE.SINTESI && sourceOwnerNode ? { sourceOwnerId: sourceOwnerNode.id } : {}),
     eserciziFatti,
     eserciziCorretti,
     ...(nota ? { nota } : {})
@@ -348,7 +356,10 @@ export function handleDeleteManualSession(state, action, deps) {
             (Number(s.focusMinutesStudio) || 0) - (entry.workMode === WORK_MODE.STUDIO ? mins : 0)
           ),
           minutiEsercizi: Math.max(0, (Number(s.minutiEsercizi) || 0) - (entry.workMode === WORK_MODE.ESERCIZI ? mins : 0)),
-          minutiRipasso: Math.max(0, (Number(s.minutiRipasso) || 0) - (entry.workMode === WORK_MODE.RIPASSO ? mins : 0))
+          minutiRipasso: Math.max(0, (Number(s.minutiRipasso) || 0) - (entry.workMode === WORK_MODE.RIPASSO ? mins : 0)),
+          ...(!entry.sourceOwnerId && entry.workMode === WORK_MODE.SINTESI && (Number(entry.pagineAppuntiProdotte) || 0) > 0
+            ? { pagineAppunti: Math.max(0, (Number(s.pagineAppunti) || 0) - (Number(entry.pagineAppuntiProdotte) || 0)) }
+            : {})
         };
         if (entry.workMode === WORK_MODE.ESERCIZI && (Number(entry.eserciziFatti) || 0) > 0 && Array.isArray(s.esercizi)) {
           const exArr = [...s.esercizi];
@@ -368,6 +379,15 @@ export function handleDeleteManualSession(state, action, deps) {
         return aggiornato;
       })
     );
+    if (entry.sourceOwnerId && entry.workMode === WORK_MODE.SINTESI && (Number(entry.pagineAppuntiProdotte) || 0) > 0) {
+      nextState = updateMateriaSfide(nextState, entry.materiaId, (sfide) =>
+        sfide.map((s) =>
+          s && s.id === entry.sourceOwnerId
+            ? { ...s, pagineAppunti: Math.max(0, (Number(s.pagineAppunti) || 0) - (Number(entry.pagineAppuntiProdotte) || 0)) }
+            : s
+        )
+      );
+    }
   } else if (entry.materiaId && entry.workMode !== WORK_MODE.RIPASSO) {
     nextState = {
       ...nextState,

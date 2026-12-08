@@ -11,6 +11,7 @@ import Dropdown from '../components/Dropdown.jsx';
 import DebriefModal from '../components/DebriefModal.jsx';
 import FocusZenOverlay from '../components/mission/FocusZenOverlay.jsx';
 import { CampusStrip, NowCard, SessionCard } from '../components/mission/MissionHeroCards.jsx';
+import CalendarAgendaStrip from '../components/mission/CalendarAgendaStrip.jsx';
 import PageHeader, { HeaderStat } from '../components/PageHeader.jsx';
 import TodayPanel from '../components/mission/TodayPanel.jsx';
 import CloseDayModal from '../components/mission/CloseDayModal.jsx';
@@ -38,7 +39,7 @@ import { techniqueOfAdvice } from '../data/studyTechniques.js';
 import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_AMBER, BTN_GHOST, BTN_DANGER, BTN_SM, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
 
 export default function MissionControl() {
-  const { state, actions, derived, sensoryZero, setSensoryZero, TIMER_STATUS, spiderSenseSurgeAt, pushToast } = useArachnoForge();
+  const { state, actions, gcalSync, derived, sensoryZero, setSensoryZero, TIMER_STATUS, spiderSenseSurgeAt, pushToast, storageMode } = useArachnoForge();
   // V37.0 — il Tactical Timer arriva da un contesto dedicato: cambia una
   // volta al secondo, e prima quel tick rirenderizzava anche Web-Matrix,
   // Star Log e Sidebar, che del countdown non sanno nulla.
@@ -172,12 +173,12 @@ export default function MissionControl() {
   // Le `<stop>` leggono direttamente le CSS custom properties del True
   // Theme Engine, quindi cambiano costume istantaneamente come ogni altro
   // colore dell'app.
-  const timerGradientStops =
+  const timerHaloColor =
     timer.status === TIMER_STATUS.FOCUS
-      ? ['rgb(var(--af-attack-rgb))', 'rgb(var(--af-decay-rgb))']
+      ? 'rgb(var(--af-attack-rgb) / 0.14)'
       : timer.status === TIMER_STATUS.BREAK
-      ? ['rgb(var(--af-refuel-rgb))', 'rgb(var(--af-refuel-dark-rgb))']
-      : ['rgb(100 116 139)', 'rgb(51 65 85)'];
+      ? 'rgb(var(--af-refuel-rgb) / 0.14)'
+      : 'rgb(100 116 139 / 0.12)';
 
   const materie = useMemo(() => (Array.isArray(state.materie) ? state.materie : []), [state.materie]);
 
@@ -706,6 +707,7 @@ export default function MissionControl() {
     if (timer.activeFocusIntent && WORK_MODE_META[timer.activeFocusIntent]) return timer.activeFocusIntent;
     if (!activeSfida) return null;
     const src = resolveEffectiveSources(activeSfida, activeMateria?.sfide || []);
+    if (activeSfida.status !== 'COMPLETED' && src.residue > 0 && !src.conclusa) return WORK_MODE.SINTESI;
     if (src.totali === 0 && activeSfida.status !== 'COMPLETED') return null;
     return suggestedWorkMode(activeSfida);
   }, [activeSfida, activeMateria, timer.activeFocusIntent]);
@@ -734,6 +736,13 @@ export default function MissionControl() {
       'info'
     );
   }, [derived.recoveryDayActive, actions, pushToast]);
+
+  const timerGradientStops =
+    timer.status === TIMER_STATUS.FOCUS
+      ? ['rgb(var(--af-attack-rgb))', 'rgb(var(--af-decay-rgb))']
+      : timer.status === TIMER_STATUS.BREAK
+      ? ['rgb(var(--af-refuel-rgb))', 'rgb(var(--af-refuel-dark-rgb))']
+      : ['rgb(100 116 139)', 'rgb(51 65 85)'];
 
   // Active SVG Progress Ring — cerchio reale che si svuota in tempo reale
   // (stroke-dashoffset ricalcolato ad ogni tick del Tactical Timer, mai un
@@ -886,7 +895,7 @@ export default function MissionControl() {
         <div
           className="pointer-events-none absolute inset-4 rounded-full opacity-55"
           style={{
-            background: `radial-gradient(circle, ${timerGradientStops[0]}1f 0%, transparent 68%)`,
+            background: `radial-gradient(circle, ${timerHaloColor} 0%, transparent 68%)`,
           }}
           aria-hidden="true"
         />
@@ -1131,6 +1140,16 @@ export default function MissionControl() {
       />
 
       <CampusStrip campus={derived.campus} />
+
+      <CalendarAgendaStrip
+        gcalSettings={state.settings?.googleCalendar}
+        todayEvents={derived.googleCalendarTodayEvents}
+        tomorrowCount={(derived.googleCalendarTomorrowEvents || []).length}
+        deductionHours={derived.planToday?.calendarDeductionHours || 0}
+        syncing={gcalSync?.syncing}
+        onSyncNow={() => gcalSync?.syncNow({ silent: false })}
+        canSync={storageMode === 'cloud'}
+      />
 
       {/* V42 — appelli passati: l'esito in un gesto. */}
       <AppelloEsitoCard voci={derived.appelliDaChiudere} todayKey={todayKey} onEsito={handleEsitoAppello} />

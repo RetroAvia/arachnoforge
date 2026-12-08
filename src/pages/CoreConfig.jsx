@@ -20,6 +20,7 @@ import {
 import { SCHEMA_VERSION } from '../data/defaultSchema.js';
 import { Panel, Section, SettingRow, Switch } from './core-config/CorePrimitives.jsx';
 import AppearanceSection from './core-config/AppearanceSection.jsx';
+import GoogleCalendarSection from './core-config/GoogleCalendarSection.jsx';
 import { validateAdminPassphrase, isAdminPassphraseConfigured } from '../utils/adminOverride.js';
 import { validateImportedProfile } from '../utils/storage.js';
 import { oldestDetailedMonth } from '../utils/starLogMaintenance.js';
@@ -43,6 +44,7 @@ const SECTIONS = [
   { id: 'cfg-aspetto', label: 'Aspetto', icon: 'shield' },
   { id: 'cfg-timer', label: 'Timer', icon: 'clock' },
   { id: 'cfg-piano', label: 'Piano di studio', icon: 'calendar' },
+  { id: 'cfg-gcal', label: 'Google Calendar', icon: 'calendar' },
   { id: 'cfg-avvisi', label: 'Suoni e notifiche', icon: 'speaker' },
   { id: 'cfg-calibrazione', label: 'Calibrazione', icon: 'gauge' },
   { id: 'cfg-bridge', label: 'Intelligence Bridge', icon: 'sparkles' },
@@ -402,7 +404,7 @@ function RestorePoints({ actions, pushToast }) {
 }
 
 export default function CoreConfig() {
-  const { state, actions, storageMode, pushToast, derived } = useArachnoForge();
+  const { state, actions, gcalSync, storageMode, pushToast, derived } = useArachnoForge();
   const { user, isGuest } = useAuthContext();
 
   // V36.0 — il permesso notifiche si legge dal browser (unica fonte di
@@ -636,6 +638,7 @@ export default function CoreConfig() {
 
   // V41 — "Backup" dalla palette comandi (Ctrl K).
   useIntent(INTENT.SETTINGS_BACKUP, () => setTimeout(() => scrollTo('cfg-backup'), 60));
+  useIntent(INTENT.SETTINGS_GCAL, () => setTimeout(() => scrollTo('cfg-gcal'), 60));
 
   // Indice: evidenzia la sezione che si sta leggendo.
   useEffect(() => {
@@ -810,6 +813,18 @@ export default function CoreConfig() {
           <Section id="cfg-piano" title="Piano di studio" subtitle="Le regole con cui il planner costruisce le tue giornate.">
             <PianoSettings settings={state.settings} calibration={cal} onChange={(patch) => actions.updateSettings(patch)} />
           </Section>
+
+          {/* ------------------------------------------------ GOOGLE CALENDAR */}
+          <GoogleCalendarSection
+            settings={state.settings}
+            googleCalendar={state.googleCalendar}
+            gcalSync={gcalSync}
+            derived={derived}
+            storageMode={storageMode}
+            onUpdateGoogleCalendar={actions.updateGoogleCalendarSettings}
+            onClearCache={actions.clearGoogleCalendarCache}
+            pushToast={pushToast}
+          />
 
           {/* ------------------------------------------------ AVVISI */}
           <Section id="cfg-avvisi" title="Suoni e notifiche">

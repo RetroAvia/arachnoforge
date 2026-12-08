@@ -208,12 +208,13 @@ export default function DebriefModal({
     const fatti = mode === WORK_MODE.ESERCIZI ? Math.min(200, intero(eserciziFatti)) : 0;
     const corretti = fatti > 0 ? Math.min(fatti, intero(eserciziCorretti)) : 0;
     const cleanReminder = examReminderText.trim();
+    const appuntiProdotti = sintesi && nodo ? intero(pagineAppunti) : 0;
     onSubmit(quality, {
       workMode: materia ? mode : null,
       pagineFonte: sintesi ? somma : 0,
       pagineFontePer: sintesi && somma > 0 ? perFonte : null,
-      sourceOwnerId: sintesi && somma > 0 ? src?.owner?.id || null : null,
-      pagineAppuntiProdotte: sintesi && nodo ? intero(pagineAppunti) : 0,
+      sourceOwnerId: sintesi && (somma > 0 || appuntiProdotti > 0) ? src?.owner?.id || null : null,
+      pagineAppuntiProdotte: appuntiProdotti,
       // Solo se l'hai cambiato: altrimenti vale quello della sessione.
       ...(nodoId !== nodoIniziale ? { sfidaId: nodoId || null } : {}),
       completaNodo: mostraTermina && completaNodo,

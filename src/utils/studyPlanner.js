@@ -579,6 +579,7 @@ export function computeStudyPlan(
   {
     calibration = null,
     calendar = null,
+    calendarBusyOf = null,
     todayKey = todayDateOnlyKey(),
     doneToday = null,
     loadAdjustmentPct = 0,
@@ -599,18 +600,26 @@ export function computeStudyPlan(
   const horizonKey = addDaysToDateOnly(todayKey, horizon);
 
   // --- capacità giorno per giorno -------------------------------------
-  const ctxCal = { phaseOf: calendar?.phaseOf || null, lectureHoursOf: calendar?.lectureHoursOf || null };
+  const ctxCalBase = { phaseOf: calendar?.phaseOf || null, lectureHoursOf: calendar?.lectureHoursOf || null };
+  const ctxCal = { ...ctxCalBase, ...(typeof calendarBusyOf === 'function' ? { calendarBusyOf } : {}) };
   const safePct = Number.isFinite(Number(loadAdjustmentPct)) ? Math.max(-50, Math.min(0, Number(loadAdjustmentPct))) : 0;
   const isRecoveryDay = recoveryDay === true;
   const routine = routineReviewLoad(materie, todayKey, horizonKey, reviewMinutes);
   const capacity = [];
   const avail = [];
   let baseToday = 0;
+  let baseBeforeCalendarToday = 0;
+  let calendarDeductionToday = 0;
+  let calendarBusyToday = 0;
   for (let d = 0; d <= horizon; d += 1) {
     const k = addDaysToDateOnly(todayKey, d);
-    const rawC = capacityForDate(k, calibration, ctxCal);
+    const rawBeforeCal = capacityForDate(k, calibration, ctxCalBase);
+    const rawC = typeof calendarBusyOf === 'function' ? capacityForDate(k, calibration, ctxCal) : rawBeforeCal;
     let c = rawC;
     if (d === 0) {
+      baseBeforeCalendarToday = round2(rawBeforeCal);
+      calendarDeductionToday = round2(Math.max(0, rawBeforeCal - rawC));
+      calendarBusyToday = typeof calendarBusyOf === 'function' ? round2(Number(calendarBusyOf(k)?.busyHours) || 0) : 0;
       baseToday = round2(rawC);
       c = rawC * (1 + safePct / 100);
       if (isRecoveryDay) c = Math.min(c, rawC * 0.35);
@@ -858,6 +867,9 @@ export function computeStudyPlan(
     today: {
       capacityHours: capToday,
       baseCapacityHours: baseToday,
+      baseCapacityBeforeCalendarHours: baseBeforeCalendarToday,
+      calendarDeductionHours: calendarDeductionToday,
+      calendarBusyHours: calendarBusyToday,
       loadAdjustmentPct: safePct,
       reviews: { ...rev, targetHours: reviewTargetHours, doneHours: reviewDoneHours, targetCount: reviewTargetCount, rinviati: reviewBacklogCount, rinviatiPerGiorno: backlogByDay },
       lessons: {

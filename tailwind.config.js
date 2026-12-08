@@ -33,11 +33,11 @@ export default {
         panel: 'rgb(var(--af-panel-rgb) / <alpha-value>)',
         'panel-2': 'rgb(var(--af-panel-2-rgb) / <alpha-value>)',
         'panel-3': 'rgb(var(--af-panel-3-rgb) / <alpha-value>)',
-        line: 'rgb(255 255 255 / 0.075)',
-        'line-strong': 'rgb(255 255 255 / 0.13)',
-        fg: '#eceef3',
-        'fg-muted': '#a7aebb',
-        'fg-subtle': '#7d8696'
+        line: 'var(--af-line)',
+        'line-strong': 'var(--af-line-strong)',
+        fg: 'var(--af-fg)',
+        'fg-muted': 'var(--af-fg-muted)',
+        'fg-subtle': 'var(--af-fg-subtle)'
       },
       fontFamily: {
         mono: ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],

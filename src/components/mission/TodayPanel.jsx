@@ -256,6 +256,7 @@ export default function TodayPanel({ plan, quotas = [], calibration, monotask = 
                     <span className="text-slate-500">
                       {' '}
                       · capacità {formatHoursMinutes(plan.capacityHours)}
+                      {(plan.calendarDeductionHours || 0) > 0.01 ? ` (−${formatHoursMinutes(plan.calendarDeductionHours)} da Calendar)` : ''}
                       {riduzione ? ` (−${Math.abs(plan.loadAdjustmentPct)}% da K.A.R.E.N. su ${formatHoursMinutes(plan.baseCapacityHours)})` : ''}
                     </span>
                   </>

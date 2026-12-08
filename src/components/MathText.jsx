@@ -1,37 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import katex from 'katex';
-
-// Tokenizza testo misto con blocchi `$$...$$` e inline `$...$` (preservando `\$`).
-function tokenizeMath(text) {
-  const src = String(text || '');
-  if (!src || !src.includes('$')) return [{ type: 'text', value: src }];
-  const tokens = [];
-  const re = /\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g;
-  let lastIdx = 0;
-  let match;
-  while ((match = re.exec(src)) !== null) {
-    // Evita di catturare valute tipo `$100` fino a `$200` in righe lontane se precedute da cifra senza chiudere chiaramente
-    if (match.index > 0 && src[match.index - 1] === '\\') {
-      continue;
-    }
-    if (match.index > lastIdx) {
-      tokens.push({ type: 'text', value: src.slice(lastIdx, match.index) });
-    }
-    if (match[1] !== undefined) {
-      tokens.push({ type: 'math', display: true, value: match[1].trim() });
-    } else if (match[2] !== undefined) {
-      tokens.push({ type: 'math', display: false, value: match[2].trim() });
-    }
-    lastIdx = re.lastIndex;
-  }
-  if (lastIdx < src.length) {
-    tokens.push({ type: 'text', value: src.slice(lastIdx) });
-  }
-  return tokens.length > 0 ? tokens : [{ type: 'text', value: src }];
-}
+import { tokenizeMath } from '../utils/mathTokenizer.js';
 
 function MathSpan({ expr, display, hiddenDefault }) {
   const [revealed, setRevealed] = useState(false);
+
+  useEffect(() => {
+    setRevealed(false);
+  }, [hiddenDefault]);
+
   const html = useMemo(() => {
     try {
       return katex.renderToString(expr, { displayMode: !!display, throwOnError: false, strict: false });
@@ -73,7 +50,7 @@ function MathSpan({ expr, display, hiddenDefault }) {
 }
 
 /**
- * V46 — Renderizza testo normale misto a formule KaTeX (`$...$` / `$$...$$`),
+ * V46/V47 — Renderizza testo normale misto a formule KaTeX (`$...$` / `$$...$$`),
  * con supporto alla modalità `hideFormulas` per active recall immediato.
  */
 export default function MathText({ text, hideFormulas = false, className = '' }) {

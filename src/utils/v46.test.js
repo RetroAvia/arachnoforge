@@ -43,7 +43,7 @@ function mkState(materie = []) {
 
 describe('V46 · 1. Schema 15.0.0 & Retro-compatibilità', () => {
   test('idratazione conserva SUITS.PAPER, recoveryDayKey, errorTags, relatedNodes e examReminders', () => {
-    assert.equal(SCHEMA_VERSION, '15.0.0');
+    assert.ok(Number.parseInt(SCHEMA_VERSION, 10) >= 15);
     assert.equal(SUITS.PAPER, 'paper');
 
     const raw = {
@@ -76,7 +76,7 @@ describe('V46 · 1. Schema 15.0.0 & Retro-compatibilità', () => {
     };
 
     const h = hydrateState(raw);
-    assert.equal(h.metadata.version, '15.0.0');
+    assert.equal(h.metadata.version, SCHEMA_VERSION);
     assert.equal(h.settings.suit, 'paper');
     assert.equal(h.settings.recoveryDayKey, '2026-12-01');
 

@@ -43,6 +43,7 @@ const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTe
 const PAGINE_DA_PRECARICARE = [
   MissionControl,
   QuadrantHub,
+  SessionPlan,
   Campus,
   StarLog,
   CoreConfig,

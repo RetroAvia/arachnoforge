@@ -6,7 +6,7 @@ import { WORK_MODE, WORK_MODE_META } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
-import { computeFocusXp, DIFFICULTY } from '../utils/xpEngine.js';
+import { computeFocusXp, DIFFICULTY, FATIGUE_STAMINA_THRESHOLD } from '../utils/xpEngine.js';
 import { todayDateOnlyKey, formatDateOnlyHuman } from '../utils/dateUtils.js';
 import { formatInt } from '../utils/format.js';
 import { BTN_PRIMARY, BTN_GHOST, INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
@@ -118,7 +118,7 @@ export default function ManualSessionModal({
 
   const previewXp = useMemo(() => {
     if (!minutesValid) return 0;
-    const isFatigued = dateKey === todayKey && state.profile.stamina === 0;
+    const isFatigued = dateKey === todayKey && state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
     return computeFocusXp({
       focusMinutes: safeMinutes,
       baseMinutes: safeMinutes,

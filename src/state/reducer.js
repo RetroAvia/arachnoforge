@@ -109,6 +109,11 @@ import {
   handleDeleteExamReminder,
   handleSetRecoveryDay
 } from './v46Handlers.js';
+import {
+  handleUpdateGoogleCalendarSettings,
+  handleSaveGoogleCalendarSync,
+  handleClearGoogleCalendarCache
+} from './v47Handlers.js';
 
 export {
   MAX_COMBAT_LOG,
@@ -307,6 +312,13 @@ export function reducer(state, action) {
       return handleDeleteExamReminder(state, action);
     case 'SET_RECOVERY_DAY':
       return handleSetRecoveryDay(state, action);
+
+    case 'UPDATE_GCAL_SETTINGS':
+      return handleUpdateGoogleCalendarSettings(state, action);
+    case 'SAVE_GCAL_SYNC':
+      return handleSaveGoogleCalendarSync(state, action);
+    case 'CLEAR_GCAL_CACHE':
+      return handleClearGoogleCalendarCache(state);
 
     default:
       return state;

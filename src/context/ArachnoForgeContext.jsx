@@ -35,6 +35,7 @@ import { createSessionId, getDeviceId, classifyRemoteWrite } from '../utils/sync
 import { useKarenBrain } from './KarenBrainContext.jsx';
 import { useArachnoDerived } from './useArachnoDerived.js';
 import { useArachnoActions } from './useArachnoActions.js';
+import { useGoogleCalendarSync } from '../hooks/useGoogleCalendarSync.js';
 
 const ArachnoForgeContext = createContext(null);
 
@@ -1238,10 +1239,20 @@ export function ArachnoForgeProvider({ children }) {
     setSyncStatus
   });
 
+  const gcalSync = useGoogleCalendarSync({
+    state,
+    derived,
+    actions,
+    storageMode,
+    cloudReady: dataReady,
+    pushToast
+  });
+
   const value = useMemo(
     () => ({
       state,
       actions,
+      gcalSync,
       // V37.0 — `timer` NON vive più qui: ha un contesto suo
       // (useFocusTimerContext), perché cambiava una volta al secondo e
       // trascinava con sé il re-render di ogni pagina dell'app.
@@ -1265,7 +1276,7 @@ export function ArachnoForgeProvider({ children }) {
       // Focus Surge, letto da Mission Control per l'animazione di sblocco.
       spiderSenseSurgeAt
     }),
-    [state, actions, audio, sensoryZero, derived, toasts, pushToast, dismissToast, syncStatus, storageMode, spiderSenseSurgeAt]
+    [state, actions, gcalSync, audio, sensoryZero, derived, toasts, pushToast, dismissToast, syncStatus, storageMode, spiderSenseSurgeAt]
   );
 
   // K.A.R.E.N. Boot Sequence: finché il fetch iniziale da Supabase non è

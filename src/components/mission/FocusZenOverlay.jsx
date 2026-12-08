@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icons.jsx';
+import MathText from '../MathText.jsx';
 import { formatClock } from '../../utils/dateUtils.js';
 import { resolveEffectiveSources } from '../../utils/nodeGraph.js';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_SM } from '../../utils/designSystem.js';
 
 /**
- * V46 — Modalità Focus Zen full-screen (iPad sul leggio & Desktop).
+ * V46/V47 — Modalità Focus Zen full-screen (iPad sul leggio & Desktop).
  * Vista ultra-pulita durante una sessione attiva: cronometro leggibile da
- * lontano, argomento attivo e 3 comandi rapidi touch senza cambiare pagina:
+ * lontano, argomento attivo, promemoria fissati sul nodo (con KaTeX) e
+ * 3 comandi rapidi touch senza cambiare pagina:
  *  - +1 Esercizio corretto
  *  - +1 Pagina snellita (sul nodo o direttamente sul Boss padre!)
  *  - + Nota rapida da ricordare all'esame
@@ -31,6 +33,7 @@ export default function FocusZenOverlay({
   onAddReminder
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
+  const [remindersOpen, setRemindersOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [pulseFeedback, setPulseFeedback] = useState('');
   const [wakeLockActive, setWakeLockActive] = useState(false);
@@ -82,11 +85,19 @@ export default function FocusZenOverlay({
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
+        return;
+      }
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const tag = e.target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+        e.preventDefault();
+        if (isPaused) onResume?.();
+        else onPause?.();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [open, isPaused, onClose, onPause, onResume]);
 
   const effectiveSrc = useMemo(
     () => (sfida && materia ? resolveEffectiveSources(sfida, materia.sfide || []) : null),
@@ -97,6 +108,11 @@ export default function FocusZenOverlay({
     if (!effectiveSrc?.fonti) return null;
     return effectiveSrc.fonti.find((f) => f && f.id && Math.max(0, Number(f.pagine) || 0) > Math.max(0, Number(f.pagineFatte) || 0)) || null;
   }, [effectiveSrc]);
+
+  const pinnedNodeReminders = useMemo(() => {
+    if (!sfida || !Array.isArray(sfida.examReminders)) return [];
+    return sfida.examReminders.filter((r) => r && !r.done && r.pinned).slice(0, 5);
+  }, [sfida]);
 
   if (!open) return null;
 
@@ -220,9 +236,34 @@ export default function FocusZenOverlay({
                 <Icon name="pin" className="w-4 h-4 text-accent" />
                 + Nota d’esame
               </button>
+              {pinnedNodeReminders.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={remindersOpen}
+                  onClick={() => setRemindersOpen((v) => !v)}
+                  className={`${BTN_GHOST} !min-h-[44px]`}
+                >
+                  <Icon name="note" className="w-4 h-4 text-secondary" />
+                  Promemoria ({pinnedNodeReminders.length})
+                </button>
+              )}
             </div>
 
             {pulseFeedback && <p className="text-xs font-medium text-emerald-300">{pulseFeedback}</p>}
+
+            {remindersOpen && pinnedNodeReminders.length > 0 && (
+              <div className="ds-well p-3.5 text-left max-w-md mx-auto space-y-1.5">
+                <p className="ds-eyebrow text-accent">Da non dimenticare su questo argomento</p>
+                <ul className="space-y-1 text-xs text-slate-200 leading-relaxed">
+                  {pinnedNodeReminders.map((r) => (
+                    <li key={r.id} className="flex items-start gap-2">
+                      <span className="text-accent font-bold">·</span>
+                      <MathText text={r.text} />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
             {noteOpen && (
               <form
@@ -256,7 +297,7 @@ export default function FocusZenOverlay({
 
       {/* Footer discreto */}
       <p className="text-center text-xs text-slate-500 max-w-4xl w-full mx-auto">
-        Il timer continua anche se chiudi questa vista · premi <span className="ds-kbd">Esc</span> per tornare alla plancia
+        Il timer continua anche se chiudi questa vista · <span className="ds-kbd">Spazio</span> pausa/riprendi · <span className="ds-kbd">Esc</span> esci
       </p>
     </div>,
     document.body

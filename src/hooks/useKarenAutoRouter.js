@@ -35,7 +35,18 @@ export {
  * @param {object} options vedi quotaEngine.computeDailyPlan
  */
 export function useKarenAutoRouter(materie, options = {}) {
-  const { calibration = null, loadAdjustmentPct = 0, recoveryDay = false, sintesiLezioni = null, lessonPhase = null, calendar = null, doneToday = null, doneKey = '' } = options;
+  const {
+    calibration = null,
+    loadAdjustmentPct = 0,
+    recoveryDay = false,
+    sintesiLezioni = null,
+    lessonPhase = null,
+    calendar = null,
+    calendarBusyOf = null,
+    calendarBusyKey = '',
+    doneToday = null,
+    doneKey = ''
+  } = options;
   const [dayKey, setDayKey] = useState(todayDateOnlyKey);
 
   // Battito leggero: ricontrolla la chiave del giorno ogni minuto, così il
@@ -56,11 +67,11 @@ export function useKarenAutoRouter(materie, options = {}) {
     : '';
 
   return useMemo(
-    () => computeDailyPlan(materie, { calibration, loadAdjustmentPct, recoveryDay, sintesiLezioni, lessonPhase, calendar, doneToday, todayKey: dayKey }),
+    () => computeDailyPlan(materie, { calibration, loadAdjustmentPct, recoveryDay, sintesiLezioni, lessonPhase, calendar, calendarBusyOf, doneToday, todayKey: dayKey }),
     // `doneKey`: il fatto di oggi per contenuto (cambia solo quando chiudi
     // una sessione), non per identità della Map ricreata a ogni render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [materie, calibration, loadAdjustmentPct, recoveryDay, sintesiKey, dayKey, lessonPhase, calendar, doneKey]
+    [materie, calibration, loadAdjustmentPct, recoveryDay, sintesiKey, dayKey, lessonPhase, calendar, calendarBusyKey, doneKey]
   );
 }
 

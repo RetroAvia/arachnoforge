@@ -140,6 +140,7 @@ export function computeDailyPlan(
     lessonQueue = null,
     lessonPhase = null,
     calendar = null,
+    calendarBusyOf = null,
     todayKey,
     doneToday = null,
     timelineDays = 120
@@ -149,6 +150,7 @@ export function computeDailyPlan(
   const plan = computeStudyPlan(materie, {
     calibration,
     calendar,
+    calendarBusyOf,
     ...(todayKey ? { todayKey } : {}),
     doneToday,
     loadAdjustmentPct,
@@ -173,6 +175,9 @@ export function computeDailyPlan(
   const budget = {
     budgetHours: t.capacityHours,
     baseBudgetHours: t.baseCapacityHours,
+    baseCapacityBeforeCalendarHours: t.baseCapacityBeforeCalendarHours ?? t.baseCapacityHours,
+    calendarDeductionHours: t.calendarDeductionHours ?? 0,
+    calendarBusyHours: t.calendarBusyHours ?? 0,
     loadAdjustmentPct: t.loadAdjustmentPct,
     reviewHours: t.reviews.targetHours,
     studioHours: round2(Math.max(0, t.capacityHours - t.reviews.targetHours)),

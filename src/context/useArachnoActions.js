@@ -116,6 +116,9 @@ export function useArachnoActions({
       deleteExamReminder: (materiaId, sfidaId, reminderId) =>
         dispatch({ type: 'DELETE_EXAM_REMINDER', payload: { materiaId, sfidaId, reminderId } }),
       setRecoveryDay: (dateKey) => dispatch({ type: 'SET_RECOVERY_DAY', payload: { dateKey } }),
+      updateGoogleCalendarSettings: (patch) => dispatch({ type: 'UPDATE_GCAL_SETTINGS', payload: patch }),
+      saveGoogleCalendarSync: (payload) => dispatch({ type: 'SAVE_GCAL_SYNC', payload }),
+      clearGoogleCalendarCache: () => dispatch({ type: 'CLEAR_GCAL_CACHE' }),
       quizResult: (materiaId, sfidaId, esito) => {
         dispatch({ type: 'QUIZ_RESULT', payload: { materiaId, sfidaId, ...esito } });
         audio.playSuccessChime();

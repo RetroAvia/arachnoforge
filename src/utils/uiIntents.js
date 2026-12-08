@@ -26,6 +26,8 @@ export const INTENT = {
   WEBMATRIX_SPIDER_SENSE: 'webmatrix:spider-sense',
   /** Porta alla sezione backup di Karen OS Settings. */
   SETTINGS_BACKUP: 'settings:backup',
+  /** V47 — Porta alla sezione Google Calendar di Karen OS Settings. */
+  SETTINGS_GCAL: 'settings:gcal',
   /** V45 — Apre la modale di registrazione sessione manuale offline. */
   OPEN_MANUAL_SESSION: 'modal:manual-session',
   /** V45 — Apre il K.A.R.E.N. Intelligence Bridge (Dossier & Patch). */

@@ -21,6 +21,7 @@ import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
 import { QUOTA_STATUS_META } from '../hooks/useKarenAutoRouter.js';
 import { computePlanScenarios, planPressure } from '../utils/planScenarios.js';
 import { timelineDayTotals } from '../utils/studyPlanner.js';
+import { minutesToTimeString } from '../utils/googleCalendar.js';
 import { colorFor } from '../utils/materiaColors.js';
 import { formatoMeta } from '../utils/appelli.js';
 import { formatHoursMinutes, formatDateShort, formatDateRelative, addDaysToDateOnly, todayDateOnlyKey, isoWeekdayOfDateKey } from '../utils/dateUtils.js';
@@ -131,13 +132,17 @@ function ScadenzaCard({ q, materia, oggi }) {
 }
 
 export default function SessionPlan() {
-  const { state, actions, derived, pushToast } = useArachnoForge();
-  const oggi = todayDateOnlyKey();
+  const { state, actions, gcalSync, derived, pushToast, storageMode } = useArachnoForge();
+  const oggi = derived.planInputs?.todayKey || todayDateOnlyKey();
   const plan = derived.planToday;
   const quotas = useMemo(() => (Array.isArray(derived.karenQuotas) ? derived.karenQuotas : []), [derived.karenQuotas]);
   const byId = useMemo(() => new Map((derived.materiePiano || []).map((m) => [m.id, m])), [derived.materiePiano]);
   const [confermaScenario, setConfermaScenario] = useState(null);
   const [bridgeOpen, setBridgeOpen] = useState(false);
+  const [slotsOpen, setSlotsOpen] = useState(false);
+  const gcalEnabled = state.settings?.googleCalendar?.enabled === true;
+  const gcalEventsByDate = derived.googleCalendarEventsByDate;
+  const gcalPreview = derived.googleCalendarExportPreview;
 
   // Il piano attuale nella forma che gli scenari confrontano.
   const basePlan = useMemo(() => ({ quotas, today: plan }), [quotas, plan]);
@@ -186,10 +191,11 @@ export default function SessionPlan() {
         capacita,
         esami: esamiPerData.get(d) || [],
         ripassi: ripassiPerData.get(d) || 0,
-        riposo: riposo.has(isoWeekdayOfDateKey(d))
+        riposo: riposo.has(isoWeekdayOfDateKey(d)),
+        gcal: gcalEnabled && gcalEventsByDate ? gcalEventsByDate.get(d) || null : null
       };
     });
-  }, [derived.planTimeline, derived.materiePiano, derived.allTrackedReviews, plan, oggi, state.settings.giorniRiposo]);
+  }, [derived.planTimeline, derived.materiePiano, derived.allTrackedReviews, plan, oggi, state.settings.giorniRiposo, gcalEnabled, gcalEventsByDate]);
 
   const scala = Math.max(1, ...giorni.map((g) => Math.max(g.capacita || 0, g.voci.reduce((a, v) => a + v.ore, 0))));
   const oreTotali = quotas.filter((q) => !q.frozen).reduce((a, q) => a + (q.hoursRemaining || 0) + (q.finalReviewHours || 0), 0);
@@ -233,6 +239,18 @@ export default function SessionPlan() {
               <Icon name="sparkles" className="w-4 h-4 text-secondary" />
               Intelligence Bridge
             </button>
+            {gcalEnabled && storageMode === 'cloud' && (
+              <button
+                type="button"
+                disabled={gcalSync?.syncing}
+                onClick={() => gcalSync?.syncNow({ silent: false })}
+                className="ds-btn ds-btn-secondary ds-btn-sm"
+                title="Sincronizza impegni e blocchi studio con Google Calendar"
+              >
+                <Icon name="refresh" className={`w-3.5 h-3.5 ${gcalSync?.syncing ? 'animate-spin' : ''}`} />
+                {gcalSync?.syncing ? 'Sync…' : 'Sync Calendar'}
+              </button>
+            )}
           </>
         }
       />
@@ -338,17 +356,14 @@ export default function SessionPlan() {
                       <p className={`text-xs font-semibold ${i === 0 ? 'text-primary' : 'text-slate-300'}`}>{i === 0 ? 'Oggi' : i === 1 ? 'Domani' : GIORNO_BREVE[isoWeekdayOfDateKey(g.dateKey)]}</p>
                       <p className="text-[11px] text-slate-500 ds-num">{formatDateShort(g.dateKey, oggi)}</p>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      {g.esami.length > 0 ? (
+                    <div className="flex-1 min-w-0 space-y-1.5">
+                      {g.esami.length > 0 && (
                         <p className="text-xs font-semibold text-accent flex items-center gap-1.5">
-                          <Icon name="flag" className="w-3.5 h-3.5" />
+                          <Icon name="flag" className="w-3.5 h-3.5 shrink-0" />
                           Esame: {g.esami.join(', ')}
                         </p>
-                      ) : g.riposo || (g.capacita === 0 && tot === 0) ? (
-                        <p className="text-xs text-slate-500">Riposo</p>
-                      ) : tot === 0 ? (
-                        <p className="text-xs text-slate-600">—</p>
-                      ) : (
+                      )}
+                      {tot > 0 ? (
                         <div className="flex h-2.5 rounded-full overflow-hidden bg-white/[0.05]" style={{ width: `${Math.max(8, (tot / scala) * 100)}%` }}>
                           {g.voci.map((v) => (
                             <span
@@ -359,11 +374,43 @@ export default function SessionPlan() {
                             />
                           ))}
                         </div>
+                      ) : g.esami.length === 0 ? (
+                        g.riposo || (g.capacita === 0 && tot === 0) ? (
+                          <p className="text-xs text-slate-500">Riposo</p>
+                        ) : (
+                          <p className="text-xs text-slate-600">—</p>
+                        )
+                      ) : null}
+                      {g.gcal?.visibleEvents?.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {g.gcal.visibleEvents.slice(0, 2).map((ev) => (
+                            <span
+                              key={ev.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] text-slate-300 max-w-[210px]"
+                              title={`${ev.calendarName}: ${ev.title}`}
+                            >
+                              <span
+                                className="w-1.5 h-1.5 rounded-full shrink-0"
+                                style={{ backgroundColor: ev.calendarColor || 'rgb(var(--af-refuel-rgb))' }}
+                              />
+                              <span className="ds-num text-slate-500 shrink-0">
+                                {ev.allDay ? 'Giorno' : minutesToTimeString(ev.startMin)}
+                              </span>
+                              <span className="truncate">{ev.title}</span>
+                            </span>
+                          ))}
+                          {g.gcal.visibleEvents.length > 2 && (
+                            <span className="text-[11px] text-slate-500 ds-num">+{g.gcal.visibleEvents.length - 2}</span>
+                          )}
+                        </div>
                       )}
                     </div>
                     <div className="w-28 shrink-0 text-right">
                       {tot > 0 && <p className="text-xs font-semibold text-slate-200 ds-num">{formatHoursMinutes(tot)}</p>}
                       {g.ripassi > 0 && <p className="text-[11px] text-emerald-300/80 ds-num">{plurale(g.ripassi, 'ripasso', 'ripassi')}</p>}
+                      {(g.gcal?.deductionHours || 0) > 0.01 && state.settings?.googleCalendar?.subtractBusyFromCapacity && (
+                        <p className="text-[11px] text-accent ds-num">−{formatHoursMinutes(g.gcal.deductionHours)} cal.</p>
+                      )}
                     </div>
                   </li>
                 );
@@ -379,6 +426,54 @@ export default function SessionPlan() {
               </button>
             </div>
           </section>
+
+          {gcalEnabled && gcalPreview && (
+            <section className={`${CARD_NOPAD}`} aria-label="Incastro orario Google Calendar">
+              <button
+                type="button"
+                onClick={() => setSlotsOpen((v) => !v)}
+                aria-expanded={slotsOpen}
+                className="w-full flex items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-white/[0.02] transition-colors"
+              >
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold text-white flex items-center gap-2 flex-wrap">
+                    <Icon name="calendar" className="w-4 h-4 text-secondary" />
+                    Incastro orario export ({gcalPreview.calendarName})
+                    <span className={BADGE.blue}>
+                      {gcalPreview.studyBlockCount} blocchi · {gcalPreview.examCount} appelli
+                    </span>
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Slot liberi calcolati attorno agli impegni reali di Google Calendar e alle lezioni Campus (finestra{' '}
+                    {state.settings?.googleCalendar?.studyWindowStart || '09:00'}–{state.settings?.googleCalendar?.studyWindowEnd || '21:00'}).
+                  </p>
+                </div>
+                <Icon name="chevronDown" className={`w-4 h-4 text-slate-500 shrink-0 transition-transform ${slotsOpen ? 'rotate-180' : ''}`} />
+              </button>
+
+              {slotsOpen && (
+                <div className="border-t border-line px-5 py-4 space-y-2.5">
+                  {gcalPreview.events.length === 0 ? (
+                    <p className="text-xs text-slate-500">Nessun blocco o appello da esportare nella finestra selezionata.</p>
+                  ) : (
+                    <ul className="divide-y divide-white/[0.05] max-h-80 overflow-y-auto af-scroll">
+                      {gcalPreview.events.map((ev) => (
+                        <li key={ev.afUid} className="py-2 flex items-center justify-between gap-3 text-xs">
+                          <div className="min-w-0 flex items-center gap-2.5">
+                            <span className={`ds-badge ${ev.kind === 'EXAM' ? 'ds-badge-red' : 'ds-badge-blue'} shrink-0`}>
+                              {ev.kind === 'EXAM' ? 'Appello' : `${ev.startTime}–${ev.endTime}`}
+                            </span>
+                            <span className="font-medium text-slate-200 truncate">{ev.title}</span>
+                          </div>
+                          <span className="text-slate-500 ds-num shrink-0">{formatDateShort(ev.dateKey, oggi)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
 

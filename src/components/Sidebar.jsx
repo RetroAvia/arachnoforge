@@ -182,10 +182,31 @@ function useDocked() {
 }
 
 export default function Sidebar({ currentPage, navigate }) {
-  const { state, derived, sensoryZero, syncStatus, storageMode } = useArachnoForge();
+  const { state, actions, derived, sensoryZero, syncStatus, storageMode } = useArachnoForge();
   const karen = useKarenBrain();
   const [mobileOpen, setMobileOpen] = useState(false);
   const docked = useDocked();
+  const isPaperTheme = state.settings?.suit === 'paper';
+
+  const toggleDayNightTheme = () => {
+    if (isPaperTheme) {
+      let lastDark = 'classic';
+      try {
+        const saved = localStorage.getItem('af_last_dark_suit');
+        if (saved && saved !== 'paper') lastDark = saved;
+      } catch {
+        /* storage non disponibile */
+      }
+      actions.updateSettings({ suit: lastDark });
+    } else {
+      try {
+        if (state.settings?.suit) localStorage.setItem('af_last_dark_suit', state.settings.suit);
+      } catch {
+        /* storage non disponibile */
+      }
+      actions.updateSettings({ suit: 'paper' });
+    }
+  };
 
   // Allargando la finestra il pannello aperto diventa la barra fissa.
   useEffect(() => {
@@ -240,12 +261,21 @@ export default function Sidebar({ currentPage, navigate }) {
             <p className="text-[10px] text-slate-400 truncate leading-none">{activeItem.subtitle}</p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           <span
             className={`w-2 h-2 rounded-full ${trajectory.dot}`}
             title={`Traiettoria: ${trajectory.label}`}
             aria-label={`Traiettoria: ${trajectory.label}`}
           />
+          <button
+            type="button"
+            onClick={toggleDayNightTheme}
+            className="w-9 h-9 flex items-center justify-center rounded-lg border border-line bg-panel/70 text-slate-300 hover:text-white hover:border-line-strong transition-colors"
+            title={isPaperTheme ? 'Passa a tema scuro' : 'Passa a Paper Lab (chiaro)'}
+            aria-label={isPaperTheme ? 'Passa a tema scuro' : 'Passa a Paper Lab (chiaro)'}
+          >
+            <Icon name={isPaperTheme ? 'moon' : 'sun'} className="w-4 h-4" />
+          </button>
           <button
             type="button"
             onClick={() => openCommandPalette()}
@@ -402,9 +432,20 @@ export default function Sidebar({ currentPage, navigate }) {
 
         {/* Stato del sistema */}
         <div className="border-t border-line px-4 py-3 space-y-1.5 text-[12px]">
-          <div className={`flex items-center gap-2 ${syncMeta.tone} ${syncMeta.blink ? 'af-sync-error' : ''}`}>
-            <Icon name={syncMeta.icon} className={`w-4 h-4 shrink-0 ${syncMeta.spin ? 'af-cloud-syncing' : ''}`} />
-            <span className="truncate">{syncMeta.label}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className={`flex items-center gap-2 min-w-0 ${syncMeta.tone} ${syncMeta.blink ? 'af-sync-error' : ''}`}>
+              <Icon name={syncMeta.icon} className={`w-4 h-4 shrink-0 ${syncMeta.spin ? 'af-cloud-syncing' : ''}`} />
+              <span className="truncate">{syncMeta.label}</span>
+            </div>
+            <button
+              type="button"
+              onClick={toggleDayNightTheme}
+              className="ds-icon-btn !w-7 !h-7 shrink-0"
+              title={isPaperTheme ? 'Passa a tema scuro' : 'Passa a Paper Lab (chiaro)'}
+              aria-label={isPaperTheme ? 'Passa a tema scuro' : 'Passa a Paper Lab (chiaro)'}
+            >
+              <Icon name={isPaperTheme ? 'moon' : 'sun'} className="w-3.5 h-3.5" />
+            </button>
           </div>
           <div className="flex items-center justify-between gap-2 text-slate-500">
             {campus && (

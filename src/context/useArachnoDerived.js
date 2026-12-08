@@ -18,7 +18,12 @@ import { withPlanningDates, appelloDaChiudere } from '../utils/appelli.js';
 import { buildKarenPlanContext } from '../services/karenEngine/planContext.js';
 import { streakStatus, restAllowance } from '../utils/streakEngine.js';
 import { isBountyTarget, computeFriction } from '../utils/friction.js';
-import { getDateKey, daysUntilDateOnly, mondayOfDateKey } from '../utils/dateUtils.js';
+import { getDateKey, daysUntilDateOnly, mondayOfDateKey, addDaysToDateOnly } from '../utils/dateUtils.js';
+import {
+  buildCalendarBusyProvider,
+  computeCalendarBusyByDate,
+  buildCalendarExportPayload
+} from '../utils/googleCalendar.js';
 import { evaluateTrophies } from '../data/trophies.js';
 import { useProgression } from '../hooks/useProgression.js';
 import { useSpiderSense } from '../hooks/useSpiderSense.js';
@@ -82,6 +87,27 @@ export function useArachnoDerived({
 
   const calendar = useMemo(() => buildCampusCalendar(state.campus, state.materie), [state.campus, state.materie]);
 
+  const gcalSettings = state.settings?.googleCalendar;
+  const gcalState = state.googleCalendar;
+  const calendarVisibleByDate = useMemo(() => {
+    if (!gcalSettings?.enabled) return new Map();
+    return computeCalendarBusyByDate(gcalState?.events, gcalSettings, { todayKey: dayKey, daysAhead: 21 });
+  }, [gcalSettings, gcalState?.events, dayKey]);
+
+  const calendarBusyProvider = useMemo(
+    () => buildCalendarBusyProvider(gcalState, gcalSettings, { todayKey: dayKey, daysAhead: 30 }),
+    [gcalState, gcalSettings, dayKey]
+  );
+
+  const calendarBusyKey = useMemo(() => {
+    if (!calendarBusyProvider) return 'off';
+    const entries = [];
+    calendarBusyProvider.map.forEach((v, k) => {
+      entries.push(`${k}:${v.deductionHours}:${v.freeWindowHours}:${v.allDayReductionRatio}:${v.blockedFull ? 1 : 0}`);
+    });
+    return entries.join('|') || 'empty';
+  }, [calendarBusyProvider]);
+
   const { doneToday, doneKey, todayMinutesByMode } = useMemo(() => {
     const map = new Map();
     const perModo = { SINTESI: 0, STUDIO: 0, RIPASSO: 0, ESERCIZI: 0, ALTRO: 0 };
@@ -128,6 +154,8 @@ export function useArachnoDerived({
     sintesiLezioni,
     lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
     calendar,
+    calendarBusyOf: calendarBusyProvider?.busyOf || null,
+    calendarBusyKey,
     doneToday,
     doneKey
   });
@@ -229,9 +257,25 @@ export function useArachnoDerived({
       sintesiLezioni,
       lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
       calendar,
+      calendarBusyOf: calendarBusyProvider?.busyOf || null,
       doneToday,
       todayKey
     };
+
+    const tomorrowKey = addDaysToDateOnly(todayKey, 1);
+    const googleCalendarTodayEvents = calendarVisibleByDate.get(todayKey)?.visibleEvents || [];
+    const googleCalendarTomorrowEvents = calendarVisibleByDate.get(tomorrowKey)?.visibleEvents || [];
+    const googleCalendarExportPreview = gcalSettings?.enabled
+      ? buildCalendarExportPayload({
+          materie: materiePiano,
+          planToday: karenAutoRouter.today,
+          planTimeline: karenAutoRouter.timeline,
+          campus: state.campus,
+          googleCalendarState: gcalState,
+          gcalSettings,
+          todayKey
+        })
+      : null;
 
     const techniqueMemory = computeTechniqueMemory(state.materie);
     const karenPlanContext = buildKarenPlanContext({
@@ -303,7 +347,11 @@ export function useArachnoDerived({
       dayClosedToday,
       weekKey,
       karenPlanContext,
-      planInputs
+      planInputs,
+      googleCalendarEventsByDate: calendarVisibleByDate,
+      googleCalendarTodayEvents,
+      googleCalendarTomorrowEvents,
+      googleCalendarExportPreview
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -326,6 +374,10 @@ export function useArachnoDerived({
     karenLoadAdjustmentPct,
     sintesiLezioni,
     calendar,
+    calendarBusyProvider,
+    calendarVisibleByDate,
+    gcalSettings,
+    gcalState,
     doneToday
   ]);
 
