@@ -296,8 +296,9 @@ export function nodeNotes(sfida, resa = DEFAULT_RESA_SINTESI) {
   let proiettate;
   let stimaAttuali = false;
   if (previste > 0) {
-    proiettate = src.conclusa ? (attuali > 0 ? attuali : previste) : Math.max(attuali, previste);
-    daProdurre = Math.max(0, proiettate - attuali);
+    const usaReali = src.conclusa || src.totali === 0;
+    proiettate = usaReali ? (attuali > 0 ? attuali : previste) : Math.max(attuali, previste);
+    daProdurre = usaReali ? 0 : Math.max(0, proiettate - attuali);
   } else {
     let base = attuali;
     if (base === 0 && src.fatte > 0) {
@@ -533,7 +534,7 @@ export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null,
   const completato = sfida?.status === PERSISTED_STATUS.COMPLETED;
 
   // --- V48: avanzamento di STUDIO basato sulle pagine reali ----------
-  const pagineStudioTarget = notes.proiettate > 0 ? notes.proiettate : notes.attuali;
+  const pagineStudioTarget = notes.attuali;
   const rawStudiate = toPositiveInt(sfida?.pagineStudiate);
   const pagineStudiate = completato
     ? pagineStudioTarget

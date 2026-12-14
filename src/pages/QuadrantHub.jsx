@@ -796,15 +796,19 @@ export default function QuadrantHub() {
     async (node) => {
       if (!selectedMateria || !editNome.trim() || nodeSaveState === 'saving') return;
       setNodeSaveState('saving');
+      const cleanFonti = normalizeFonti(editFonti);
+      const cleanAppunti = Math.max(0, Math.round(Number(editPagine) || 0));
       const patch = {
         nome: editNome.trim(),
         obiettivo: editObiettivo.trim(),
         oreStimate: Math.max(0.5, Number(editOreStimate) || 2),
         eserciziMinimi: Math.max(0, Math.min(500, Math.round(Number(editEserciziMinimi) || 0))),
-        pagineAppunti: Math.max(0, Number(editPagine) || 0),
-        fonti: normalizeFonti(editFonti),
+        pagineAppunti: cleanAppunti,
+        pagine: 0,
+        fonti: cleanFonti,
         appuntiCompleti: !!editAppuntiCompleti,
-        pagineAppuntiPreviste: Math.max(0, Math.round(Number(editPreviste) || 0)),
+        pagineAppuntiPreviste:
+          cleanFonti.length === 0 && cleanAppunti > 0 ? 0 : Math.max(0, Math.round(Number(editPreviste) || 0)),
         difficulty: editDifficulty,
         note: editNote,
         parentId: editParentId || null

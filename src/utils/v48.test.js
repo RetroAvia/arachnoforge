@@ -160,6 +160,31 @@ describe('V48 · 3. Boss Rollup, Distribuzione & allocateSessionAcrossChildren',
     assert.equal(rollup.pagineStudioPct, 60);
   });
 
+  test('V48.0.1: Boss rispetta la somma esatta dei figli (6+6+2=14) ignorando vecchie pagineAppuntiPreviste stantie', () => {
+    const boss = {
+      ...createSfida({ nome: 'Fondamenti e Numeri Complessi', pagineAppunti: 20 }),
+      id: 'b_repro'
+    };
+    const c1 = {
+      ...createSfida({ nome: 'Nozioni di Base', pagineAppunti: 6, pagineAppuntiPreviste: 8, parentId: 'b_repro' }),
+      id: 'c_repro_1'
+    };
+    const c2 = {
+      ...createSfida({ nome: 'Funzioni Elementari', pagineAppunti: 6, pagineAppuntiPreviste: 6, parentId: 'b_repro' }),
+      id: 'c_repro_2'
+    };
+    const c3 = {
+      ...createSfida({ nome: 'Numeri Complessi', pagineAppunti: 2, pagineAppuntiPreviste: 6, parentId: 'b_repro' }),
+      id: 'c_repro_3'
+    };
+    const all = [boss, c1, c2, c3];
+    const rollup = computeBossRollup(boss, all);
+    assert.equal(rollup.pagineStudioTarget, 14);
+    assert.equal(nodeWorkBreakdown(c1).pagineStudioTarget, 6);
+    assert.equal(nodeWorkBreakdown(c2).pagineStudioTarget, 6);
+    assert.equal(nodeWorkBreakdown(c3).pagineStudioTarget, 2);
+  });
+
   test('planDistributeBossToChildren distribuisce anche pagineAppunti residue dal Boss ai figli', () => {
     const boss = { ...createSfida({ nome: 'Cap. 1', pagineAppunti: 10, pagineStudiate: 2 }), id: 'b1' };
     const c1 = { ...createSfida({ nome: 'Sotto 1', parentId: 'b1' }), id: 'c1' };

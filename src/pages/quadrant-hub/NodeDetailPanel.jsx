@@ -10,6 +10,7 @@ import { REVIEW_RATING_META, reviewLoadByDate } from '../../utils/spiderSense.js
 import { FONTE_TIPO_META } from '../../utils/sintesiEngine.js';
 import {
   resolveEffectiveSources,
+  computeBossRollup,
   planDistributeBossToChildren,
   planConsolidateChildrenToBoss
 } from '../../utils/nodeGraph.js';
@@ -93,6 +94,10 @@ export default function NodeDetailPanel({
   const diffMeta = DIFFICULTY_META[node.difficulty] || DIFFICULTY_META.MEDIUM;
   const ownChildren = useMemo(() => directChildrenOf(node, selectedSfide), [node, selectedSfide]);
   const isBoss = ownChildren.length > 0;
+  const bossRollup = useMemo(
+    () => (isBoss ? computeBossRollup(node, selectedSfide, calibration, null) : null),
+    [isBoss, node, selectedSfide, calibration]
+  );
   const pendingOwnChildren = ownChildren.filter((c) => c.status !== 'COMPLETED').length;
   const canComplete = status === NODE_STATUS.AVAILABLE || status === NODE_STATUS.IN_PROGRESS;
   const bossLocked = isBoss && status === NODE_STATUS.LOCKED;
@@ -311,6 +316,15 @@ export default function NodeDetailPanel({
           />
         </div>
 
+        {isBoss && bossRollup && bossRollup.childrenPagineStudioTarget > 0 && !node.bossCountOwnStudio && (
+          <div className="ds-well px-3 py-2 text-xs text-slate-300 leading-relaxed flex items-start gap-2">
+            <Icon name="layers" className="w-3.5 h-3.5 text-secondary shrink-0 mt-0.5" />
+            <span>
+              Capitolo Boss: le pagine di teoria (<strong className="text-white ds-num">{bossRollup.childrenPagineStudioTarget} pag.</strong>) sono calcolate automaticamente dalla somma dei {ownChildren.length} sotto-argomenti. Per cambiarle, modifica le pagine nei singoli sotto-argomenti.
+            </span>
+          </div>
+        )}
+
         <FontiEditor
           fonti={editFonti}
           onFontiChange={setEditFonti}
@@ -457,6 +471,59 @@ export default function NodeDetailPanel({
           {node.obiettivo && <p className="text-sm text-slate-200 leading-relaxed">{node.obiettivo}</p>}
 
           <NodeDossierCard sfida={node} materia={materia} calibration={calibration} sessionStats={sessionStats} />
+
+          {isBoss && ownChildren.length > 0 && (
+            <div className="ds-well px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="ds-eyebrow flex items-center gap-1.5">
+                  <Icon name="layers" className="w-3.5 h-3.5 text-secondary" />
+                  Sotto-argomenti del capitolo ({ownChildren.length})
+                </p>
+                {bossRollup && bossRollup.pagineStudioTarget > 0 && (
+                  <span className="text-[11px] font-semibold text-secondary ds-num">
+                    {bossRollup.pagineStudiate}/{bossRollup.pagineStudioTarget} pag.
+                  </span>
+                )}
+              </div>
+              <ul className="divide-y divide-line">
+                {ownChildren.map((child) => {
+                  const cStatus = deriveNodeStatus(child, selectedSfide);
+                  const cMeta = STATUS_META[cStatus] || STATUS_META.AVAILABLE;
+                  const cTot = Math.max(0, Math.round(Number(child.pagineAppunti || child.pagine) || 0));
+                  const cDone =
+                    child.status === 'COMPLETED'
+                      ? cTot
+                      : Math.min(cTot, Math.max(0, Math.round(Number(child.pagineStudiate) || 0)));
+                  return (
+                    <li key={child.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectNode(child)}
+                        className="w-full py-1.5 flex items-center justify-between gap-2 text-left hover:text-white transition-colors group"
+                      >
+                        <span className="flex items-center gap-2 min-w-0 flex-1">
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cMeta.bar}`} aria-hidden="true" />
+                          <span className="text-xs text-slate-200 group-hover:text-white truncate">{child.nome}</span>
+                        </span>
+                        <span className="flex items-center gap-2 shrink-0">
+                          {cTot > 0 && (
+                            <span
+                              className={`text-[11px] ds-num ${
+                                cDone >= cTot ? 'text-emerald-300' : cDone > 0 ? 'text-secondary' : 'text-slate-400'
+                              }`}
+                            >
+                              {cDone}/{cTot} pag.
+                            </span>
+                          )}
+                          <Icon name="chevronRight" className="w-3.5 h-3.5 text-slate-600 group-hover:text-slate-300" />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
 
           {/* Breadcrumb gerarchico cliccabile + FSRS */}
           {(currentParent || (isDone && node.nextReviewDate)) && (

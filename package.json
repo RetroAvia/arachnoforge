@@ -1,7 +1,7 @@
 {
   "name": "arachnoforge",
   "private": true,
-  "version": "48.0.0",
+  "version": "48.0.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
