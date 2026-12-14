@@ -1444,7 +1444,7 @@ Deno.test('V45 sanitizePlanContext — include esercizi_hours e lo passa al prom
 
   const rawPrompt = buildUserPrompt({
     date: '2026-09-28',
-    readiness: { score: 80, band: 'OTTIMALE', breakdown: {} },
+    readiness: computeReadinessScore(null, null, null),
     band: 'OTTIMALE',
     bio: null,
     subjective: null,
