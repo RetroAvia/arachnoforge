@@ -3,11 +3,11 @@ import Modal from './Modal.jsx';
 import Dropdown from './Dropdown.jsx';
 import { Icon } from './Icons.jsx';
 import { FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
-import { WORK_MODE, WORK_MODE_META, FONTE_TIPO_META, suggestPagesForSession } from '../utils/sintesiEngine.js';
-import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { WORK_MODE, WORK_MODE_META, FONTE_TIPO_META, suggestPagesForSession, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
+import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils/nodeGraph.js';
 import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { argomentiSintesi } from '../utils/campusEngine.js';
-import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
+import { deriveNodeStatus, NODE_STATUS, directChildrenOf } from '../utils/skillTree.js';
 import { REVIEW_RATING, REVIEW_RATING_META, previewReviewIntervals, reviewLoadByDate } from '../utils/spiderSense.js';
 import { planningExamDate } from '../utils/appelli.js';
 import { todayDateOnlyKey } from '../utils/dateUtils.js';
@@ -69,6 +69,10 @@ export default function DebriefModal({
   const [nodoId, setNodoId] = useState('');
   const [pagineFonte, setPagineFonte] = useState({});
   const [pagineAppunti, setPagineAppunti] = useState('');
+  const [pagineStudiateOggi, setPagineStudiateOggi] = useState('');
+  const [bossChildPages, setBossChildPages] = useState({});
+  const [bossChildWorked, setBossChildWorked] = useState({});
+  const [bossChildComplete, setBossChildComplete] = useState({});
   const [completaNodo, setCompletaNodo] = useState(false);
   const [recall, setRecall] = useState(null);
   const [eserciziFatti, setEserciziFatti] = useState('');
@@ -90,6 +94,15 @@ export default function DebriefModal({
     return sfideMateria.find((s) => s.id === nodoId) || (sfida && sfida.id === nodoId ? sfida : null);
   }, [nodoId, sfideMateria, sfida]);
   const nodoCompletato = nodo?.status === 'COMPLETED';
+  const figliBossAperti = useMemo(
+    () => (nodo ? directChildrenOf(nodo, sfideMateria).filter((c) => c && c.status !== 'COMPLETED') : []),
+    [nodo, sfideMateria]
+  );
+  const isBossSession = figliBossAperti.length > 0;
+  const nodoBreakdown = useMemo(
+    () => (nodo ? nodeWorkBreakdown(nodo, calibration, { materiaId: materia?.id || null, containerBoss: isBossSession }) : null),
+    [nodo, calibration, materia, isBossSession]
+  );
 
   const src = useMemo(() => (nodo ? resolveEffectiveSources(nodo, sfideMateria) : null), [nodo, sfideMateria]);
   const fontiAperte = useMemo(
@@ -108,18 +121,37 @@ export default function DebriefModal({
 
   const argomenti = useMemo(() => (sintesiDichiarata && materia ? argomentiSintesi(materia) : []), [sintesiDichiarata, materia]);
   const opzioniNodo = useMemo(() => {
-    const voci = argomenti.map((a) => ({
-      value: a.id,
-      label: a.nome,
-      depth: a.profondita,
-      hint: a.totali === 0 ? 'senza fonti' : a.residue > 0 && !a.conclusa ? `${pagineLabel(a.residue)} da snellire` : 'sintesi chiusa'
-    }));
-    if (nodoIniziale && !voci.some((v) => v.value === nodoIniziale) && sfida) {
-      voci.unshift({ value: nodoIniziale, label: sfida.nome || 'Argomento', hint: 'argomento della sessione' });
+    if (sintesiDichiarata) {
+      const voci = argomenti.map((a) => ({
+        value: a.id,
+        label: a.nome,
+        depth: a.profondita,
+        hint: a.totali === 0 ? 'senza fonti' : a.residue > 0 && !a.conclusa ? `${pagineLabel(a.residue)} da snellire` : 'sintesi chiusa'
+      }));
+      if (nodoIniziale && !voci.some((v) => v.value === nodoIniziale) && sfida) {
+        voci.unshift({ value: nodoIniziale, label: sfida.nome || 'Argomento', hint: 'argomento della sessione' });
+      }
+      voci.push({ value: '', label: 'Nessun argomento preciso', hint: 'conta per la lezione, non aggiorna nessun nodo' });
+      return voci;
     }
-    voci.push({ value: '', label: 'Nessun argomento preciso', hint: 'conta per la lezione, non aggiorna nessun nodo' });
-    return voci;
-  }, [argomenti, nodoIniziale, sfida]);
+    if (isBossSession && nodo) {
+      const voci = [
+        { value: nodo.id, label: `${nodo.nome} (capitolo)`, hint: `${figliBossAperti.length} sotto-argomenti` },
+        ...figliBossAperti.map((c) => {
+          const bChild = nodeWorkBreakdown(c, calibration, { materiaId: materia?.id || null });
+          return {
+            value: c.id,
+            label: c.nome,
+            depth: 1,
+            hint: bChild.pagineStudioTarget > 0 ? `${bChild.pagineStudiate}/${bChild.pagineStudioTarget} pag.` : 'senza pagine'
+          };
+        }),
+        { value: '', label: 'Nessun argomento preciso', hint: 'conta per la materia' }
+      ];
+      return voci;
+    }
+    return [];
+  }, [argomenti, sintesiDichiarata, nodoIniziale, sfida, isBossSession, nodo, figliBossAperti, calibration, materia]);
 
   const statoNodo = useMemo(() => (nodo ? deriveNodeStatus(nodo, sfideMateria.length ? sfideMateria : [nodo]) : null), [nodo, sfideMateria]);
   const completabile = statoNodo === NODE_STATUS.AVAILABLE || statoNodo === NODE_STATUS.IN_PROGRESS;
@@ -127,6 +159,19 @@ export default function DebriefModal({
   const chiediRicordo = mode === WORK_MODE.RIPASSO && !!nodo && nodoCompletato;
 
   const suggerite = useMemo(() => suggestPagesForSession(minutes, calibration, WORK_MODE.SINTESI), [minutes, calibration]);
+  const suggeriteStudio = useMemo(() => suggestPagesForSession(minutes, calibration, WORK_MODE.STUDIO), [minutes, calibration]);
+  const bossAllocPreview = useMemo(() => {
+    if (!isBossSession || mode !== WORK_MODE.STUDIO) return [];
+    return allocateSessionAcrossChildren(
+      minutes,
+      figliBossAperti.map((c) => ({
+        sfidaId: c.id,
+        pagineStudiate: intero(bossChildPages[c.id]),
+        worked: !!bossChildWorked[c.id],
+        complete: !!bossChildComplete[c.id]
+      }))
+    );
+  }, [isBossSession, mode, minutes, figliBossAperti, bossChildPages, bossChildWorked, bossChildComplete]);
 
   // Anteprima del prossimo ripasso per ciascun voto.
   const anteprima = useMemo(() => {
@@ -159,6 +204,10 @@ export default function DebriefModal({
       setNodoId(nodoIniziale);
       setPagineFonte({});
       setPagineAppunti('');
+      setPagineStudiateOggi('');
+      setBossChildPages({});
+      setBossChildWorked({});
+      setBossChildComplete({});
       setCompletaNodo(false);
       setRecall(null);
       setEserciziFatti('');
@@ -179,6 +228,10 @@ export default function DebriefModal({
   const cambiaNodo = (id) => {
     setNodoId(id);
     setPagineFonte({});
+    setPagineStudiateOggi('');
+    setBossChildPages({});
+    setBossChildWorked({});
+    setBossChildComplete({});
     setCompletaNodo(false);
     setRecall(null);
     setErrorTags([]);
@@ -209,12 +262,20 @@ export default function DebriefModal({
     const corretti = fatti > 0 ? Math.min(fatti, intero(eserciziCorretti)) : 0;
     const cleanReminder = examReminderText.trim();
     const appuntiProdotti = sintesi && nodo ? intero(pagineAppunti) : 0;
+    const studio = mode === WORK_MODE.STUDIO;
+    const pagineStudiate = studio && !isBossSession && nodo ? intero(pagineStudiateOggi) : 0;
+    const bossAllocations = studio && isBossSession && bossAllocPreview.length > 0 ? bossAllocPreview : null;
+    const completeSfidaIds =
+      studio && isBossSession ? bossAllocPreview.filter((a) => a.complete).map((a) => a.sfidaId) : [];
     onSubmit(quality, {
       workMode: materia ? mode : null,
       pagineFonte: sintesi ? somma : 0,
       pagineFontePer: sintesi && somma > 0 ? perFonte : null,
       sourceOwnerId: sintesi && (somma > 0 || appuntiProdotti > 0) ? src?.owner?.id || null : null,
       pagineAppuntiProdotte: appuntiProdotti,
+      pagineStudiate,
+      bossAllocations,
+      completeSfidaIds,
       // Solo se l'hai cambiato: altrimenti vale quello della sessione.
       ...(nodoId !== nodoIniziale ? { sfidaId: nodoId || null } : {}),
       completaNodo: mostraTermina && completaNodo,
@@ -285,7 +346,7 @@ export default function DebriefModal({
               {mode === WORK_MODE.SINTESI && haFontiAperte && <span className="text-xs text-slate-500">{pagineLabel(src.residue)} di fonte ancora da snellire</span>}
             </div>
 
-            {sintesiDichiarata && materia && opzioniNodo.length > 1 && (
+            {(sintesiDichiarata || isBossSession) && materia && opzioniNodo.length > 1 && (
               <div>
                 <p className={LABEL}>Argomento su cui hai lavorato</p>
                 <Dropdown compact value={nodoId} onChange={cambiaNodo} options={opzioniNodo} disabled={submitting} ariaLabel="Argomento su cui hai lavorato" />
@@ -401,7 +462,211 @@ export default function DebriefModal({
               </div>
             )}
 
-            {mode === WORK_MODE.STUDIO && <p className="text-xs text-slate-500 leading-relaxed">{WORK_MODE_META.STUDIO.hint}</p>}
+            {mode === WORK_MODE.STUDIO &&
+              (isBossSession ? (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <p className="text-[13px] font-medium text-slate-200 flex items-center gap-1.5">
+                      <Icon name="layers" className="w-3.5 h-3.5 text-secondary shrink-0" />
+                      Ripartisci sui sotto-argomenti del capitolo
+                    </p>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Indica quante pagine hai studiato (o segna su quali hai lavorato): i {minutes} min vengono ripartiti in proporzione sui sotto-argomenti invece di restare sul Boss.
+                    </p>
+                  </div>
+                  <div className="space-y-2 max-h-56 overflow-y-auto af-scroll pr-1">
+                    {figliBossAperti.map((child) => {
+                      const bChild = nodeWorkBreakdown(child, calibration, { materiaId: materia?.id || null });
+                      const tot = bChild.pagineStudioTarget;
+                      const fatte = bChild.pagineStudiate;
+                      const restano = bChild.pagineStudioResidue;
+                      const val = bossChildPages[child.id] ?? '';
+                      const oggiPag = intero(val);
+                      const worked = !!bossChildWorked[child.id] || oggiPag > 0;
+                      const canMarkDone = tot > 0 ? fatte + oggiPag >= tot : worked;
+                      const doneChecked = !!bossChildComplete[child.id];
+                      return (
+                        <div key={child.id} className="rounded-lg border border-line bg-panel px-3 py-2 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-medium text-slate-200 truncate">{child.nome}</p>
+                              <p className="text-[11px] text-slate-500 ds-num">
+                                {tot > 0 ? `${fatte}/${tot} pag. studiate` : 'Senza pagine assegnate'}
+                              </p>
+                            </div>
+                            {tot > 0 ? (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={restano || undefined}
+                                  step={1}
+                                  inputMode="numeric"
+                                  value={val}
+                                  disabled={submitting || restano === 0}
+                                  placeholder="0"
+                                  aria-label={`Pagine studiate su ${child.nome}`}
+                                  onChange={(e) => {
+                                    const v = e.target.value;
+                                    setBossChildPages((prev) => ({ ...prev, [child.id]: v }));
+                                    if (intero(v) === 0) {
+                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: false }));
+                                    }
+                                  }}
+                                  className={`${INPUT_SM} !w-16 text-right ds-num`}
+                                />
+                                {restano > 0 && (
+                                  <button
+                                    type="button"
+                                    disabled={submitting}
+                                    onClick={() => setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }))}
+                                    className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors"
+                                  >
+                                    Tutte
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                aria-pressed={worked}
+                                onClick={() => {
+                                  setBossChildWorked((prev) => {
+                                    const next = !prev[child.id];
+                                    if (!next) setBossChildComplete((cPrev) => ({ ...cPrev, [child.id]: false }));
+                                    return { ...prev, [child.id]: next };
+                                  });
+                                }}
+                                className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors shrink-0 ${
+                                  worked
+                                    ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
+                                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                {worked ? 'Lavorato' : 'Ci ho lavorato'}
+                              </button>
+                            )}
+                          </div>
+                          {canMarkDone && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                aria-pressed={doneChecked}
+                                onClick={() => setBossChildComplete((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                                  doneChecked
+                                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 font-semibold'
+                                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                                }`}
+                              >
+                                <Icon name="check" className="w-3 h-3" />
+                                {doneChecked ? 'Verrà chiuso' : 'Chiudi sotto-argomento'}
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {bossAllocPreview.length > 0 && (
+                    <div className="rounded-lg border border-secondary/30 bg-secondary/[0.06] px-3 py-2 text-[11px] text-slate-300 ds-num">
+                      <span className="font-semibold text-secondary">Ripartizione automatica: </span>
+                      {bossAllocPreview
+                        .map((a) => {
+                          const c = figliBossAperti.find((x) => x.id === a.sfidaId);
+                          return `${c?.nome || a.sfidaId} ${a.minutes}′${a.pagineStudiate > 0 ? ` (+${a.pagineStudiate} pag.)` : ''}`;
+                        })
+                        .join(' · ')}
+                    </div>
+                  )}
+                </div>
+              ) : nodo && nodoBreakdown && nodoBreakdown.pagineStudioTarget > 0 ? (
+                <div className="space-y-2.5">
+                  {(() => {
+                    const tot = nodoBreakdown.pagineStudioTarget;
+                    const fatte = nodoBreakdown.pagineStudiate;
+                    const restano = nodoBreakdown.pagineStudioResidue;
+                    const oggi = intero(pagineStudiateOggi);
+                    const coperteTutte = restano === 0 || oggi >= restano;
+                    const quickSteps = [1, 2, 5].filter((n) => n < restano);
+                    return (
+                      <>
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <label htmlFor={`${baseId}-studio-pagine`} className="text-[13px] font-medium text-slate-200">
+                            Pagine di teoria studiate oggi
+                          </label>
+                          <span className="text-xs text-slate-400 ds-num">
+                            {fatte}/{tot} pag. · {restano > 0 ? `ne restano ${restano}` : 'tutte coperte'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <input
+                            id={`${baseId}-studio-pagine`}
+                            type="number"
+                            min={0}
+                            max={restano || undefined}
+                            step={1}
+                            inputMode="numeric"
+                            value={pagineStudiateOggi}
+                            onChange={(e) => setPagineStudiateOggi(e.target.value)}
+                            placeholder={suggeriteStudio && restano > 0 ? `~${Math.min(suggeriteStudio, restano)}` : '0'}
+                            disabled={submitting || restano === 0}
+                            className={`${INPUT_SM} !w-24 text-right ds-num`}
+                          />
+                          {restano > 0 && (
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {quickSteps.map((step) => (
+                                <button
+                                  key={step}
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => setPagineStudiateOggi(String(Math.min(restano, oggi + step)))}
+                                  className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors ds-num"
+                                >
+                                  +{step}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setPagineStudiateOggi(String(restano))}
+                                className="rounded-md border border-secondary/40 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 transition-colors ds-num"
+                              >
+                                Tutte ({restano})
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        {coperteTutte ? (
+                          <div className="text-xs text-emerald-300 leading-relaxed rounded-lg border border-emerald-400/25 bg-emerald-500/[0.06] px-2.5 py-2 flex items-center justify-between gap-2.5 flex-wrap">
+                            <span className="min-w-0 flex-1">
+                              Tutte le pagine coperte: anche se ci hai messo meno del tempo stimato, puoi chiudere l’argomento e avviare Spider-Sense.
+                            </span>
+                            {mostraTermina && !completaNodo && (
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => setCompletaNodo(true)}
+                                className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors shrink-0"
+                              >
+                                Segna completato
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-500 leading-relaxed">
+                            Facoltativo: scala le ore residue in base alle pagine davvero studiate e insegna a K.A.R.E.N. la tua velocità reale.
+                          </p>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 leading-relaxed">{WORK_MODE_META.STUDIO.hint}</p>
+              ))}
 
             {mode === WORK_MODE.RIPASSO &&
               (chiediRicordo ? (

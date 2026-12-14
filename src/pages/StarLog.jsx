@@ -219,6 +219,8 @@ function TimelineEntry({ entry, onDeleteManual = null }) {
             <p className="text-xs text-slate-500 truncate">
               {formatDateOnlyHuman(entry.dateKey)}
               {entry.workMode ? ` · ${entry.workMode.charAt(0)}${entry.workMode.slice(1).toLowerCase()}` : ''}
+              {entry.workMode === 'STUDIO' && Number(entry.pagineStudiate) > 0 ? ` · +${entry.pagineStudiate} pag.` : ''}
+              {Array.isArray(entry.allocations) && entry.allocations.length > 1 ? ` · ${entry.allocations.length} arg.` : ''}
               {qualityMeta ? ` · ${qualityMeta.shortLabel}` : ''}
               {entry.nota ? ` · “${entry.nota}”` : ''}
             </p>

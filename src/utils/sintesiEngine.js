@@ -532,6 +532,18 @@ export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null,
   const notes = nodeNotes(sfida, cal);
   const completato = sfida?.status === PERSISTED_STATUS.COMPLETED;
 
+  // --- V48: avanzamento di STUDIO basato sulle pagine reali ----------
+  const pagineStudioTarget = notes.proiettate > 0 ? notes.proiettate : notes.attuali;
+  const rawStudiate = toPositiveInt(sfida?.pagineStudiate);
+  const pagineStudiate = completato
+    ? pagineStudioTarget
+    : pagineStudioTarget > 0
+    ? clamp(rawStudiate, 0, pagineStudioTarget)
+    : rawStudiate;
+  const pagineStudioResidue = completato ? 0 : Math.max(0, pagineStudioTarget - pagineStudiate);
+  const pagineStudioPct = pagineStudioTarget > 0 ? Math.round((pagineStudiate / pagineStudioTarget) * 100) : completato ? 100 : 0;
+  const teoriaPagineCompletate = !completato && pagineStudioTarget > 0 && pagineStudioResidue === 0;
+
   // --- metà SINTESI (V42: per tipo di fonte) -------------------------
   let oreSintesiTotali = 0;
   let oreSintesiResidue = 0;
@@ -573,11 +585,19 @@ export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null,
     : Math.max(0, Number(sfida?.focusMinutes) || 0);
   const oreStudioTracciate = round2(minutiStudio / 60);
   const residuoMinimo = containerBoss ? 0 : Math.max(RESIDUO_MINIMO_ORE, round2(oreStudioTotali * RESIDUO_MINIMO_QUOTA));
-  const oreStudioResidueNette =
-    completato || containerBoss
-      ? 0
-      : Math.max(Math.min(oreStudioResidue, residuoMinimo), round2(oreStudioResidue - oreStudioTracciate));
-  const oltreStima = !completato && !containerBoss && oreStudioTracciate >= oreStudioResidue;
+  let oreStudioResidueNette = 0;
+  if (!completato && !containerBoss) {
+    if (pagineStudioTarget > 0 && pagineStudiate > 0) {
+      oreStudioResidueNette =
+        pagineStudioResidue === 0 ? 0 : round2(oreStudioTotali * (pagineStudioResidue / pagineStudioTarget));
+    } else {
+      oreStudioResidueNette = Math.max(
+        Math.min(oreStudioResidue, residuoMinimo),
+        round2(oreStudioResidue - oreStudioTracciate)
+      );
+    }
+  }
+  const oltreStima = !completato && !containerBoss && !teoriaPagineCompletate && oreStudioTracciate >= oreStudioResidue;
 
   // --- terza componente V45: ESERCIZI ---------------------------------
   const exLog = Array.isArray(sfida?.esercizi) ? sfida.esercizi : [];
@@ -626,13 +646,18 @@ export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null,
     fontiPerTipo: src.perTipo,
     sintesiConclusa: src.conclusa,
     haFonti: src.totali > 0,
-    // appunti
+    // appunti & teoria (V48)
     pagineAppunti: notes.attuali,
     pagineAppuntiDaProdurre: notes.daProdurre,
     pagineAppuntiProiettate: notes.proiettate,
     pagineAppuntiStimate: notes.stimaAttuali,
     pagineAppuntiPreviste: notes.previste,
     pagineDichiarate: notes.dichiarate,
+    pagineStudioTarget,
+    pagineStudiate,
+    pagineStudioResidue,
+    pagineStudioPct,
+    teoriaPagineCompletate,
     // esercizi V45
     eserciziMinimi,
     eserciziSvolti,

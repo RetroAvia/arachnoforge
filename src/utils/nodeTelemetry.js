@@ -105,14 +105,25 @@ export function computeNodeTelemetry(
       mastery = NODE_MASTERY.SOLIDO;
       masteryLabel = 'Acquisito';
     }
-  } else if (oreTotaliInvestite > 0 || breakdown.fontiFatte > 0 || breakdown.eserciziSvolti > 0) {
+  } else if (
+    oreTotaliInvestite > 0 ||
+    breakdown.fontiFatte > 0 ||
+    breakdown.pagineStudiate > 0 ||
+    breakdown.eserciziSvolti > 0
+  ) {
     mastery = NODE_MASTERY.IN_CORSO;
     masteryLabel = 'In lavorazione';
   }
 
   const gapParts = [];
   if (!completato && breakdown.oreSintesiResidue > 0.05) gapParts.push(`${breakdown.oreSintesiResidue}h sintesi`);
-  if (!completato && breakdown.oreStudioResidueNette > 0.05) gapParts.push(`${breakdown.oreStudioResidueNette}h studio`);
+  if (!completato && breakdown.oreStudioResidueNette > 0.05) {
+    if (breakdown.pagineStudioTarget > 0 && breakdown.pagineStudioResidue > 0) {
+      gapParts.push(`${breakdown.pagineStudioResidue} pag. teoria (~${breakdown.oreStudioResidueNette}h)`);
+    } else {
+      gapParts.push(`${breakdown.oreStudioResidueNette}h studio`);
+    }
+  }
   if (breakdown.eserciziMancanti > 0) gapParts.push(`${breakdown.eserciziMancanti} es. al target`);
 
   const readyGapText =

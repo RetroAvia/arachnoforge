@@ -17,7 +17,7 @@ import { PERSISTED_STATUS } from '../utils/skillTree.js';
 import { computeSkillEffects } from '../data/techTree.js';
 import { REVIEW_RATING } from '../utils/spiderSense.js';
 import { WORK_MODE, isWorkMode, applySintesiProgress } from '../utils/sintesiEngine.js';
-import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils/nodeGraph.js';
 import { ERROR_TAGS } from '../utils/errorNotebook.js';
 import { nowIso, getDateKey, todayDateOnlyKey, isValidDateKey, localDateKeyOf } from '../utils/dateUtils.js';
 import { QUEST_EVENTS } from '../utils/dailyPatrol.js';
@@ -69,6 +69,27 @@ export function handleLogManualSession(state, action, deps) {
     : [];
   const pagineFonte = workMode === WORK_MODE.SINTESI ? Math.max(0, Math.min(2000, Math.round(Number(p.pagineFonte) || 0))) : 0;
   const pagineAppuntiProdotte = workMode === WORK_MODE.SINTESI ? Math.max(0, Math.min(500, Math.round(Number(p.pagineAppuntiProdotte) || 0))) : 0;
+  const pagineStudiate = workMode === WORK_MODE.STUDIO ? Math.max(0, Math.min(1000, Math.round(Number(p.pagineStudiate) || 0))) : 0;
+  const sfidaIdSet = new Set((materia?.sfide || []).filter(Boolean).map((s) => s.id));
+  const validBossAllocInputs =
+    materia && Array.isArray(p.bossAllocations) && p.bossAllocations.length > 0
+      ? p.bossAllocations.filter((a) => a && sfidaIdSet.has(a.sfidaId))
+      : [];
+  const allocated = validBossAllocInputs.length > 0 ? allocateSessionAcrossChildren(focusMinutes, validBossAllocInputs) : [];
+  const totalPagineStudiate =
+    allocated.length > 0
+      ? allocated.reduce((acc, a) => acc + (workMode === WORK_MODE.STUDIO ? a.pagineStudiate : 0), 0)
+      : pagineStudiate;
+  const nextPagineStudiate = (s, delta) => {
+    if (delta <= 0) return Number(s.pagineStudiate) || 0;
+    const cur = Math.max(0, Math.round(Number(s.pagineStudiate) || 0));
+    const target = Math.max(
+      Math.round(Number(s.pagineAppunti) || 0),
+      Math.round(Number(s.pagine) || 0),
+      Math.round(Number(s.pagineAppuntiPreviste) || 0)
+    );
+    return target > 0 ? Math.min(target, cur + delta) : cur + delta;
+  };
   const cleanReminder = typeof p.examReminderText === 'string' ? p.examReminderText.trim().slice(0, 240) : '';
   const nota = typeof p.nota === 'string' ? p.nota.trim().slice(0, 160) : '';
   const effectiveSrc = materia && targetNode ? resolveEffectiveSources(targetNode, materia.sfide) : null;
@@ -148,6 +169,16 @@ export function handleLogManualSession(state, action, deps) {
     workMode,
     pagineFonte,
     pagineAppuntiProdotte,
+    pagineStudiate: totalPagineStudiate,
+    ...(allocated.length > 0
+      ? {
+          allocations: allocated.map(({ sfidaId: id, minutes: m, pagineStudiate: pg }) => ({
+            sfidaId: id,
+            minutes: m,
+            pagineStudiate: workMode === WORK_MODE.STUDIO ? pg : 0
+          }))
+        }
+      : {}),
     ...(inheritedFromBoss && workMode === WORK_MODE.SINTESI && sourceOwnerNode ? { sourceOwnerId: sourceOwnerNode.id } : {}),
     eserciziFatti,
     eserciziCorretti,
@@ -155,7 +186,34 @@ export function handleLogManualSession(state, action, deps) {
   });
 
   let nextState = { ...state, profile, starLog };
-  if (materia && targetNode) {
+  if (materia && allocated.length > 0) {
+    const allocById = new Map(allocated.map((a) => [a.sfidaId, a]));
+    const reminderTargetId = targetNode ? targetNode.id : allocated[0].sfidaId;
+    nextState = updateMateriaSfide(nextState, materiaId, (sfide) =>
+      sfide.map((s) => {
+        const alloc = allocById.get(s.id);
+        if (!alloc) {
+          if (reminderEntry && s.id === reminderTargetId) {
+            return { ...s, examReminders: appendCapped(s.examReminders, reminderEntry, 30) };
+          }
+          return s;
+        }
+        const mins = alloc.minutes;
+        return {
+          ...s,
+          focusMinutes: (Number(s.focusMinutes) || 0) + mins,
+          focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? mins : 0),
+          focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? mins : 0),
+          minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? mins : 0),
+          minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? mins : 0),
+          ...(workMode === WORK_MODE.STUDIO && alloc.pagineStudiate > 0
+            ? { pagineStudiate: nextPagineStudiate(s, alloc.pagineStudiate) }
+            : {}),
+          ...(reminderEntry && s.id === reminderTargetId ? { examReminders: appendCapped(s.examReminders, reminderEntry, 30) } : {})
+        };
+      })
+    );
+  } else if (materia && targetNode) {
     nextState = updateMateriaSfide(nextState, materiaId, (sfide) =>
       sfide.map((s) => {
         if (s.id === sfidaId) {
@@ -165,7 +223,10 @@ export function handleLogManualSession(state, action, deps) {
             focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? focusMinutes : 0),
             focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? focusMinutes : 0),
             minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? focusMinutes : 0),
-            minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0)
+            minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0),
+            ...(workMode === WORK_MODE.STUDIO && pagineStudiate > 0
+              ? { pagineStudiate: nextPagineStudiate(s, pagineStudiate) }
+              : {})
           };
           if (workMode === WORK_MODE.ESERCIZI && eserciziFatti > 0) {
             aggiornato.esercizi = appendCapped(
@@ -340,7 +401,34 @@ export function handleDeleteManualSession(state, action, deps) {
   const profile = xp > 0 ? applyXpDelta(state.profile, -xp) : state.profile;
   let nextState = { ...state, profile, starLog: nextStarLog };
 
-  if (entry.materiaId && entry.sfidaId) {
+  if (entry.materiaId && Array.isArray(entry.allocations) && entry.allocations.length > 0) {
+    const allocById = new Map(entry.allocations.filter((a) => a && a.sfidaId).map((a) => [a.sfidaId, a]));
+    nextState = updateMateriaSfide(nextState, entry.materiaId, (sfide) =>
+      sfide.map((s) => {
+        if (!s || !allocById.has(s.id)) return s;
+        const alloc = allocById.get(s.id);
+        const aMin = Math.max(0, Math.round(Number(alloc.minutes) || 0));
+        const aPag = Math.max(0, Math.round(Number(alloc.pagineStudiate) || 0));
+        return {
+          ...s,
+          focusMinutes: Math.max(0, (Number(s.focusMinutes) || 0) - aMin),
+          focusMinutesSintesi: Math.max(
+            0,
+            (Number(s.focusMinutesSintesi) || 0) - (entry.workMode === WORK_MODE.SINTESI ? aMin : 0)
+          ),
+          focusMinutesStudio: Math.max(
+            0,
+            (Number(s.focusMinutesStudio) || 0) - (entry.workMode === WORK_MODE.STUDIO ? aMin : 0)
+          ),
+          minutiEsercizi: Math.max(0, (Number(s.minutiEsercizi) || 0) - (entry.workMode === WORK_MODE.ESERCIZI ? aMin : 0)),
+          minutiRipasso: Math.max(0, (Number(s.minutiRipasso) || 0) - (entry.workMode === WORK_MODE.RIPASSO ? aMin : 0)),
+          ...(entry.workMode === WORK_MODE.STUDIO && aPag > 0
+            ? { pagineStudiate: Math.max(0, (Number(s.pagineStudiate) || 0) - aPag) }
+            : {})
+        };
+      })
+    );
+  } else if (entry.materiaId && entry.sfidaId) {
     nextState = updateMateriaSfide(nextState, entry.materiaId, (sfide) =>
       sfide.map((s) => {
         if (!s || s.id !== entry.sfidaId) return s;
@@ -357,6 +445,9 @@ export function handleDeleteManualSession(state, action, deps) {
           ),
           minutiEsercizi: Math.max(0, (Number(s.minutiEsercizi) || 0) - (entry.workMode === WORK_MODE.ESERCIZI ? mins : 0)),
           minutiRipasso: Math.max(0, (Number(s.minutiRipasso) || 0) - (entry.workMode === WORK_MODE.RIPASSO ? mins : 0)),
+          ...(entry.workMode === WORK_MODE.STUDIO && (Number(entry.pagineStudiate) || 0) > 0
+            ? { pagineStudiate: Math.max(0, (Number(s.pagineStudiate) || 0) - (Number(entry.pagineStudiate) || 0)) }
+            : {}),
           ...(!entry.sourceOwnerId && entry.workMode === WORK_MODE.SINTESI && (Number(entry.pagineAppuntiProdotte) || 0) > 0
             ? { pagineAppunti: Math.max(0, (Number(s.pagineAppunti) || 0) - (Number(entry.pagineAppuntiProdotte) || 0)) }
             : {})

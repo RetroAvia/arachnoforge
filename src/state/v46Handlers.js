@@ -73,6 +73,7 @@ export function handleTransferBossResources(state, action) {
   const actionLabel = direction === 'consolidate' ? 'accorpate sul capitolo padre' : 'distribuite sui sotto-argomenti';
   const parts = [];
   if (summary?.movedPages > 0) parts.push(`${summary.movedPages} pagine fonte`);
+  if (summary?.movedTheoryPages > 0) parts.push(`${summary.movedTheoryPages} pagine teoria`);
   if (summary?.movedEx > 0) parts.push(`${summary.movedEx} esercizi target`);
   return {
     ...updateMateriaSfide(state, materiaId, () => nextSfide),

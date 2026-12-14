@@ -94,7 +94,10 @@ export function deriveNodeStatus(sfida, siblings = []) {
   // aggiornato dal form restava "Disponibile" finché non ci passava un
   // blocco del timer. Resta un "In corso": solo il completamento
   // esplicito (l'hai studiato) lo porta a Completato.
-  const isOpen = (status) => (sfida.focusMinutes > 0 || haAvanzamentoSintesi(sfida) ? NODE_STATUS.IN_PROGRESS : status);
+  const isOpen = (status) =>
+    sfida.focusMinutes > 0 || Number(sfida.pagineStudiate) > 0 || haAvanzamentoSintesi(sfida)
+      ? NODE_STATUS.IN_PROGRESS
+      : status;
 
   const children = directChildrenOf(sfida, siblings);
   if (children.length > 0) {
@@ -133,6 +136,7 @@ export function createSfida({
   oreStimate,
   pagine,
   pagineAppunti,
+  pagineStudiate = 0,
   fonti,
   appuntiCompleti = false,
   pagineAppuntiPreviste = 0,
@@ -176,6 +180,7 @@ export function createSfida({
     // normalizzate dal chiamante (`createFonte`): questo modulo non può
     // importare sintesiEngine, che importa lui.
     pagineAppunti: Number.isFinite(parsedPagine) && parsedPagine > 0 ? Math.round(parsedPagine) : 0,
+    pagineStudiate: Number.isFinite(Number(pagineStudiate)) && Number(pagineStudiate) > 0 ? Math.round(Number(pagineStudiate)) : 0,
     fonti: Array.isArray(fonti) ? fonti.filter((f) => f && Number(f.pagine) > 0) : [],
     appuntiCompleti: appuntiCompleti === true,
     focusMinutesSintesi: 0,

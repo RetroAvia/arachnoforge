@@ -907,14 +907,14 @@ export default function QuadrantHub() {
         onJumpToNode={(targetMId, targetSId) => openNodeFromSchedule(targetMId, targetSId)}
         onClose={requestCloseNodeDetail}
         showCloseButton={showClose}
-        startFocusButton={(intent) => (
+        startFocusButton={(intent, overrideSfidaId = null, customLabel = null) => (
           <StartFocusButton
             materiaId={selectedMateria.id}
-            sfidaId={liveNodeDetail.id}
+            sfidaId={overrideSfidaId || liveNodeDetail.id}
             onStart={startFocusFromNode}
-            label={intent === 'RIPASSO' ? 'Ripassa con un blocco di Focus' : 'Avvia Focus'}
-            variant={intent === 'RIPASSO' ? 'ghost' : 'solid'}
-            className={intent === 'RIPASSO' ? 'w-full' : ''}
+            label={customLabel || (intent === 'RIPASSO' ? 'Ripassa con un blocco di Focus' : 'Avvia Focus')}
+            variant={customLabel === 'Focus capitolo intero' || intent === 'RIPASSO' ? 'ghost' : 'solid'}
+            className={intent === 'RIPASSO' ? 'w-full' : customLabel === 'Focus capitolo intero' ? 'ds-btn-sm' : ''}
             intent={intent}
           />
         )}
@@ -968,6 +968,9 @@ export default function QuadrantHub() {
           closeNodeDetail();
         }}
         onUpdateInheritedFonti={(payload) => actions.updateInheritedFonti({ materiaId: selectedMateria.id, ...payload })}
+        onUpdateStudyPages={(sfidaId, nextPages) =>
+          actions.updateSfida(selectedMateria.id, sfidaId, { pagineStudiate: nextPages })
+        }
         onTransferBossResources={(plan, direction) => {
           if (!plan?.changed) {
             pushToast(plan?.summary || 'Nessuna risorsa da trasferire.', 'info');

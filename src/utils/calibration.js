@@ -433,7 +433,7 @@ export { DEFAULT_PAGES_PER_HOUR };
  * @param {Array} materie `state.materie`
  * @returns {{pagesPerHour:number, confident:boolean, sampleSize:number}}
  */
-export function computePagesPerHour(materie) {
+export function computePagesPerHour(materie, starLog = null) {
   const rates = [];
   (Array.isArray(materie) ? materie : []).forEach((m) => {
     (Array.isArray(m?.sfide) ? m.sfide : []).forEach((s) => {
@@ -458,6 +458,17 @@ export function computePagesPerHour(materie) {
       if (r < PAGES_PER_HOUR_MIN || r > PAGES_PER_HOUR_MAX) return;
       rates.push(r);
     });
+  });
+
+  // V48 — Impara anche dalle singole sessioni di STUDIO che riportano pagine studiare reali.
+  (Array.isArray(starLog) ? starLog : []).forEach((e) => {
+    if (!e || e.type !== 'FOCUS_SESSION' || e.workMode !== 'STUDIO') return;
+    const minuti = Number(e.minutes);
+    const pagine = Number(e.pagineStudiate);
+    if (!Number.isFinite(minuti) || minuti < 10 || !Number.isFinite(pagine) || pagine <= 0) return;
+    const r = pagine / (minuti / 60);
+    if (r < PAGES_PER_HOUR_MIN || r > PAGES_PER_HOUR_MAX) return;
+    rates.push(r);
   });
 
   if (rates.length < PAGES_MIN_SAMPLES) {
@@ -502,7 +513,7 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
   const phaseOf = campus && Array.isArray(campus.semestri) && campus.semestri.length > 0 ? (k) => detectPhase(campus, k).fase : null;
   const capacity = computeDailyCapacity(state?.starLog, { todayKey, phaseOf });
   const bias = computeEstimateBias(state?.materie);
-  const pages = computePagesPerHour(state?.materie);
+  const pages = computePagesPerHour(state?.materie, state?.starLog);
   // V38.0 — "La Forgia degli Appunti": due ritmi, non uno. Snellire 20
   // pagine di libro e studiare 20 pagine dei propri appunti sono due
   // lavori con velocità diverse. V42 — e la sintesi, per tipo di fonte.

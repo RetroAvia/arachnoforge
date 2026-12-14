@@ -57,6 +57,11 @@ export default function NodeDossierCard({ sfida, materia, calibration, sessionSt
               <p className="text-[11px] text-slate-400 ds-num">
                 Proprio {formatHoursMinutes(rollup.ownFocusMinutes / 60)} · Figli {formatHoursMinutes(rollup.childrenFocusMinutes / 60)}
               </p>
+              {rollup.pagineStudioTarget > 0 && (
+                <p className="text-[11px] text-secondary ds-num">
+                  Teoria: {rollup.pagineStudiate}/{rollup.pagineStudioTarget} pag. ({rollup.pagineStudioPct}%)
+                </p>
+              )}
               <p className="text-[11px] text-slate-500">
                 {sfida.bossCountOwnStudio
                   ? `Revisione finale attiva (+${formatHoursMinutes(Number(sfida.oreStimate) || 0)})`
@@ -72,9 +77,16 @@ export default function NodeDossierCard({ sfida, materia, calibration, sessionSt
                 {hours.ripasso > 0 && <span className="text-emerald-300">Ripasso {formatHoursMinutes(hours.ripasso)}</span>}
                 {hours.totale === 0 && <span className="text-slate-500">Nessuna sessione ancora</span>}
               </div>
+              {b.pagineStudioTarget > 0 && (
+                <p className="text-[11px] text-secondary ds-num">
+                  Teoria: {b.pagineStudiate}/{b.pagineStudioTarget} pag. ({b.pagineStudioPct}%)
+                </p>
+              )}
               <p className="text-[11px] text-slate-500 ds-num">
                 {b.completato && b.oreEffettiveStudio != null
                   ? `Studio reale ${formatHoursMinutes(b.oreEffettiveStudio)} vs ${formatHoursMinutes(Number(sfida.oreStimate) || 0)} stimati`
+                  : b.teoriaPagineCompletate
+                  ? 'Tutte le pagine coperte · pronto per active recall e chiusura'
                   : `Teoria prevista: ${formatHoursMinutes(b.oreStudioTotali)}${!b.completato ? ` · restano ${formatHoursMinutes(b.oreStudioResidueNette)}` : ''}`}
               </p>
             </>

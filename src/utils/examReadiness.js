@@ -29,6 +29,7 @@
 // =====================================================================
 import { daysBetweenDateKeys, todayDateOnlyKey, addDaysToDateOnly, localDateKeyOf } from './dateUtils.js';
 import { nodeWorkBreakdown } from './sintesiEngine.js';
+import { parentIdsSet, isContainerBoss } from './skillTree.js';
 import { nodeRetrievability, retrievabilityAt } from './spiderSense.js';
 import { haProvaScritta, formatoMeta } from './appelli.js';
 
@@ -156,18 +157,28 @@ export function computeExamReadiness(materia, _radar = null, calibration = null,
   const scritto = haProvaScritta(materia);
 
   // --- Copertura: solo studio, pesata per ore di studio ------------------
+  const pSet = parentIdsSet(sfide);
   let oreTot = 0;
   let oreFatte = 0;
-  let completati = 0;
+  let nonContainerCount = 0;
+  let nonContainerCompleted = 0;
   const pesoNodo = new Map();
   sfide.forEach((s) => {
-    const b = nodeWorkBreakdown(s, calibration);
+    const containerBoss = isContainerBoss(s, pSet);
+    const b = nodeWorkBreakdown(s, calibration, { materiaId: materia?.id || null, containerBoss });
+    if (containerBoss) {
+      pesoNodo.set(s.id, 0);
+      return;
+    }
+    nonContainerCount += 1;
     const peso = Math.max(0.5, b.oreStudioTotali);
     pesoNodo.set(s.id, peso);
     oreTot += peso;
     if (s.status === 'COMPLETED') {
       oreFatte += peso;
-      completati += 1;
+      nonContainerCompleted += 1;
+    } else if (b.pagineStudioTarget > 0 && b.pagineStudiate > 0) {
+      oreFatte += peso * Math.min(OPEN_NODE_MAX_COVERAGE, b.pagineStudiate / b.pagineStudioTarget);
     } else {
       oreFatte += peso * Math.min(OPEN_NODE_MAX_COVERAGE, b.oreStudioTracciate / peso);
     }
@@ -245,7 +256,7 @@ export function computeExamReadiness(materia, _radar = null, calibration = null,
     .sort((a, b) => b.d - a.d);
   const dominantGap = deficit.length && deficit[0].d > 0.02 ? deficit[0].key : null;
   const oreDaStudiare = Math.round(Math.max(0, oreTot - oreFatte));
-  const nonCompletati = sfide.length - completati;
+  const nonCompletati = Math.max(0, nonContainerCount - nonContainerCompleted);
 
   let rationale;
   if (dataScaduta) {

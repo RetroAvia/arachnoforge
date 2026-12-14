@@ -171,21 +171,42 @@ function activateOnKey(e, handler) {
  * V16.0: un figlio è SEMPRE completabile; se risulta LOCKED è perché è a
  * sua volta un Boss con sotto-argomenti ancora aperti.
  */
-function NodeMicroTelemetry({ node, sessionStats }) {
+function NodeMicroTelemetry({ node, sessionStats, hideRollupMetrics = false }) {
   const focusOre = Math.round(((Number(node?.focusMinutes) || 0) / 60) * 100) / 100;
+  const pagineTarget = Math.max(0, Math.round(Number(node?.pagineAppunti || node?.pagine) || 0));
+  const pagineStudiate =
+    node?.status === 'COMPLETED'
+      ? pagineTarget
+      : Math.min(pagineTarget, Math.max(0, Math.round(Number(node?.pagineStudiate) || 0)));
   const minimi = Math.max(0, Math.round(Number(node?.eserciziMinimi) || 0));
   const svolti = (Array.isArray(node?.esercizi) ? node.esercizi : []).reduce((acc, e) => acc + (Number(e?.fatti) || 0), 0);
   const friction = computeNodeFriction(node, sessionStats);
-  if (focusOre <= 0 && minimi <= 0 && friction.level !== FRICTION_LEVEL.OSTICO) return null;
+  const showOwnMetrics = !hideRollupMetrics;
+  if (
+    (!showOwnMetrics || (focusOre <= 0 && pagineTarget <= 0 && minimi <= 0)) &&
+    friction.level !== FRICTION_LEVEL.OSTICO
+  ) {
+    return null;
+  }
   return (
     <>
-      {focusOre > 0 && (
+      {showOwnMetrics && focusOre > 0 && (
         <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 ds-num" title="Tempo speso su questo argomento">
           <Icon name="clock" className="w-3 h-3 text-slate-500" />
           {formatHoursMinutes(focusOre)}
         </span>
       )}
-      {minimi > 0 && (
+      {showOwnMetrics && pagineTarget > 0 && (
+        <span
+          className={`inline-flex items-center gap-1 text-[11px] ds-num ${
+            pagineStudiate >= pagineTarget ? 'text-emerald-300' : pagineStudiate > 0 ? 'text-secondary' : 'text-slate-400'
+          }`}
+          title={`Pagine di teoria studiate: ${pagineStudiate} su ${pagineTarget}`}
+        >
+          {pagineStudiate}/{pagineTarget} pag.
+        </span>
+      )}
+      {showOwnMetrics && minimi > 0 && (
         <span
           className={`inline-flex items-center gap-1 text-[11px] ds-num ${svolti >= minimi ? 'text-emerald-300' : 'text-cyan-300'}`}
           title={`Esercizi svolti: ${svolti} su ${minimi}`}
@@ -484,13 +505,30 @@ export const ParentModuleCard = memo(function ParentModuleCard({
               {meta.label}
             </span>
             <DifficultyTag difficulty={node.difficulty} />
-            <NodeMicroTelemetry node={node} sessionStats={sessionStatsBySfidaId?.get?.(node.id) || null} />
+            <NodeMicroTelemetry node={node} sessionStats={sessionStatsBySfidaId?.get?.(node.id) || null} hideRollupMetrics={!!rollup} />
             {rollup && (
               <>
                 {rollup.totalFocusMinutes > 0 && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 ds-num" title="Ore Focus totali (Boss + sotto-argomenti)">
+                  <span
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-400 ds-num"
+                    title={`Ore Focus totali (Proprio ${formatHoursMinutes(rollup.ownFocusMinutes / 60)} · Sotto-argomenti ${formatHoursMinutes(rollup.childrenFocusMinutes / 60)})`}
+                  >
                     <Icon name="clock" className="w-3 h-3 text-slate-500" />
                     {formatHoursMinutes(rollup.totalFocusMinutes / 60)} tot.
+                  </span>
+                )}
+                {rollup.pagineStudioTarget > 0 && (
+                  <span
+                    className={`text-[11px] ds-num ${
+                      rollup.pagineStudiate >= rollup.pagineStudioTarget
+                        ? 'text-emerald-300'
+                        : rollup.pagineStudiate > 0
+                        ? 'text-secondary'
+                        : 'text-slate-400'
+                    }`}
+                    title="Pagine di teoria del capitolo (studiate / totali)"
+                  >
+                    {rollup.pagineStudiate}/{rollup.pagineStudioTarget} pag.
                   </span>
                 )}
                 {rollup.fontiTotali > 0 && (

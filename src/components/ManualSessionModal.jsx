@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
 import { Icon } from './Icons.jsx';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
-import { WORK_MODE, WORK_MODE_META } from '../utils/sintesiEngine.js';
-import { resolveEffectiveSources } from '../utils/nodeGraph.js';
+import { WORK_MODE, WORK_MODE_META, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
+import { directChildrenOf } from '../utils/skillTree.js';
+import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils/nodeGraph.js';
 import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
 import { computeFocusXp, DIFFICULTY, FATIGUE_STAMINA_THRESHOLD } from '../utils/xpEngine.js';
@@ -34,6 +35,9 @@ export default function ManualSessionModal({
   const [eserciziCorretti, setEserciziCorretti] = useState('');
   const [pagineFonte, setPagineFonte] = useState('');
   const [pagineAppunti, setPagineAppunti] = useState('');
+  const [pagineStudiate, setPagineStudiate] = useState('');
+  const [bossChildPages, setBossChildPages] = useState({});
+  const [bossChildWorked, setBossChildWorked] = useState({});
   const [reviewRating, setReviewRating] = useState('');
   const [errorTags, setErrorTags] = useState([]);
   const [examReminderText, setExamReminderText] = useState('');
@@ -52,6 +56,9 @@ export default function ManualSessionModal({
     setEserciziCorretti('');
     setPagineFonte('');
     setPagineAppunti('');
+    setPagineStudiate('');
+    setBossChildPages({});
+    setBossChildWorked({});
     setReviewRating('');
     setErrorTags([]);
     setExamReminderText('');
@@ -86,6 +93,25 @@ export default function ManualSessionModal({
     [selectedNode, selectedMateria]
   );
 
+  const figliBossAperti = useMemo(
+    () =>
+      selectedNode && selectedMateria
+        ? directChildrenOf(selectedNode, selectedMateria.sfide || []).filter((c) => c && c.status !== 'COMPLETED')
+        : [],
+    [selectedNode, selectedMateria]
+  );
+  const isBossSession = figliBossAperti.length > 0;
+  const selectedNodeBreakdown = useMemo(
+    () =>
+      selectedNode
+        ? nodeWorkBreakdown(selectedNode, derived.calibration, {
+            materiaId: selectedMateria?.id || null,
+            containerBoss: isBossSession
+          })
+        : null,
+    [selectedNode, derived.calibration, selectedMateria, isBossSession]
+  );
+
   const toggleErrorTag = (tagId) => {
     setErrorTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
   };
@@ -93,11 +119,17 @@ export default function ManualSessionModal({
   const handleMateriaSelect = (nextId) => {
     setMateriaId(nextId);
     setSfidaId('');
+    setPagineStudiate('');
+    setBossChildPages({});
+    setBossChildWorked({});
     setErrorTags([]);
   };
 
   const handleSfidaSelect = (nextId) => {
     setSfidaId(nextId);
+    setPagineStudiate('');
+    setBossChildPages({});
+    setBossChildWorked({});
     setErrorTags([]);
     const list = selectedMateria?.sfide || [];
     const node = list.find((s) => s.id === nextId);
@@ -115,6 +147,18 @@ export default function ManualSessionModal({
 
   const safeMinutes = Math.round(Number(minutes) || 0);
   const minutesValid = Number.isFinite(safeMinutes) && safeMinutes >= 5 && safeMinutes <= 480;
+
+  const bossAllocPreview = useMemo(() => {
+    if (!isBossSession || workMode !== WORK_MODE.STUDIO || !minutesValid) return [];
+    return allocateSessionAcrossChildren(
+      safeMinutes,
+      figliBossAperti.map((c) => ({
+        sfidaId: c.id,
+        pagineStudiate: Math.max(0, Math.round(Number(bossChildPages[c.id]) || 0)),
+        worked: !!bossChildWorked[c.id]
+      }))
+    );
+  }, [isBossSession, workMode, minutesValid, safeMinutes, figliBossAperti, bossChildPages, bossChildWorked]);
 
   const previewXp = useMemo(() => {
     if (!minutesValid) return 0;
@@ -152,6 +196,8 @@ export default function ManualSessionModal({
       errorTags: workMode === WORK_MODE.ESERCIZI && f > c ? errorTags : [],
       pagineFonte: Number(pagineFonte) || 0,
       pagineAppuntiProdotte: Number(pagineAppunti) || 0,
+      pagineStudiate: !isBossSession && workMode === WORK_MODE.STUDIO ? Math.max(0, Math.round(Number(pagineStudiate) || 0)) : 0,
+      bossAllocations: isBossSession && workMode === WORK_MODE.STUDIO && bossAllocPreview.length > 0 ? bossAllocPreview : null,
       sourceOwnerId: workMode === WORK_MODE.SINTESI ? effectiveSrc?.owner?.id || null : null,
       examReminderText: selectedNode ? examReminderText.trim() : '',
       reviewRating: reviewRating || null,
@@ -281,6 +327,110 @@ export default function ManualSessionModal({
             className={INPUT_SM}
           />
         </div>
+
+        {workMode === WORK_MODE.STUDIO && selectedNode && (isBossSession || (selectedNodeBreakdown && selectedNodeBreakdown.pagineStudioTarget > 0)) && (
+          <div className="ds-well p-3 space-y-2.5">
+            {isBossSession ? (
+              <>
+                <p className="text-xs text-slate-300 font-medium">Ripartisci sui sotto-argomenti del capitolo</p>
+                <div className="space-y-2 max-h-48 overflow-y-auto af-scroll pr-1">
+                  {figliBossAperti.map((child) => {
+                    const bChild = nodeWorkBreakdown(child, derived.calibration, { materiaId: selectedMateria?.id || null });
+                    const tot = bChild.pagineStudioTarget;
+                    const fatte = bChild.pagineStudiate;
+                    const restano = bChild.pagineStudioResidue;
+                    const worked = !!bossChildWorked[child.id] || Math.round(Number(bossChildPages[child.id]) || 0) > 0;
+                    return (
+                      <div key={child.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-medium text-slate-200 truncate">{child.nome}</p>
+                          <p className="text-[11px] text-slate-500 ds-num">
+                            {tot > 0 ? `${fatte}/${tot} pag.` : 'senza pagine'}
+                          </p>
+                        </div>
+                        {tot > 0 ? (
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <input
+                              type="number"
+                              min={0}
+                              max={restano || undefined}
+                              value={bossChildPages[child.id] ?? ''}
+                              disabled={restano === 0}
+                              placeholder="0"
+                              onChange={(e) => setBossChildPages((prev) => ({ ...prev, [child.id]: e.target.value }))}
+                              className={`${INPUT_SM} !w-16 text-right ds-num`}
+                            />
+                            {restano > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }))}
+                                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:text-secondary"
+                              >
+                                Tutte
+                              </button>
+                            )}
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setBossChildWorked((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
+                            className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                              worked ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold' : 'border-line bg-surface text-slate-400'
+                            }`}
+                          >
+                            {worked ? 'Lavorato' : 'Ci ho lavorato'}
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {bossAllocPreview.length > 0 && (
+                  <p className="text-[11px] text-secondary ds-num">
+                    Ripartizione:{' '}
+                    {bossAllocPreview
+                      .map((a) => {
+                        const c = figliBossAperti.find((x) => x.id === a.sfidaId);
+                        return `${c?.nome || a.sfidaId} ${a.minutes}′${a.pagineStudiate > 0 ? ` (+${a.pagineStudiate}p)` : ''}`;
+                      })
+                      .join(' · ')}
+                  </p>
+                )}
+              </>
+            ) : (
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 flex-1">
+                  <label htmlFor="af-manual-studio-pg" className={`${LABEL} !mb-0`}>Pagine di teoria studiate (opz.)</label>
+                  <p className="text-[11px] text-slate-500 ds-num mt-0.5">
+                    {selectedNodeBreakdown.pagineStudiate}/{selectedNodeBreakdown.pagineStudioTarget} pag. già studiate
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <input
+                    id="af-manual-studio-pg"
+                    type="number"
+                    min={0}
+                    max={selectedNodeBreakdown.pagineStudioResidue || undefined}
+                    value={pagineStudiate}
+                    disabled={selectedNodeBreakdown.pagineStudioResidue === 0}
+                    onChange={(e) => setPagineStudiate(e.target.value)}
+                    placeholder="0"
+                    className={`${INPUT_SM} !w-20 text-right ds-num`}
+                  />
+                  {selectedNodeBreakdown.pagineStudioResidue > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPagineStudiate(String(selectedNodeBreakdown.pagineStudioResidue))}
+                      className="rounded-md border border-secondary/40 bg-secondary/10 px-2 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 ds-num"
+                    >
+                      Tutte
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {workMode === WORK_MODE.ESERCIZI && selectedNode && (
           <div className="ds-well p-3 space-y-2.5">

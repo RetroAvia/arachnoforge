@@ -19,7 +19,7 @@
 // =====================================================================
 // V47 — Sincronizzato automaticamente da vite.config.js a ogni build
 // con la versione di package.json, così ogni rilascio rinnova le cache.
-const VERSION = 'af-v47.0.0';
+const VERSION = 'af-v48.0.0';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 

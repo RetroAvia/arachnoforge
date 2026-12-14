@@ -118,8 +118,16 @@ export function pickNode(materia, modo, todayKey = todayDateOnlyKey()) {
     if (conGap[0]) return conGap[0];
     return pool[0] || null;
   }
-  const avviato = pronti.find((s) => Number(s.focusMinutesStudio) > 0 || (Number(s.focusMinutes) > 0 && !(Number(s.focusMinutesSintesi) > 0)));
-  return avviato || pronti[0] || liberi[0] || null;
+  const isStarted = (s) =>
+    Number(s.pagineStudiate) > 0 ||
+    Number(s.focusMinutesStudio) > 0 ||
+    (Number(s.focusMinutes) > 0 && !(Number(s.focusMinutesSintesi) > 0));
+  const hasRemainingPages = (s) => {
+    const tot = Number(s.pagineAppunti) || Number(s.pagine) || 0;
+    return tot === 0 || (Number(s.pagineStudiate) || 0) < tot;
+  };
+  const avviato = pronti.find((s) => isStarted(s) && hasRemainingPages(s)) || pronti.find(isStarted);
+  return avviato || pronti.find(hasRemainingPages) || pronti[0] || liberi[0] || null;
 }
 
 /** Un argomento indicato da K.A.R.E.N. è ancora lavorabile in quel modo? */

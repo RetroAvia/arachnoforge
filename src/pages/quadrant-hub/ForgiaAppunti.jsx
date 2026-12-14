@@ -439,6 +439,14 @@ export function NodeWorkSummary({ sfida, calibration }) {
           )}
         </span>
       </div>
+      {b.pagineStudioTarget > 0 && (
+        <div className="flex items-center justify-between gap-2 text-sm">
+          <span className="text-slate-400">Pagine studiate</span>
+          <span className="ds-num text-secondary">
+            {b.pagineStudiate}/{b.pagineStudioTarget} ({b.pagineStudioPct}%)
+          </span>
+        </div>
+      )}
       <div className="flex items-center justify-between gap-2 text-sm">
         <span className="text-slate-400">Studio residuo</span>
         <span className="ds-num text-secondary">{oreLabel(b.oreStudioResidueNette)}</span>

@@ -209,8 +209,19 @@ export function handleCompleteSfida(state, action) {
       : Number.isFinite(Number(target.oreEffettiveStudio)) && Number(target.oreEffettiveStudio) > 0
       ? Number(target.oreEffettiveStudio)
       : null;
+  const appuntiTarget = Math.max(Math.round(Number(target.pagineAppunti) || 0), Math.round(Number(target.pagine) || 0));
   const completedSfide = materia.sfide.map((s) =>
-    s.id === sfidaId ? { ...pulito, oreEffettiveStudio, xpAwarded: xpGain, xpAwardedAt: now } : s
+    s.id === sfidaId
+      ? {
+          ...pulito,
+          oreEffettiveStudio,
+          ...(appuntiTarget > 0
+            ? { pagineStudiate: Math.max(Math.round(Number(target.pagineStudiate) || 0), appuntiTarget) }
+            : {}),
+          xpAwarded: xpGain,
+          xpAwardedAt: now
+        }
+      : s
   );
   const firstReviewDate = pulito.nextReviewDate;
 

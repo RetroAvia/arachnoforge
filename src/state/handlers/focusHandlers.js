@@ -20,6 +20,7 @@ import {
 import { computeSkillEffects } from '../../data/techTree.js';
 import { REVIEW_RATING } from '../../utils/spiderSense.js';
 import { WORK_MODE, isWorkMode, applySintesiProgress } from '../../utils/sintesiEngine.js';
+import { allocateSessionAcrossChildren } from '../../utils/nodeGraph.js';
 import { nowIso, getDateKey } from '../../utils/dateUtils.js';
 import { QUEST_EVENTS } from '../../utils/dailyPatrol.js';
 import { isMaxCarnageActive } from '../../utils/maxCarnage.js';
@@ -56,6 +57,7 @@ export function handleFocusCompleted(state, action) {
   const workMode = isWorkMode(p.workMode) ? p.workMode : null;
   let pagineFonte = Math.max(0, Math.round(Number(p.pagineFonte) || 0));
   const pagineAppuntiProdotte = workMode === WORK_MODE.SINTESI ? Math.max(0, Math.round(Number(p.pagineAppuntiProdotte) || 0)) : 0;
+  const pagineStudiate = workMode === WORK_MODE.STUDIO ? Math.max(0, Math.round(Number(p.pagineStudiate) || 0)) : 0;
   const eserciziFatti = workMode === WORK_MODE.ESERCIZI ? Math.max(0, Math.min(200, Math.round(Number(p.eserciziFatti) || 0))) : 0;
   const eserciziCorretti = Math.max(0, Math.min(eserciziFatti, Math.round(Number(p.eserciziCorretti) || 0)));
   const cleanErrorTags = workMode === WORK_MODE.ESERCIZI && eserciziCorretti < eserciziFatti ? sanitizeErrorTagsList(p.errorTags) : [];
@@ -65,6 +67,26 @@ export function handleFocusCompleted(state, action) {
 
   const materia = materiaId ? findMateria(state, materiaId) : null;
   const targetNode = materia && sfidaId ? materia.sfide.find((s) => s.id === sfidaId) : null;
+  const sfidaIdSet = new Set((materia?.sfide || []).filter(Boolean).map((s) => s.id));
+  const validBossAllocInputs =
+    materia && Array.isArray(p.bossAllocations) && p.bossAllocations.length > 0
+      ? p.bossAllocations.filter((a) => a && sfidaIdSet.has(a.sfidaId))
+      : [];
+  const allocated = validBossAllocInputs.length > 0 ? allocateSessionAcrossChildren(focusMinutes, validBossAllocInputs) : [];
+  const totalPagineStudiate =
+    allocated.length > 0
+      ? allocated.reduce((acc, a) => acc + (workMode === WORK_MODE.STUDIO ? a.pagineStudiate : 0), 0)
+      : pagineStudiate;
+  const nextPagineStudiate = (s, delta) => {
+    if (delta <= 0) return Number(s.pagineStudiate) || 0;
+    const cur = Math.max(0, Math.round(Number(s.pagineStudiate) || 0));
+    const target = Math.max(
+      Math.round(Number(s.pagineAppunti) || 0),
+      Math.round(Number(s.pagine) || 0),
+      Math.round(Number(s.pagineAppuntiPreviste) || 0)
+    );
+    return target > 0 ? Math.min(target, cur + delta) : cur + delta;
+  };
   // V46 — Se il sotto-argomento usa le fonti del Boss padre (`sourceOwnerId`),
   // le pagine snellite/prodotte aggiornano il Boss mantenendo i minuti Focus sul figlio.
   const sourceOwnerId =
@@ -155,6 +177,16 @@ export function handleFocusCompleted(state, action) {
     pagineFonte,
     pagineFontePerTipo: Object.keys(pagineFontePerTipo).length > 0 ? pagineFontePerTipo : null,
     pagineAppuntiProdotte,
+    pagineStudiate: totalPagineStudiate,
+    ...(allocated.length > 0
+      ? {
+          allocations: allocated.map(({ sfidaId: id, minutes: m, pagineStudiate: pg }) => ({
+            sfidaId: id,
+            minutes: m,
+            pagineStudiate: workMode === WORK_MODE.STUDIO ? pg : 0
+          }))
+        }
+      : {}),
     eserciziFatti,
     eserciziCorretti,
     tecnica,
@@ -162,7 +194,50 @@ export function handleFocusCompleted(state, action) {
   });
 
   let nextState = { ...state, profile, starLog };
-  if (materia && targetNode) {
+  if (materia && allocated.length > 0) {
+    const reminderEntry = reminderText
+      ? {
+          id: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          text: reminderText,
+          createdAt: nowIso(),
+          pinned: true,
+          done: false
+        }
+      : null;
+    const allocById = new Map(allocated.map((a) => [a.sfidaId, a]));
+    const reminderTargetId = targetNode ? targetNode.id : allocated[0].sfidaId;
+
+    nextState = updateMateriaSfide(nextState, materiaId, (sfide) =>
+      sfide.map((s) => {
+        const alloc = allocById.get(s.id);
+        if (!alloc) {
+          if (reminderEntry && s.id === reminderTargetId) {
+            return { ...s, examReminders: appendCapped(s.examReminders, reminderEntry, 30) };
+          }
+          return s;
+        }
+        const mins = alloc.minutes;
+        const aggiornato = {
+          ...s,
+          focusMinutes: (Number(s.focusMinutes) || 0) + mins,
+          focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? mins : 0),
+          focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? mins : 0),
+          minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? mins : 0),
+          minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? mins : 0),
+          ...(workMode === WORK_MODE.STUDIO && alloc.pagineStudiate > 0
+            ? { pagineStudiate: nextPagineStudiate(s, alloc.pagineStudiate) }
+            : {})
+        };
+        if (tecnica) {
+          aggiornato.tecniche = appendCapped(s.tecniche, { at: key, tecnica, minuti: mins, modo: workMode }, MAX_TECNICHE_PER_NODO);
+        }
+        if (reminderEntry && s.id === reminderTargetId) {
+          aggiornato.examReminders = appendCapped(s.examReminders, reminderEntry, 30);
+        }
+        return aggiornato;
+      })
+    );
+  } else if (materia && targetNode) {
     const reminderEntry = reminderText
       ? {
           id: `rem_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -182,7 +257,10 @@ export function handleFocusCompleted(state, action) {
             focusMinutesSintesi: (Number(s.focusMinutesSintesi) || 0) + (workMode === WORK_MODE.SINTESI ? focusMinutes : 0),
             focusMinutesStudio: (Number(s.focusMinutesStudio) || 0) + (workMode === WORK_MODE.STUDIO ? focusMinutes : 0),
             minutiEsercizi: (Number(s.minutiEsercizi) || 0) + (workMode === WORK_MODE.ESERCIZI ? focusMinutes : 0),
-            minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0)
+            minutiRipasso: (Number(s.minutiRipasso) || 0) + (workMode === WORK_MODE.RIPASSO ? focusMinutes : 0),
+            ...(workMode === WORK_MODE.STUDIO && pagineStudiate > 0
+              ? { pagineStudiate: nextPagineStudiate(s, pagineStudiate) }
+              : {})
           };
           if (tecnica) {
             aggiornato.tecniche = appendCapped(s.tecniche, { at: key, tecnica, minuti: focusMinutes, modo: workMode }, MAX_TECNICHE_PER_NODO);
@@ -248,6 +326,23 @@ export function handleFocusCompleted(state, action) {
   }
   if (workMode === WORK_MODE.ESERCIZI && eserciziFatti > 0) {
     combatLog = pushLog(combatLog, `Esercizi${targetNode ? ` su "${targetNode.nome}"` : ''}: ${eserciziCorretti}/${eserciziFatti} corretti.`, 'SYSTEM');
+  }
+  if (allocated.length > 0 && materia) {
+    const byId = new Map((materia.sfide || []).map((s) => [s.id, s.nome]));
+    const summary = allocated
+      .map((a) => `${byId.get(a.sfidaId) || a.sfidaId}: ${a.minutes}′${workMode === WORK_MODE.STUDIO && a.pagineStudiate > 0 ? ` (+${a.pagineStudiate} pag.)` : ''}`)
+      .join(' · ');
+    combatLog = pushLog(
+      combatLog,
+      `Ripartizione capitolo${targetNode ? ` "${targetNode.nome}"` : ''}: ${summary}.`,
+      'SYSTEM'
+    );
+  } else if (workMode === WORK_MODE.STUDIO && targetNode && pagineStudiate > 0) {
+    combatLog = pushLog(
+      combatLog,
+      `Teoria — "${targetNode.nome}": +${pagineStudiate} ${pagineStudiate === 1 ? 'pagina studiata' : 'pagine studiate'}.`,
+      'SYSTEM'
+    );
   }
   if (p.recovered) {
     combatLog = pushLog(

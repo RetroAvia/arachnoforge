@@ -30,6 +30,7 @@ export default function FocusZenOverlay({
   onFinishAndSave,
   onQuickExercise,
   onQuickPage,
+  onQuickStudyPage,
   onAddReminder
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
@@ -109,6 +110,10 @@ export default function FocusZenOverlay({
     return effectiveSrc.fonti.find((f) => f && f.id && Math.max(0, Number(f.pagine) || 0) > Math.max(0, Number(f.pagineFatte) || 0)) || null;
   }, [effectiveSrc]);
 
+  const studyTarget = Math.max(0, Math.round(Number(sfida?.pagineAppunti || sfida?.pagine) || 0));
+  const studyDone =
+    sfida?.status === 'COMPLETED' ? studyTarget : Math.min(studyTarget, Math.max(0, Math.round(Number(sfida?.pagineStudiate) || 0)));
+
   const pinnedNodeReminders = useMemo(() => {
     if (!sfida || !Array.isArray(sfida.examReminders)) return [];
     return sfida.examReminders.filter((r) => r && !r.done && r.pinned).slice(0, 5);
@@ -162,6 +167,14 @@ export default function FocusZenOverlay({
                 Fonti dal capitolo {effectiveSrc.owner.nome}:{' '}
                 <strong className="text-slate-200 ds-num">
                   {effectiveSrc.fatte}/{effectiveSrc.totali} pag.
+                </strong>
+              </p>
+            )}
+            {studyTarget > 0 && (
+              <p className="text-xs text-slate-400">
+                Teoria:{' '}
+                <strong className="text-secondary ds-num">
+                  {studyDone}/{studyTarget} pag.
                 </strong>
               </p>
             )}
@@ -225,6 +238,19 @@ export default function FocusZenOverlay({
                 >
                   <Icon name="flask" className="w-4 h-4 text-accent" />
                   +1 Pagina snellita
+                </button>
+              )}
+              {onQuickStudyPage && studyTarget > 0 && studyDone < studyTarget && !openFonte && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onQuickStudyPage();
+                    flash('+1 pagina studiata');
+                  }}
+                  className={`${BTN_GHOST} !min-h-[44px]`}
+                >
+                  <Icon name="book" className="w-4 h-4 text-secondary" />
+                  +1 Pagina studiata ({studyDone}/{studyTarget})
                 </button>
               )}
               <button

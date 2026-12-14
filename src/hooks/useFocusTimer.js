@@ -722,10 +722,15 @@ export function useFocusTimer({
           workMode: forgia?.workMode || null,
           pagineFonte: forgia?.pagineFonte || 0,
           pagineFontePer: forgia?.pagineFontePer || null,
+          sourceOwnerId: forgia?.sourceOwnerId || null,
           pagineAppuntiProdotte: forgia?.pagineAppuntiProdotte || 0,
-          // V42 — esercizi svolti (modo Esercizi) e giudizio del ripasso (modo Ripasso).
+          pagineStudiate: forgia?.pagineStudiate || 0,
+          bossAllocations: Array.isArray(forgia?.bossAllocations) ? forgia.bossAllocations : null,
+          // V42/V46 — esercizi svolti, errorTags, nota d'esame e giudizio del ripasso.
           eserciziFatti: forgia?.eserciziFatti || 0,
           eserciziCorretti: forgia?.eserciziCorretti || 0,
+          errorTags: Array.isArray(forgia?.errorTags) ? forgia.errorTags : [],
+          examReminderText: forgia?.examReminderText || '',
           reviewRating: forgia?.reviewRating || null,
           // V43 — la tecnica usata e quella consigliata (memoria delle tecniche).
           tecnica: forgia?.tecnica || null,

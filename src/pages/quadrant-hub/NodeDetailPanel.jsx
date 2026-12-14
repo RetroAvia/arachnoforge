@@ -65,6 +65,7 @@ export default function NodeDetailPanel({
   onRequestDelete,
   // V46 actions
   onUpdateInheritedFonti,
+  onUpdateStudyPages,
   onTransferBossResources,
   onToggleBossCountOwnStudio,
   onLinkRelatedNode,
@@ -155,6 +156,10 @@ export default function NodeDetailPanel({
   );
   const exTarget = Math.max(0, Math.round(Number(node.eserciziMinimi) || 0));
   const underTarget = exTarget > 0 && exDone < exTarget;
+  const studyTarget = Math.max(0, Math.round(Number(node.pagineAppunti || node.pagine) || 0));
+  const studyDone = isDone ? studyTarget : Math.min(studyTarget, Math.max(0, Math.round(Number(node.pagineStudiate) || 0)));
+  const studyPct = studyTarget > 0 ? Math.round((studyDone / studyTarget) * 100) : 0;
+  const nextPendingChild = useMemo(() => ownChildren.find((c) => c && c.status !== 'COMPLETED') || null, [ownChildren]);
 
   // --- MODALITÀ MODIFICA ---
   if (nodeEditMode) {
@@ -510,6 +515,59 @@ export default function NodeDetailPanel({
             </div>
           )}
 
+          {/* Avanzamento rapido pagine di teoria studiate (nodi foglia aperti con pagine) */}
+          {!isBoss && !isDone && studyTarget > 0 && onUpdateStudyPages && (
+            <div className="ds-well px-3.5 py-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-300 font-medium flex items-center gap-1.5">
+                  <Icon name="book" className="w-3.5 h-3.5 text-secondary" />
+                  Avanzamento teoria
+                </span>
+                <span className="ds-num text-secondary font-semibold">
+                  {studyDone}/{studyTarget} pag. ({studyPct}%)
+                </span>
+              </div>
+              <div className="ds-progress !h-1.5">
+                <span className={studyDone >= studyTarget ? 'bg-emerald-400' : 'bg-secondary'} style={{ width: `${studyPct}%` }} />
+              </div>
+              <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  disabled={studyDone <= 0}
+                  onClick={() => onUpdateStudyPages(node.id, Math.max(0, studyDone - 1))}
+                  className={`${BTN_GHOST} ${BTN_SM} !px-2`}
+                >
+                  -1
+                </button>
+                <button
+                  type="button"
+                  disabled={studyDone >= studyTarget}
+                  onClick={() => onUpdateStudyPages(node.id, Math.min(studyTarget, studyDone + 1))}
+                  className={`${BTN_GHOST} ${BTN_SM} !px-2`}
+                >
+                  +1 pag.
+                </button>
+                <button
+                  type="button"
+                  disabled={studyDone >= studyTarget}
+                  onClick={() => onUpdateStudyPages(node.id, Math.min(studyTarget, studyDone + 5))}
+                  className={`${BTN_GHOST} ${BTN_SM} !px-2`}
+                >
+                  +5 pag.
+                </button>
+                {studyDone < studyTarget && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateStudyPages(node.id, studyTarget)}
+                    className={`${BTN_SECONDARY} ${BTN_SM} !px-2.5`}
+                  >
+                    Tutte
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Azioni principali Focus / Completa */}
           {canComplete && (
             <div className="space-y-2">
@@ -537,12 +595,23 @@ export default function NodeDetailPanel({
                 </p>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {canFocus ? startFocusButton(null) : <span />}
+                {canFocus
+                  ? startFocusButton(
+                      null,
+                      nextPendingChild ? nextPendingChild.id : node.id,
+                      nextPendingChild ? `Focus: ${nextPendingChild.nome}` : 'Avvia Focus'
+                    )
+                  : <span />}
                 <button type="button" onClick={onBossLockedAttempt} aria-disabled="true" className={`${BTN_SUCCESS} opacity-40`}>
                   <Icon name="lock" className="w-4 h-4" />
                   Completa argomento
                 </button>
               </div>
+              {canFocus && nextPendingChild && (
+                <div className="flex justify-start">
+                  {startFocusButton(null, node.id, 'Focus capitolo intero')}
+                </div>
+              )}
             </div>
           )}
 

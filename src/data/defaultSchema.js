@@ -519,6 +519,19 @@ function migrateSfida(raw, index, arr, { isPreV14 = false } = {}) {
         : Number.isFinite(raw.pagine) && raw.pagine > 0
         ? Math.round(raw.pagine)
         : 0,
+    // V48 — Pagine di teoria già studiate sul nodo (output reale di STUDIO).
+    pagineStudiate: (() => {
+      if (raw.pagineStudiate != null && Number.isFinite(Number(raw.pagineStudiate)) && Number(raw.pagineStudiate) > 0) {
+        return Math.round(Number(raw.pagineStudiate));
+      }
+      const appunti =
+        Number.isFinite(raw.pagineAppunti) && raw.pagineAppunti > 0
+          ? Math.round(raw.pagineAppunti)
+          : Number.isFinite(raw.pagine) && raw.pagine > 0
+          ? Math.round(raw.pagine)
+          : 0;
+      return status === PERSISTED_STATUS.COMPLETED && appunti > 0 ? appunti : 0;
+    })(),
     // Sintesi dichiarata chiusa a mano: serve per i casi in cui non
     // snellirai davvero TUTTE le pagine dichiarate (metà libro era
     // ripasso, tre capitoli non sono in programma) e il nodo resterebbe

@@ -642,7 +642,9 @@ export default function MissionControl() {
     const nodoDaChiudere =
       forgia && forgia.sfidaId !== undefined ? forgia.sfidaId || null : timer.pendingFocusSfidaId;
     timer.endFocusSession(quality, forgia);
-    if (forgia?.completaNodo && materiaDaChiudere && nodoDaChiudere) {
+    if (materiaDaChiudere && Array.isArray(forgia?.completeSfidaIds) && forgia.completeSfidaIds.length > 0) {
+      forgia.completeSfidaIds.forEach((id) => actions.completeSfida(materiaDaChiudere, id));
+    } else if (forgia?.completaNodo && materiaDaChiudere && nodoDaChiudere) {
       actions.completeSfida(materiaDaChiudere, nodoDaChiudere);
     }
     setDebriefOpen(false);
@@ -1640,6 +1642,15 @@ export default function MissionControl() {
         }}
         onQuickExercise={() => {
           if (activeMateria && activeSfida) actions.logEsercizi(activeMateria.id, activeSfida.id, 1, 1, []);
+        }}
+        onQuickStudyPage={() => {
+          if (!activeMateria || !activeSfida) return;
+          const tot = Math.max(0, Math.round(Number(activeSfida.pagineAppunti || activeSfida.pagine) || 0));
+          const cur = Math.max(0, Math.round(Number(activeSfida.pagineStudiate) || 0));
+          if (tot > 0 && cur >= tot) return;
+          actions.updateSfida(activeMateria.id, activeSfida.id, {
+            pagineStudiate: tot > 0 ? Math.min(tot, cur + 1) : cur + 1
+          });
         }}
         onQuickPage={(ownerId, ownerFonti, fonteId) => {
           if (!activeMateria || !activeSfida) return;
