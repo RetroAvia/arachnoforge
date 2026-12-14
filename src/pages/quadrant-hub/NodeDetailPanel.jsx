@@ -3,10 +3,10 @@ import { Icon } from '../../components/Icons.jsx';
 import Dropdown from '../../components/Dropdown.jsx';
 import MathText from '../../components/MathText.jsx';
 import { deriveNodeStatus, NODE_STATUS, isDescendant, directChildrenOf } from '../../utils/skillTree.js';
-import { formatDateOnlyHuman, daysUntilDateOnly } from '../../utils/dateUtils.js';
+import { formatDateOnlyHuman, daysUntilDateOnly, daysBetweenDateKeys, todayDateOnlyKey } from '../../utils/dateUtils.js';
 import { pagineLabel } from '../../utils/format.js';
 import { DIFFICULTY_META } from '../../utils/xpEngine.js';
-import { REVIEW_RATING_META, reviewLoadByDate } from '../../utils/spiderSense.js';
+import { REVIEW_RATING_META, reviewLoadByDate, computeInitialReview } from '../../utils/spiderSense.js';
 import { FONTE_TIPO_META } from '../../utils/sintesiEngine.js';
 import {
   resolveEffectiveSources,
@@ -632,6 +632,29 @@ export default function NodeDetailPanel({
                   </button>
                 )}
               </div>
+              {studyDone >= studyTarget && (() => {
+                const todayKey = todayDateOnlyKey();
+                const preview = computeInitialReview(planningDate, {
+                  sfida: node,
+                  todayKey,
+                  load: reviewLoadByDate(selectedSfide, node.id)
+                });
+                const days = Math.max(1, daysBetweenDateKeys(todayKey, preview.nextReviewDate) ?? 1);
+                return (
+                  <div className="rounded-lg border border-emerald-400/30 bg-emerald-500/[0.07] px-3 py-2 flex items-center justify-between gap-2.5 flex-wrap">
+                    <span className="text-xs text-emerald-200 leading-relaxed min-w-0 flex-1">
+                      Hai studiato tutte le {studyTarget} pagine: chiudi la prima passata per attivare i ripassi Spider-Sense (1° ripasso {days <= 1 ? 'domani' : `fra ${days} gg`}).
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onAttemptComplete(node)}
+                      className={`${BTN_SUCCESS} ${BTN_SM} shrink-0`}
+                    >
+                      Avvia ripassi (Completa)
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           )}
 

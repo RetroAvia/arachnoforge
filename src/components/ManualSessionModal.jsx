@@ -3,12 +3,13 @@ import Modal from './Modal.jsx';
 import { Icon } from './Icons.jsx';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { WORK_MODE, WORK_MODE_META, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
-import { directChildrenOf } from '../utils/skillTree.js';
+import { directChildrenOf, deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils/nodeGraph.js';
 import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
-import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
+import { REVIEW_RATING, REVIEW_RATING_META, computeInitialReview, reviewLoadByDate } from '../utils/spiderSense.js';
+import { planningExamDate } from '../utils/appelli.js';
 import { computeFocusXp, DIFFICULTY, FATIGUE_STAMINA_THRESHOLD } from '../utils/xpEngine.js';
-import { todayDateOnlyKey, formatDateOnlyHuman } from '../utils/dateUtils.js';
+import { todayDateOnlyKey, formatDateOnlyHuman, daysBetweenDateKeys } from '../utils/dateUtils.js';
 import { formatInt } from '../utils/format.js';
 import { BTN_PRIMARY, BTN_GHOST, INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
 
@@ -38,6 +39,8 @@ export default function ManualSessionModal({
   const [pagineStudiate, setPagineStudiate] = useState('');
   const [bossChildPages, setBossChildPages] = useState({});
   const [bossChildWorked, setBossChildWorked] = useState({});
+  const [bossChildComplete, setBossChildComplete] = useState({});
+  const [completaNodo, setCompletaNodo] = useState(false);
   const [reviewRating, setReviewRating] = useState('');
   const [errorTags, setErrorTags] = useState([]);
   const [examReminderText, setExamReminderText] = useState('');
@@ -59,6 +62,8 @@ export default function ManualSessionModal({
     setPagineStudiate('');
     setBossChildPages({});
     setBossChildWorked({});
+    setBossChildComplete({});
+    setCompletaNodo(false);
     setReviewRating('');
     setErrorTags([]);
     setExamReminderText('');
@@ -122,6 +127,8 @@ export default function ManualSessionModal({
     setPagineStudiate('');
     setBossChildPages({});
     setBossChildWorked({});
+    setBossChildComplete({});
+    setCompletaNodo(false);
     setErrorTags([]);
   };
 
@@ -130,6 +137,8 @@ export default function ManualSessionModal({
     setPagineStudiate('');
     setBossChildPages({});
     setBossChildWorked({});
+    setBossChildComplete({});
+    setCompletaNodo(false);
     setErrorTags([]);
     const list = selectedMateria?.sfide || [];
     const node = list.find((s) => s.id === nextId);
@@ -148,6 +157,28 @@ export default function ManualSessionModal({
   const safeMinutes = Math.round(Number(minutes) || 0);
   const minutesValid = Number.isFinite(safeMinutes) && safeMinutes >= 5 && safeMinutes <= 480;
 
+  const selectedNodeStatus = useMemo(
+    () => (selectedNode && selectedMateria ? deriveNodeStatus(selectedNode, selectedMateria.sfide || []) : null),
+    [selectedNode, selectedMateria]
+  );
+  const canCompleteSelectedLeaf =
+    !isBossSession &&
+    !!selectedNode &&
+    (selectedNodeStatus === NODE_STATUS.AVAILABLE || selectedNodeStatus === NODE_STATUS.IN_PROGRESS);
+  const firstReviewDaysLeaf = useMemo(() => {
+    if (!canCompleteSelectedLeaf || !selectedMateria) return null;
+    try {
+      const sched = computeInitialReview(planningExamDate(selectedMateria), {
+        sfida: selectedNode,
+        todayKey,
+        load: reviewLoadByDate(selectedMateria.sfide || [], selectedNode.id)
+      });
+      return Math.max(1, daysBetweenDateKeys(todayKey, sched.nextReviewDate) ?? 1);
+    } catch {
+      return null;
+    }
+  }, [canCompleteSelectedLeaf, selectedMateria, selectedNode, todayKey]);
+
   const bossAllocPreview = useMemo(() => {
     if (!isBossSession || workMode !== WORK_MODE.STUDIO || !minutesValid) return [];
     return allocateSessionAcrossChildren(
@@ -155,10 +186,11 @@ export default function ManualSessionModal({
       figliBossAperti.map((c) => ({
         sfidaId: c.id,
         pagineStudiate: Math.max(0, Math.round(Number(bossChildPages[c.id]) || 0)),
-        worked: !!bossChildWorked[c.id]
+        worked: !!bossChildWorked[c.id],
+        complete: !!bossChildComplete[c.id]
       }))
     );
-  }, [isBossSession, workMode, minutesValid, safeMinutes, figliBossAperti, bossChildPages, bossChildWorked]);
+  }, [isBossSession, workMode, minutesValid, safeMinutes, figliBossAperti, bossChildPages, bossChildWorked, bossChildComplete]);
 
   const previewXp = useMemo(() => {
     if (!minutesValid) return 0;
@@ -203,6 +235,15 @@ export default function ManualSessionModal({
       reviewRating: reviewRating || null,
       nota
     });
+    if (selectedMateria && workMode === WORK_MODE.STUDIO) {
+      if (isBossSession && bossAllocPreview.length > 0) {
+        bossAllocPreview
+          .filter((a) => bossChildComplete[a.sfidaId])
+          .forEach((a) => actions.completeSfida(selectedMateria.id, a.sfidaId));
+      } else if (canCompleteSelectedLeaf && completaNodo && selectedNode) {
+        actions.completeSfida(selectedMateria.id, selectedNode.id);
+      }
+    }
     onClose();
   };
 
@@ -339,47 +380,87 @@ export default function ManualSessionModal({
                     const tot = bChild.pagineStudioTarget;
                     const fatte = bChild.pagineStudiate;
                     const restano = bChild.pagineStudioResidue;
-                    const worked = !!bossChildWorked[child.id] || Math.round(Number(bossChildPages[child.id]) || 0) > 0;
+                    const oggiPag = Math.max(0, Math.round(Number(bossChildPages[child.id]) || 0));
+                    const worked = !!bossChildWorked[child.id] || oggiPag > 0;
+                    const canMarkDone = tot > 0 ? fatte + oggiPag >= tot : worked;
+                    const doneChecked = !!bossChildComplete[child.id];
                     return (
-                      <div key={child.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5">
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium text-slate-200 truncate">{child.nome}</p>
-                          <p className="text-[11px] text-slate-500 ds-num">
-                            {tot > 0 ? `${fatte}/${tot} pag.` : 'senza pagine'}
-                          </p>
-                        </div>
-                        {tot > 0 ? (
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <input
-                              type="number"
-                              min={0}
-                              max={restano || undefined}
-                              value={bossChildPages[child.id] ?? ''}
-                              disabled={restano === 0}
-                              placeholder="0"
-                              onChange={(e) => setBossChildPages((prev) => ({ ...prev, [child.id]: e.target.value }))}
-                              className={`${INPUT_SM} !w-16 text-right ds-num`}
-                            />
-                            {restano > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }))}
-                                className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:text-secondary"
-                              >
-                                Tutte
-                              </button>
-                            )}
+                      <div key={child.id} className="rounded-lg border border-line bg-panel px-2.5 py-1.5 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs font-medium text-slate-200 truncate">{child.nome}</p>
+                            <p className="text-[11px] text-slate-500 ds-num">
+                              {tot > 0 ? `${fatte}/${tot} pag.` : 'senza pagine'}
+                            </p>
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setBossChildWorked((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
-                            className={`rounded-full border px-2 py-0.5 text-[11px] ${
-                              worked ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold' : 'border-line bg-surface text-slate-400'
-                            }`}
-                          >
-                            {worked ? 'Lavorato' : 'Ci ho lavorato'}
-                          </button>
+                          {tot > 0 ? (
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <input
+                                type="number"
+                                min={0}
+                                max={restano || undefined}
+                                value={bossChildPages[child.id] ?? ''}
+                                disabled={restano === 0}
+                                placeholder="0"
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  const pg = Math.max(0, Math.round(Number(v) || 0));
+                                  setBossChildPages((prev) => ({ ...prev, [child.id]: v }));
+                                  if (pg === 0) {
+                                    setBossChildComplete((prev) => ({ ...prev, [child.id]: false }));
+                                  } else if (fatte + pg >= tot) {
+                                    setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
+                                  }
+                                }}
+                                className={`${INPUT_SM} !w-16 text-right ds-num`}
+                              />
+                              {restano > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }));
+                                    setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
+                                  }}
+                                  className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:text-secondary"
+                                >
+                                  Tutte
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBossChildWorked((prev) => {
+                                  const next = !prev[child.id];
+                                  if (!next) setBossChildComplete((cPrev) => ({ ...cPrev, [child.id]: false }));
+                                  return { ...prev, [child.id]: next };
+                                });
+                              }}
+                              className={`rounded-full border px-2 py-0.5 text-[11px] ${
+                                worked ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold' : 'border-line bg-surface text-slate-400'
+                              }`}
+                            >
+                              {worked ? 'Lavorato' : 'Ci ho lavorato'}
+                            </button>
+                          )}
+                        </div>
+                        {canMarkDone && (
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              aria-pressed={doneChecked}
+                              onClick={() => setBossChildComplete((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                                doneChecked
+                                  ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 font-semibold'
+                                  : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              <Icon name="check" className="w-3 h-3" />
+                              {doneChecked ? 'Chiudi · avvia ripassi' : 'Chiudi · 1° ripasso'}
+                            </button>
+                          </div>
                         )}
                       </div>
                     );
@@ -398,35 +479,67 @@ export default function ManualSessionModal({
                 )}
               </>
             ) : (
-              <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 flex-1">
-                  <label htmlFor="af-manual-studio-pg" className={`${LABEL} !mb-0`}>Pagine di teoria studiate (opz.)</label>
-                  <p className="text-[11px] text-slate-500 ds-num mt-0.5">
-                    {selectedNodeBreakdown.pagineStudiate}/{selectedNodeBreakdown.pagineStudioTarget} pag. già studiate
-                  </p>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="af-manual-studio-pg" className={`${LABEL} !mb-0`}>Pagine di teoria studiate (opz.)</label>
+                    <p className="text-[11px] text-slate-500 ds-num mt-0.5">
+                      {selectedNodeBreakdown.pagineStudiate}/{selectedNodeBreakdown.pagineStudioTarget} pag. già studiate
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <input
+                      id="af-manual-studio-pg"
+                      type="number"
+                      min={0}
+                      max={selectedNodeBreakdown.pagineStudioResidue || undefined}
+                      value={pagineStudiate}
+                      disabled={selectedNodeBreakdown.pagineStudioResidue === 0}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        const pg = Math.max(0, Math.round(Number(v) || 0));
+                        setPagineStudiate(v);
+                        if (
+                          canCompleteSelectedLeaf &&
+                          selectedNodeBreakdown.pagineStudioResidue > 0 &&
+                          pg >= selectedNodeBreakdown.pagineStudioResidue
+                        ) {
+                          setCompletaNodo(true);
+                        }
+                      }}
+                      placeholder="0"
+                      className={`${INPUT_SM} !w-20 text-right ds-num`}
+                    />
+                    {selectedNodeBreakdown.pagineStudioResidue > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPagineStudiate(String(selectedNodeBreakdown.pagineStudioResidue));
+                          if (canCompleteSelectedLeaf) setCompletaNodo(true);
+                        }}
+                        className="rounded-md border border-secondary/40 bg-secondary/10 px-2 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 ds-num"
+                      >
+                        Tutte
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <input
-                    id="af-manual-studio-pg"
-                    type="number"
-                    min={0}
-                    max={selectedNodeBreakdown.pagineStudioResidue || undefined}
-                    value={pagineStudiate}
-                    disabled={selectedNodeBreakdown.pagineStudioResidue === 0}
-                    onChange={(e) => setPagineStudiate(e.target.value)}
-                    placeholder="0"
-                    className={`${INPUT_SM} !w-20 text-right ds-num`}
-                  />
-                  {selectedNodeBreakdown.pagineStudioResidue > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPagineStudiate(String(selectedNodeBreakdown.pagineStudioResidue))}
-                      className="rounded-md border border-secondary/40 bg-secondary/10 px-2 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 ds-num"
-                    >
-                      Tutte
-                    </button>
-                  )}
-                </div>
+                {canCompleteSelectedLeaf && (
+                  <label className="flex items-start gap-2 cursor-pointer text-xs text-slate-300 pt-1 border-t border-line">
+                    <input
+                      type="checkbox"
+                      checked={completaNodo}
+                      onChange={(e) => setCompletaNodo(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-emerald-400 shrink-0"
+                    />
+                    <span>
+                      Prima passata finita: chiudi e avvia ripassi Spider-Sense
+                      {firstReviewDaysLeaf != null
+                        ? ` (1° ripasso ${firstReviewDaysLeaf <= 1 ? 'domani' : `fra ${firstReviewDaysLeaf} gg`})`
+                        : ''}
+                    </span>
+                  </label>
+                )}
               </div>
             )}
           </div>

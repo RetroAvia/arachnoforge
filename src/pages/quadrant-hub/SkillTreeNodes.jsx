@@ -206,6 +206,14 @@ function NodeMicroTelemetry({ node, sessionStats, hideRollupMetrics = false }) {
           {pagineStudiate}/{pagineTarget} pag.
         </span>
       )}
+      {showOwnMetrics && node?.status !== 'COMPLETED' && pagineTarget > 0 && pagineStudiate >= pagineTarget && (
+        <span
+          className={`${BADGE.amber} !text-[10px] !py-0 !px-1.5`}
+          title="Tutte le pagine studiate: completa l'argomento per attivare la curva FSRS Spider-Sense"
+        >
+          Avvia ripassi
+        </span>
+      )}
       {showOwnMetrics && minimi > 0 && (
         <span
           className={`inline-flex items-center gap-1 text-[11px] ds-num ${svolti >= minimi ? 'text-emerald-300' : 'text-cyan-300'}`}

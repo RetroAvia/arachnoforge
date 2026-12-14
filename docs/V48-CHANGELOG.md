@@ -29,3 +29,10 @@
 - **`SkillTreeNodes.jsx`, `NodeDossierCard.jsx`, `ForgiaAppunti.jsx`, `NodeDetailPanel.jsx`, `QuadrantHub.jsx`**:
   - Pill `X/Y pag.` su sotto-argomenti e rollup Boss (senza duplicare i badge propri sui Boss).
   - Barra rapida **Avanzamento teoria** nel pannello dettaglio e avvio Focus diretto sul prossimo sotto-argomento aperto dai Boss bloccati.
+
+## 4. V48.0.1 & V48.1.0 — Rollup Esatto Boss ↔ Figli & Integrazione Pagine ↔ FSRS Spider-Sense
+- **V48.0.1 (`sintesiEngine.js`, `QuadrantHub.jsx`, `NodeDetailPanel.jsx`)**:
+  - `pagineStudioTarget` usa le pagine reali (`pagineAppunti`) senza lasciarsi gonfiare da `pagineAppuntiPreviste` stantie su nodi senza fonti; aggiunto elenco cliccabile dei sotto-argomenti nella Panoramica del Boss.
+- **V48.1.0 (`DebriefModal.jsx`, `ManualSessionModal.jsx`, `NodeDetailPanel.jsx`, `SkillTreeNodes.jsx`, `NodeDossierCard.jsx`)**:
+  - **Auto-suggerimento chiusura prima passata**: raggiungendo il 100% delle pagine in `STUDIO` (sia nel Debriefing sia nella Sessione Manuale, su nodo singolo o sui figli di un Boss), la chiusura per avviare FSRS Spider-Sense viene proposta già attiva con la data reale del 1° ripasso (sempre disattivabile con un tap).
+  - **Nessun argomento nel limbo**: badge `Avvia ripassi` sulle righe con 100% pagine ancora `IN_PROGRESS`, CTA diretta **Avvia ripassi (Completa)** nel pannello dettaglio e avviso di richiamo nel Dossier dopo 4+ giorni di fermo su pagine parziali.

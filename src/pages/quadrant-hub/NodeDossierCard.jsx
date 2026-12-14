@@ -3,7 +3,7 @@ import { Icon } from '../../components/Icons.jsx';
 import { computeNodeTelemetry } from '../../utils/nodeTelemetry.js';
 import { computeBossRollup } from '../../utils/nodeGraph.js';
 import { FRICTION_LEVEL } from '../../utils/friction.js';
-import { formatHoursMinutes, formatDateOnlyHuman } from '../../utils/dateUtils.js';
+import { formatHoursMinutes, formatDateOnlyHuman, daysBetweenDateKeys, localDateKeyOf, todayDateOnlyKey } from '../../utils/dateUtils.js';
 import { BADGE } from '../../utils/designSystem.js';
 
 const FRICTION_STYLE = {
@@ -33,6 +33,11 @@ export default function NodeDossierCard({ sfida, materia, calibration, sessionSt
   const shownMinimi = rollup.isBoss ? rollup.eserciziMinimi : exercises.minimi;
   const exPct = shownMinimi > 0 ? Math.min(100, Math.round((shownSvolti / shownMinimi) * 100)) : 0;
   const shownTotalHours = rollup.isBoss ? Math.round((rollup.totalFocusMinutes / 60) * 100) / 100 : hours.totale;
+  const lastSessionKey = localDateKeyOf(sessionStats?.lastSessionAt);
+  const idleDays =
+    !rollup.isBoss && !b.completato && b.pagineStudiate > 0 && lastSessionKey
+      ? daysBetweenDateKeys(lastSessionKey, todayDateOnlyKey())
+      : null;
 
   return (
     <div className="rounded-xl border border-line bg-surface/55 p-3.5 space-y-2.5">
@@ -160,6 +165,10 @@ export default function NodeDossierCard({ sfida, materia, calibration, sessionSt
                 : 'Completa i sotto-argomenti per attivare i ripassi FSRS.'
               : memory.stabilityDays != null
               ? `Stabilità ${memory.stabilityDays} gg${rExamPct != null ? ` · All’esame ${rExamPct}%` : ''}${memory.nextReviewDate ? ` · Ripasso ${formatDateOnlyHuman(memory.nextReviewDate)}` : ''}`
+              : b.teoriaPagineCompletate
+              ? 'Pagine coperte al 100%: completa l’argomento per avviare subito il 1° ripasso FSRS.'
+              : idleDays != null && idleDays >= 4
+              ? `Fermo da ${idleDays} gg: fai 5 min di richiamo sulle ${b.pagineStudiate} pag. già studiate prima di proseguire.`
               : 'Completa lo studio per avviare la curva di oblio.'}
           </p>
           {!rollup.isBoss && <p className="text-[11px] text-slate-500 leading-snug">{readyGapText}</p>}

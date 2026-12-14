@@ -17,7 +17,7 @@ import { allocateSessionAcrossChildren, computeBossRollup, planDistributeBossToC
 import { computePagesPerHour, PAGES_MIN_SAMPLES } from './calibration.js';
 import { computeNodeTelemetry, NODE_MASTERY } from './nodeTelemetry.js';
 import { pickNode } from './nowTarget.js';
-import { addDaysToDateOnly } from './dateUtils.js';
+import { addDaysToDateOnly, todayDateOnlyKey, daysBetweenDateKeys } from './dateUtils.js';
 import reducer from '../state/reducer.js';
 
 const OGGI = '2026-10-05';
@@ -340,5 +340,112 @@ describe('V48 · 5. Telemetria & pickNode (Adesso)', () => {
     const n3 = { ...createSfida({ nome: 'Cap 3', pagineAppunti: 10, pagineStudiate: 0 }), id: 'n3' };
     const picked = pickNode({ sfide: [n1, n2, n3] }, WORK_MODE.STUDIO, OGGI);
     assert.equal(picked?.id, 'n2');
+  });
+});
+
+describe('V48.1 · 6. Integrazione Pagine Studiate -> FSRS Spider-Sense', () => {
+  test('chiudere un nodo dopo 6/6 pagine in STUDIO attiva FSRS con data ripasso reale e finestre esame', () => {
+    const today = todayDateOnlyKey();
+    const examDate = addDaysToDateOnly(today, 30);
+    const base = createDefaultState();
+    const leaf = { ...createSfida({ nome: 'Nozioni di Base', pagineAppunti: 6 }), id: 'leaf_fsrs' };
+    let state = {
+      ...base,
+      materie: [{ id: 'm1', nome: 'Analisi 1', cfu: 12, examDate, sfide: [leaf] }]
+    };
+
+    state = reducer(state, {
+      type: 'FOCUS_COMPLETED',
+      payload: {
+        materiaId: 'm1',
+        sfidaId: 'leaf_fsrs',
+        focusMinutes: 30,
+        workMode: WORK_MODE.STUDIO,
+        pagineStudiate: 6
+      }
+    });
+    state = reducer(state, {
+      type: 'COMPLETE_SFIDA',
+      payload: { materiaId: 'm1', sfidaId: 'leaf_fsrs' }
+    });
+
+    const done = state.materie[0].sfide[0];
+    assert.equal(done.status, PERSISTED_STATUS.COMPLETED);
+    assert.equal(done.pagineStudiate, 6);
+    assert.ok(done.srsStability > 0);
+    assert.ok(done.srsDifficulty > 0);
+    assert.ok(done.nextReviewDate > today && done.nextReviewDate < examDate);
+    const gap = daysBetweenDateKeys(today, done.nextReviewDate);
+    assert.ok(gap >= 1 && gap <= 3);
+  });
+
+  test('chiudere tutti i sotto-argomenti dopo ripartizione Boss attiva FSRS su ciascuno e sblocca il Boss', () => {
+    const today = todayDateOnlyKey();
+    const examDate = addDaysToDateOnly(today, 25);
+    const base = createDefaultState();
+    const boss = { ...createSfida({ nome: 'Fondamenti' }), id: 'boss_fsrs' };
+    const c1 = { ...createSfida({ nome: 'Nozioni', pagineAppunti: 6, parentId: 'boss_fsrs' }), id: 'c1_fsrs' };
+    const c2 = { ...createSfida({ nome: 'Complessi', pagineAppunti: 2, parentId: 'boss_fsrs' }), id: 'c2_fsrs' };
+    let state = {
+      ...base,
+      materie: [{ id: 'm1', nome: 'Analisi 1', cfu: 12, examDate, sfide: [boss, c1, c2] }]
+    };
+
+    state = reducer(state, {
+      type: 'FOCUS_COMPLETED',
+      payload: {
+        materiaId: 'm1',
+        sfidaId: 'boss_fsrs',
+        focusMinutes: 40,
+        workMode: WORK_MODE.STUDIO,
+        bossAllocations: [
+          { sfidaId: 'c1_fsrs', pagineStudiate: 6, complete: true },
+          { sfidaId: 'c2_fsrs', pagineStudiate: 2, complete: true }
+        ]
+      }
+    });
+    state = reducer(state, { type: 'COMPLETE_SFIDA', payload: { materiaId: 'm1', sfidaId: 'c1_fsrs' } });
+    state = reducer(state, { type: 'COMPLETE_SFIDA', payload: { materiaId: 'm1', sfidaId: 'c2_fsrs' } });
+
+    const sfide = state.materie[0].sfide;
+    const c1After = sfide.find((s) => s.id === 'c1_fsrs');
+    const c2After = sfide.find((s) => s.id === 'c2_fsrs');
+    const bossAfter = sfide.find((s) => s.id === 'boss_fsrs');
+    assert.equal(c1After.status, PERSISTED_STATUS.COMPLETED);
+    assert.equal(c2After.status, PERSISTED_STATUS.COMPLETED);
+    assert.ok(c1After.nextReviewDate && c2After.nextReviewDate);
+    assert.equal(deriveNodeStatus(bossAfter, sfide), NODE_STATUS.AVAILABLE);
+  });
+
+  test('sessione manuale STUDIO + COMPLETE_SFIDA attiva FSRS con oreEffettiveStudio reali', () => {
+    const today = todayDateOnlyKey();
+    const base = createDefaultState();
+    const leaf = { ...createSfida({ nome: 'Funzioni', pagineAppunti: 6, oreStimate: 4 }), id: 'leaf_man_fsrs' };
+    let state = {
+      ...base,
+      materie: [{ id: 'm1', nome: 'Analisi 1', cfu: 12, examDate: addDaysToDateOnly(today, 20), sfide: [leaf] }]
+    };
+
+    state = reducer(state, {
+      type: 'LOG_MANUAL_SESSION',
+      payload: {
+        sessionId: 'man_fsrs_1',
+        focusMinutes: 45,
+        materiaId: 'm1',
+        sfidaId: 'leaf_man_fsrs',
+        workMode: WORK_MODE.STUDIO,
+        pagineStudiate: 6
+      }
+    });
+    state = reducer(state, {
+      type: 'COMPLETE_SFIDA',
+      payload: { materiaId: 'm1', sfidaId: 'leaf_man_fsrs' }
+    });
+
+    const done = state.materie[0].sfide[0];
+    assert.equal(done.status, PERSISTED_STATUS.COMPLETED);
+    assert.equal(done.pagineStudiate, 6);
+    assert.equal(done.oreEffettiveStudio, 0.75);
+    assert.ok(done.srsStability > 0 && done.nextReviewDate);
   });
 });

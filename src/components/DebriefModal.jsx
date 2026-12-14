@@ -8,9 +8,15 @@ import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils
 import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { argomentiSintesi } from '../utils/campusEngine.js';
 import { deriveNodeStatus, NODE_STATUS, directChildrenOf } from '../utils/skillTree.js';
-import { REVIEW_RATING, REVIEW_RATING_META, previewReviewIntervals, reviewLoadByDate } from '../utils/spiderSense.js';
+import {
+  REVIEW_RATING,
+  REVIEW_RATING_META,
+  previewReviewIntervals,
+  reviewLoadByDate,
+  computeInitialReview
+} from '../utils/spiderSense.js';
 import { planningExamDate } from '../utils/appelli.js';
-import { todayDateOnlyKey } from '../utils/dateUtils.js';
+import { todayDateOnlyKey, formatDateOnlyHuman, daysBetweenDateKeys } from '../utils/dateUtils.js';
 import { pagineLabel } from '../utils/format.js';
 import { INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
 import { STUDY_TECHNIQUE_ORDER, STUDY_TECHNIQUE_META, isStudyTechnique } from '../data/studyTechniques.js';
@@ -160,6 +166,21 @@ export default function DebriefModal({
 
   const suggerite = useMemo(() => suggestPagesForSession(minutes, calibration, WORK_MODE.SINTESI), [minutes, calibration]);
   const suggeriteStudio = useMemo(() => suggestPagesForSession(minutes, calibration, WORK_MODE.STUDIO), [minutes, calibration]);
+  const firstReviewPreview = useMemo(() => {
+    if (!mostraTermina || !nodo) return null;
+    try {
+      const todayKey = todayDateOnlyKey();
+      const schedule = computeInitialReview(planningExamDate(materia), {
+        sfida: nodo,
+        todayKey,
+        load: reviewLoadByDate(sfideMateria, nodo.id)
+      });
+      const days = Math.max(1, daysBetweenDateKeys(todayKey, schedule.nextReviewDate) ?? 1);
+      return { days, dateHuman: formatDateOnlyHuman(schedule.nextReviewDate) };
+    } catch {
+      return null;
+    }
+  }, [mostraTermina, nodo, materia, sfideMateria]);
   const bossAllocPreview = useMemo(() => {
     if (!isBossSession || mode !== WORK_MODE.STUDIO) return [];
     return allocateSessionAcrossChildren(
@@ -186,8 +207,10 @@ export default function DebriefModal({
   // Reset SOLO all'apertura: cambiare argomento dentro il modal non deve
   // rimettere il modo che hai appena scelto.
   const eraAperto = useRef(false);
+  const autoCompletedOnceRef = useRef(false);
   useEffect(() => {
     if (open && !eraAperto.current) {
+      autoCompletedOnceRef.current = false;
       const srcIniziale = sfida ? resolveEffectiveSources(sfida, sfideMateria) : null;
       const aperteIniziali = !!srcIniziale && srcIniziale.totali > 0 && !srcIniziale.conclusa;
       const completatoIniziale = sfida?.status === 'COMPLETED';
@@ -226,6 +249,7 @@ export default function DebriefModal({
   }, [modi, mode]);
 
   const cambiaNodo = (id) => {
+    autoCompletedOnceRef.current = false;
     setNodoId(id);
     setPagineFonte({});
     setPagineStudiateOggi('');
@@ -508,9 +532,12 @@ export default function DebriefModal({
                                   aria-label={`Pagine studiate su ${child.nome}`}
                                   onChange={(e) => {
                                     const v = e.target.value;
+                                    const pag = intero(v);
                                     setBossChildPages((prev) => ({ ...prev, [child.id]: v }));
-                                    if (intero(v) === 0) {
+                                    if (pag === 0) {
                                       setBossChildComplete((prev) => ({ ...prev, [child.id]: false }));
+                                    } else if (tot > 0 && fatte + pag >= tot) {
+                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
                                     }
                                   }}
                                   className={`${INPUT_SM} !w-16 text-right ds-num`}
@@ -519,7 +546,10 @@ export default function DebriefModal({
                                   <button
                                     type="button"
                                     disabled={submitting}
-                                    onClick={() => setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }))}
+                                    onClick={() => {
+                                      setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }));
+                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
+                                    }}
                                     className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors"
                                   >
                                     Tutte
@@ -548,24 +578,34 @@ export default function DebriefModal({
                               </button>
                             )}
                           </div>
-                          {canMarkDone && (
-                            <div className="flex justify-end">
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                aria-pressed={doneChecked}
-                                onClick={() => setBossChildComplete((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
-                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
-                                  doneChecked
-                                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 font-semibold'
-                                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                <Icon name="check" className="w-3 h-3" />
-                                {doneChecked ? 'Verrà chiuso' : 'Chiudi sotto-argomento'}
-                              </button>
-                            </div>
-                          )}
+                          {canMarkDone && (() => {
+                            const todayKey = todayDateOnlyKey();
+                            const childSched = computeInitialReview(planningExamDate(materia), {
+                              sfida: child,
+                              todayKey
+                            });
+                            const childDays = Math.max(1, daysBetweenDateKeys(todayKey, childSched.nextReviewDate) ?? 1);
+                            return (
+                              <div className="flex justify-end">
+                                <button
+                                  type="button"
+                                  disabled={submitting}
+                                  aria-pressed={doneChecked}
+                                  onClick={() => setBossChildComplete((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
+                                    doneChecked
+                                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 font-semibold'
+                                      : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                                  }`}
+                                >
+                                  <Icon name="check" className="w-3 h-3" />
+                                  {doneChecked
+                                    ? `Verrà chiuso · 1° ripasso ${childDays <= 1 ? 'domani' : `fra ${childDays} gg`}`
+                                    : 'Chiudi · avvia ripassi'}
+                                </button>
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
@@ -610,7 +650,14 @@ export default function DebriefModal({
                             step={1}
                             inputMode="numeric"
                             value={pagineStudiateOggi}
-                            onChange={(e) => setPagineStudiateOggi(e.target.value)}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setPagineStudiateOggi(v);
+                              if (mostraTermina && restano > 0 && intero(v) >= restano && !autoCompletedOnceRef.current) {
+                                autoCompletedOnceRef.current = true;
+                                setCompletaNodo(true);
+                              }
+                            }}
                             placeholder={suggeriteStudio && restano > 0 ? `~${Math.min(suggeriteStudio, restano)}` : '0'}
                             disabled={submitting || restano === 0}
                             className={`${INPUT_SM} !w-24 text-right ds-num`}
@@ -622,7 +669,14 @@ export default function DebriefModal({
                                   key={step}
                                   type="button"
                                   disabled={submitting}
-                                  onClick={() => setPagineStudiateOggi(String(Math.min(restano, oggi + step)))}
+                                  onClick={() => {
+                                    const nextVal = Math.min(restano, oggi + step);
+                                    setPagineStudiateOggi(String(nextVal));
+                                    if (mostraTermina && nextVal >= restano && !autoCompletedOnceRef.current) {
+                                      autoCompletedOnceRef.current = true;
+                                      setCompletaNodo(true);
+                                    }
+                                  }}
                                   className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors ds-num"
                                 >
                                   +{step}
@@ -631,7 +685,13 @@ export default function DebriefModal({
                               <button
                                 type="button"
                                 disabled={submitting}
-                                onClick={() => setPagineStudiateOggi(String(restano))}
+                                onClick={() => {
+                                  setPagineStudiateOggi(String(restano));
+                                  if (mostraTermina) {
+                                    autoCompletedOnceRef.current = true;
+                                    setCompletaNodo(true);
+                                  }
+                                }}
                                 className="rounded-md border border-secondary/40 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 transition-colors ds-num"
                               >
                                 Tutte ({restano})
@@ -852,9 +912,15 @@ export default function DebriefModal({
               <Icon name="check" className="w-3.5 h-3.5" />
             </span>
             <span className="min-w-0">
-              <span className={`block text-sm font-semibold ${completaNodo ? 'text-emerald-300' : 'text-slate-200'}`}>Argomento terminato: l’ho studiato tutto</span>
+              <span className={`block text-sm font-semibold ${completaNodo ? 'text-emerald-300' : 'text-slate-200'}`}>
+                Prima passata finita: avvia i ripassi Spider-Sense
+              </span>
               <span className="block text-xs text-slate-500 mt-0.5 leading-relaxed">
-                «{nodo.nome}» passa a Completato e parte il primo ripasso Spider-Sense. Lascialo spento se devi ancora finirlo.
+                Non significa saperlo già a memoria: «{nodo.nome}» passa a Completato e il primo ripasso FSRS scatta{' '}
+                {firstReviewPreview
+                  ? `${firstReviewPreview.days <= 1 ? 'domani' : `fra ${firstReviewPreview.days} gg`} (${firstReviewPreview.dateHuman})`
+                  : 'fra 1–3 giorni'}
+                , più i 3 passaggi pre-esame.
               </span>
             </span>
           </button>
