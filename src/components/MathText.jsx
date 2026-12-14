@@ -1,21 +1,59 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import katex from 'katex';
 import { tokenizeMath } from '../utils/mathTokenizer.js';
+
+let cachedKatex = null;
+let katexLoadPromise = null;
+
+function loadKatex() {
+  if (cachedKatex) return Promise.resolve(cachedKatex);
+  if (!katexLoadPromise) {
+    katexLoadPromise = Promise.all([
+      import('katex'),
+      import('katex/dist/katex.min.css')
+    ])
+      .then(([mod]) => {
+        cachedKatex = mod.default || mod;
+        return cachedKatex;
+      })
+      .catch((err) => {
+        katexLoadPromise = null;
+        throw err;
+      });
+  }
+  return katexLoadPromise;
+}
 
 function MathSpan({ expr, display, hiddenDefault }) {
   const [revealed, setRevealed] = useState(false);
+  const [katexLib, setKatexLib] = useState(() => cachedKatex);
 
   useEffect(() => {
     setRevealed(false);
   }, [hiddenDefault]);
 
+  useEffect(() => {
+    if (katexLib) return undefined;
+    let cancelled = false;
+    loadKatex()
+      .then((lib) => {
+        if (!cancelled) setKatexLib(lib);
+      })
+      .catch(() => {
+        /* fallback al blocco monospace sotto */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [katexLib]);
+
   const html = useMemo(() => {
+    if (!katexLib) return null;
     try {
-      return katex.renderToString(expr, { displayMode: !!display, throwOnError: false, strict: false });
+      return katexLib.renderToString(expr, { displayMode: !!display, throwOnError: false, strict: false });
     } catch {
       return null;
     }
-  }, [expr, display]);
+  }, [katexLib, expr, display]);
 
   if (hiddenDefault && !revealed) {
     return (
@@ -51,7 +89,7 @@ function MathSpan({ expr, display, hiddenDefault }) {
 
 /**
  * V46/V47 — Renderizza testo normale misto a formule KaTeX (`$...$` / `$$...$$`),
- * con supporto alla modalità `hideFormulas` per active recall immediato.
+ * caricando KaTeX + CSS + font in modo pigro solo quando esiste almeno una formula.
  */
 export default function MathText({ text, hideFormulas = false, className = '' }) {
   const tokens = useMemo(() => tokenizeMath(text), [text]);

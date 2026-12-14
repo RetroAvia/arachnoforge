@@ -11,7 +11,7 @@
 //    oppure GCAL_ALLOWED_EMAILS / GCAL_ALLOWED_USER_IDS dedicati)
 // =====================================================================
 
-import { createClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { createClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {
   parseAllowList,
   isUserAllowed,

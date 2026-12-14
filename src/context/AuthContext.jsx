@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { supabase, AUTH_REDIRECT } from '../utils/supabaseClient.js';
+import { supabase, AUTH_REDIRECT, SUPABASE_CONFIGURED } from '../utils/supabaseClient.js';
 
 /**
  * V26.0 — "The Nexus Gate" (Pillar 2: Authentication Logic).
@@ -110,6 +110,13 @@ export function AuthProvider({ children }) {
       }
       setSession(next);
     };
+
+    if (!SUPABASE_CONFIGURED) {
+      applySession(null);
+      return () => {
+        mounted = false;
+      };
+    }
 
     // V41 — un errore imprevisto qui lasciava `session` a undefined per
     // sempre: schermata di avvio infinita. Ora si ricade sul Nexus Gate.

@@ -6,12 +6,15 @@
 |---|---|
 | `src/data/` | Schema dati e migrazioni (`defaultSchema.js`, schema `16.0.0`), piano Vanvitelli (`vanvitelliCourseMap.js`), Skill Tree passivo (`techTree.js`), Trofei (`trophies.js`), Tecniche (`studyTechniques.js`). |
 | `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` (`materieHandlers.js`, `sfideHandlers.js`, `campusHandlers.js`, `focusHandlers.js`, `profileHandlers.js`), oltre a `v45Handlers.js`, `v46Handlers.js` e `v47Handlers.js`. |
-| `src/context/` | Stato globale e sincronizzazione (`ArachnoForgeContext.jsx`), azioni stabili (`useArachnoActions.js`), calcolo derivati (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
+| `src/context/` | Stato globale, sync Cloud/Guest/Sandbox (`useCloudSync.js`), `ArachnoForgeContext.jsx` + `TimerProvider` isolato, azioni stabili (`useArachnoActions.js`), derivati modulari (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
+| `src/styles/` | Design tokens, componenti `@layer components`, utility `.af-*` e tema chiaro `paper-theme.css` importati da `src/index.css`. |
 | `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, esportazione pre-esame `examSheetExport.js`, planner globale ALAP/EDF `studyPlanner.js`, Google Calendar `googleCalendar.js`, scanner KaTeX `mathTokenizer.js`, Dossier & Patch `dossierPatch.js`). |
-| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx`, `DebriefModal.jsx`, `ManualSessionModal.jsx`, `mission/FocusZenOverlay.jsx`, `mission/MissionHeroCards.jsx`, `mission/CalendarAgendaStrip.jsx`). |
+| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx` con caricamento pigro KaTeX, `CommandPalette.jsx` + `CommandPaletteDialog.jsx` lazy, `DebriefModal.jsx`, `ManualSessionModal.jsx`, `mission/FocusZenOverlay.jsx`, `mission/MissionHeroCards.jsx`, `mission/CalendarAgendaStrip.jsx`). |
 | `src/pages/` | Pagine dell'app e sottomoduli coesi (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx` + `pages/core-config/` con `GoogleCalendarSection.jsx`). |
 | `src/services/` | Client AI & Cloud (`karenEngine/useSuitTelemetry.js`, `geminiByokClient.js`, `googleCalendarClient.js`). |
-| `supabase/functions/` | Edge Functions Deno (`karen-oracle/` e `google-calendar-bridge/` con `_logic.ts` + `_logic.test.ts` isolati). |
+| `supabase/functions/` | Edge Functions Deno (`karen-oracle/` modulata in `_shared.ts`, `_briefing.ts`, `_quiz_oral.ts`, `_weekly.ts` + barrel `_logic.ts`, e `google-calendar-bridge/` con `_logic.ts` + `_logic.test.ts` isolati). |
+| `supabase/migrations/` | Migrazioni SQL idempotenti in ordine cronologico (`20260101000001_...` – `20260101000009_...`). |
+| `.github/workflows/` | Pipeline CI GitHub Actions (`ci.yml`: ESLint, Node test, Deno Edge test, Vite build). |
 | `docs/google-calendar/` | Codice sorgente del bridge personale Google Apps Script (`ArachnoForgeCalendarBridge.gs`) e guida setup in `docs/GOOGLE-CALENDAR-SETUP.md`. |
 
 ---

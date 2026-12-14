@@ -1,0 +1,228 @@
+/* ================================================================== *
+ * V46 — Tema Chiaro "Paper Lab" ([data-theme='paper'] su <body>)
+ * Ottimizzato per sessioni lunghe su iPad Air 11" & PC in luce diurna.
+ * ================================================================== */
+body[data-theme='paper'] {
+  --af-attack-rgb: 220 38 38;
+  --af-attack-solid-rgb: 220 38 38;
+  --af-attack-dark-rgb: 153 27 27;
+  --af-on-attack: #ffffff;
+  --af-refuel-rgb: 37 99 235;
+  --af-refuel-solid-rgb: 37 99 235;
+  --af-refuel-dark-rgb: 30 64 175;
+  --af-on-refuel: #ffffff;
+  --af-decay-rgb: 217 119 6;
+  --af-on-decay: #ffffff;
+
+  --af-bg-rgb: 244 246 250;
+  --af-surface-rgb: 238 242 248;
+  --af-panel-rgb: 255 255 255;
+  --af-panel-2-rgb: 248 250 252;
+  --af-panel-3-rgb: 232 238 247;
+
+  --af-line: rgb(15 23 42 / 0.09);
+  --af-line-strong: rgb(15 23 42 / 0.17);
+  --af-fg: #0f172a;
+  --af-fg-muted: #475569;
+  --af-fg-subtle: #64748b;
+
+  color-scheme: light;
+  background-image:
+    radial-gradient(1000px 440px at 14% -8%, rgb(37 99 235 / 0.055), transparent 65%),
+    radial-gradient(880px 440px at 100% 0%, rgb(220 38 38 / 0.04), transparent 65%);
+  background-size: auto, auto;
+}
+
+body[data-theme='paper'] .ds-card,
+body[data-theme='paper'] .ds-card-nopad,
+body[data-theme='paper'] .ds-card-hero {
+  background-image: none;
+  box-shadow: 0 1px 2px rgb(15 23 42 / 0.05), 0 12px 26px -20px rgb(15 23 42 / 0.16);
+}
+body[data-theme='paper'] .ds-card-interactive:hover {
+  box-shadow: 0 2px 6px rgb(15 23 42 / 0.07), 0 14px 28px -18px rgb(15 23 42 / 0.22);
+}
+body[data-theme='paper'] .ds-bento-tile,
+body[data-theme='paper'] .ds-well {
+  background-color: rgb(var(--af-surface-rgb) / 0.85);
+  border-color: var(--af-line);
+}
+body[data-theme='paper'] .ds-h1,
+body[data-theme='paper'] .ds-h2 {
+  color: #0f172a;
+}
+body[data-theme='paper'] .ds-label {
+  color: #334155;
+}
+body[data-theme='paper'] .ds-btn-ghost {
+  background-color: #f1f5f9;
+  color: #1e293b;
+  border-color: rgb(15 23 42 / 0.12);
+}
+body[data-theme='paper'] .ds-btn-ghost:hover {
+  background-color: #e2e8f0;
+  color: #0f172a;
+  border-color: rgb(15 23 42 / 0.2);
+}
+body[data-theme='paper'] .ds-input {
+  background-color: #ffffff;
+  border-color: rgb(15 23 42 / 0.15);
+  color: #0f172a;
+}
+body[data-theme='paper'] .ds-input:hover {
+  border-color: rgb(15 23 42 / 0.28);
+}
+body[data-theme='paper'] .ds-input::placeholder {
+  color: #94a3b8;
+}
+body[data-theme='paper'] .ds-kbd {
+  background-color: #ffffff;
+  color: #334155;
+  border-color: rgb(15 23 42 / 0.18);
+}
+body[data-theme='paper'] .ds-segmented > button[aria-pressed='true'],
+body[data-theme='paper'] .ds-segmented > button[aria-selected='true'],
+body[data-theme='paper'] .ds-segmented > button[aria-checked='true'],
+body[data-theme='paper'] .ds-segmented > button[data-active='true'],
+body[data-theme='paper'] .ds-segmented > button.ds-segmented-btn.is-active,
+body[data-theme='paper'] .ds-segmented-btn.is-active,
+body[data-theme='paper'] .ds-segmented-btn[data-active='true'] {
+  background-color: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.12);
+}
+body[data-theme='paper'] aside,
+body[data-theme='paper'] header.lg\:hidden {
+  background-color: rgb(255 255 255 / 0.96);
+}
+body[data-theme='paper'] .text-white {
+  color: #0f172a;
+}
+body[data-theme='paper'] .ds-btn-primary,
+body[data-theme='paper'] .ds-btn-primary *,
+body[data-theme='paper'] .ds-btn-secondary,
+body[data-theme='paper'] .ds-btn-secondary *,
+body[data-theme='paper'] .ds-btn-success,
+body[data-theme='paper'] .ds-btn-success *,
+body[data-theme='paper'] .bg-primary.text-white,
+body[data-theme='paper'] [class*='bg-[rgb(var(--af-attack-solid-rgb))]'],
+body[data-theme='paper'] [class*='bg-[rgb(var(--af-attack-solid-rgb))]'] * {
+  color: #ffffff;
+}
+body[data-theme='paper'] .text-slate-100 {
+  color: #0f172a;
+}
+body[data-theme='paper'] .text-slate-200 {
+  color: #1e293b;
+}
+body[data-theme='paper'] .text-slate-300 {
+  color: #334155;
+}
+body[data-theme='paper'] .text-slate-400 {
+  color: #475569;
+}
+body[data-theme='paper'] .text-slate-500 {
+  color: #64748b;
+}
+body[data-theme='paper'] .text-emerald-300,
+body[data-theme='paper'] .text-emerald-300\/80 {
+  color: #047857;
+}
+body[data-theme='paper'] .text-emerald-200 {
+  color: #065f46;
+}
+body[data-theme='paper'] .text-cyan-300,
+body[data-theme='paper'] .text-cyan-300\/90,
+body[data-theme='paper'] .text-cyan-200 {
+  color: #0e7490;
+}
+body[data-theme='paper'] .text-amber-200,
+body[data-theme='paper'] .text-amber-300 {
+  color: #b45309;
+}
+body[data-theme='paper'] .text-violet-300,
+body[data-theme='paper'] .text-fuchsia-300 {
+  color: #6d28d9;
+}
+body[data-theme='paper'] .text-slate-600 {
+  color: #64748b;
+}
+body[data-theme='paper'] .ds-btn-quiet:hover {
+  background-color: rgb(15 23 42 / 0.06);
+  color: #0f172a;
+}
+body[data-theme='paper'] .ds-icon-btn:hover {
+  background-color: rgb(15 23 42 / 0.07);
+  color: #0f172a;
+}
+body[data-theme='paper'] .hover\:text-white:hover {
+  color: #0f172a;
+}
+body[data-theme='paper'] .ds-btn-primary:hover,
+body[data-theme='paper'] .ds-btn-secondary:hover,
+body[data-theme='paper'] .ds-btn-success:hover,
+body[data-theme='paper'] .ds-btn-amber:hover {
+  color: #ffffff;
+}
+body[data-theme='paper'] .ds-badge-green {
+  background-color: rgb(16 185 129 / 0.12);
+  color: #047857;
+  border-color: rgb(16 185 129 / 0.28);
+}
+body[data-theme='paper'] .ds-badge-cyan {
+  background-color: rgb(6 182 212 / 0.12);
+  color: #0e7490;
+  border-color: rgb(6 182 212 / 0.28);
+}
+body[data-theme='paper'] .ds-badge-violet {
+  background-color: rgb(139 92 246 / 0.12);
+  color: #6d28d9;
+  border-color: rgb(139 92 246 / 0.28);
+}
+body[data-theme='paper'] .ds-badge-amber {
+  background-color: rgb(217 119 6 / 0.12);
+  color: #b45309;
+  border-color: rgb(217 119 6 / 0.28);
+}
+body[data-theme='paper'] .ds-badge-slate {
+  background-color: rgb(15 23 42 / 0.06);
+  color: #334155;
+  border-color: rgb(15 23 42 / 0.12);
+}
+body[data-theme='paper'] .ds-progress {
+  background-color: rgb(15 23 42 / 0.09);
+  box-shadow: inset 0 1px 2px rgb(15 23 42 / 0.12);
+}
+body[data-theme='paper'] .border-white\/10,
+body[data-theme='paper'] .border-white\/15,
+body[data-theme='paper'] .border-white\/20,
+body[data-theme='paper'] .border-white\/25,
+body[data-theme='paper'] .border-white\/\[0\.06\] {
+  border-color: rgb(15 23 42 / 0.13);
+}
+body[data-theme='paper'] .bg-white\/\[0\.02\],
+body[data-theme='paper'] .bg-white\/\[0\.03\],
+body[data-theme='paper'] .bg-white\/\[0\.04\],
+body[data-theme='paper'] .bg-white\/\[0\.05\],
+body[data-theme='paper'] .bg-white\/\[0\.06\],
+body[data-theme='paper'] .bg-white\/\[0\.07\],
+body[data-theme='paper'] .bg-white\/\[0\.09\],
+body[data-theme='paper'] .bg-white\/10 {
+  background-color: rgb(15 23 42 / 0.055);
+}
+body[data-theme='paper'] .bg-white\/15 {
+  background-color: rgb(15 23 42 / 0.14);
+}
+body[data-theme='paper'] .divide-white\/\[0\.04\],
+body[data-theme='paper'] .divide-white\/\[0\.05\],
+body[data-theme='paper'] .divide-white\/\[0\.06\],
+body[data-theme='paper'] .divide-white\/10 {
+  border-color: rgb(15 23 42 / 0.08);
+}
+body[data-theme='paper'] .shadow-pop {
+  box-shadow: 0 24px 60px -20px rgb(15 23 42 / 0.25);
+}
+body[data-theme='paper'] .af-scroll::-webkit-scrollbar-thumb,
+body[data-theme='paper'] .af-viewport::-webkit-scrollbar-thumb {
+  background: rgb(15 23 42 / 0.16);
+}

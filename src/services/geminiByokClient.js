@@ -1,5 +1,5 @@
 // =====================================================================
-// ArachnoForge — src/services/geminiByokClient.js (V45)
+// ArachnoForge — src/services/geminiByokClient.js (V47.1)
 // Client opzionale BYOK (Bring Your Own Key) per Gemini Free Tier.
 //
 // SICUREZZA: la chiave API personale risiede ESCLUSIVAMENTE nel
@@ -12,10 +12,12 @@ const BYOK_KEY_STORAGE = 'arachnoforge_byok_gemini_key';
 const BYOK_MODEL_STORAGE = 'arachnoforge_byok_gemini_model';
 
 export const DEFAULT_BYOK_MODEL = 'gemini-2.5-flash';
-export const FALLBACK_BYOK_MODEL = 'gemini-2.0-flash';
+export const FALLBACK_BYOK_MODEL = 'gemini-2.5-flash-lite';
+export const DEFAULT_BYOK_TIMEOUT_MS = 30_000;
+
 export const BYOK_MODELS = [
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (consigliato)' },
-  { id: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash (alternativo)' }
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (veloce / riserva)' }
 ];
 
 export function getGeminiByokKey() {
@@ -86,7 +88,7 @@ function humanGeminiError(status, detail = '') {
 
 async function postGenerate({ apiKey, model, body, signal }) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-  const res = await fetch(url, {
+  return await fetch(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -95,36 +97,82 @@ async function postGenerate({ apiKey, model, body, signal }) {
     body: JSON.stringify(body),
     signal
   });
-  return res;
 }
 
 /**
  * Invia un prompt testuale a Gemini Flash con la chiave BYOK locale dell'utente.
  */
-export async function callGeminiByok({ apiKey = getGeminiByokKey(), prompt, model = getGeminiByokModel(), signal, jsonMode = true, maxOutputTokens = 4096 } = {}) {
+export async function callGeminiByok({
+  apiKey = getGeminiByokKey(),
+  prompt,
+  model = getGeminiByokModel(),
+  signal,
+  jsonMode = true,
+  maxOutputTokens = 4096,
+  timeoutMs = DEFAULT_BYOK_TIMEOUT_MS,
+  thinkingBudget = null
+} = {}) {
   const key = String(apiKey || '').trim();
   if (!key) throw new Error('Nessuna chiave API Gemini configurata su questo dispositivo.');
 
+  if (signal?.aborted) {
+    throw new Error('Richiesta annullata.');
+  }
+
+  const generationConfig = {
+    temperature: 0.25,
+    maxOutputTokens,
+    ...(jsonMode ? { responseMimeType: 'application/json' } : {})
+  };
+  if (typeof thinkingBudget === 'number' && Number.isFinite(thinkingBudget) && String(model).startsWith('gemini-2.5')) {
+    generationConfig.thinkingConfig = { thinkingBudget: Math.max(0, Math.round(thinkingBudget)) };
+  }
+
   const body = {
     contents: [{ role: 'user', parts: [{ text: String(prompt || '') }] }],
-    generationConfig: {
-      temperature: 0.25,
-      maxOutputTokens,
-      ...(jsonMode ? { responseMimeType: 'application/json' } : {})
-    }
+    generationConfig
   };
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let callerAborted = false;
+  let timer = null;
+
+  const onCallerAbort = () => {
+    callerAborted = true;
+    controller.abort();
+  };
+  if (signal && typeof signal.addEventListener === 'function') {
+    signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  if (typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0) {
+    timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, timeoutMs);
+  }
 
   let res;
   let usedModel = model;
   try {
-    res = await postGenerate({ apiKey: key, model, body, signal });
+    res = await postGenerate({ apiKey: key, model, body, signal: controller.signal });
     if (res.status === 404 && model !== FALLBACK_BYOK_MODEL) {
       usedModel = FALLBACK_BYOK_MODEL;
-      res = await postGenerate({ apiKey: key, model: FALLBACK_BYOK_MODEL, body, signal });
+      res = await postGenerate({ apiKey: key, model: FALLBACK_BYOK_MODEL, body, signal: controller.signal });
     }
   } catch (err) {
-    if (err?.name === 'AbortError') throw new Error('Richiesta annullata.');
+    if (timedOut) {
+      throw new Error('Richiesta a Gemini scaduta per timeout: riprova tra qualche secondo.');
+    }
+    if (callerAborted || err?.name === 'AbortError') {
+      throw new Error('Richiesta annullata.');
+    }
     throw new Error('Impossibile contattare Google Gemini (controlla la connessione).');
+  } finally {
+    if (timer) clearTimeout(timer);
+    if (signal && typeof signal.removeEventListener === 'function') {
+      signal.removeEventListener('abort', onCallerAbort);
+    }
   }
 
   let payload = null;
@@ -149,6 +197,8 @@ export async function callGeminiByok({ apiKey = getGeminiByokKey(), prompt, mode
 
 /**
  * Verifica leggera della chiave BYOK configurata da Karen OS Settings.
+ * Su modelli thinking (Gemini 2.5 Flash) azzera il thinkingBudget per
+ * evitare che il ragionamento interno esaurisca il piccolo budget di output.
  */
 export async function testGeminiByokKey(apiKey, model = getGeminiByokModel()) {
   const res = await callGeminiByok({
@@ -156,7 +206,9 @@ export async function testGeminiByokKey(apiKey, model = getGeminiByokModel()) {
     model,
     prompt: 'Rispondi esattamente con la parola: OK',
     jsonMode: false,
-    maxOutputTokens: 12
+    maxOutputTokens: 32,
+    thinkingBudget: 0,
+    timeoutMs: 15_000
   });
   return { ok: true, model: res.model };
 }

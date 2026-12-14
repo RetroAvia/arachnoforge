@@ -8,9 +8,10 @@ Questa architettura usa un **Google Apps Script** personale (nessun OAuth client
 1. Apri **[script.google.com](https://script.google.com)** con il tuo account Google personale e clicca **Nuovo progetto**.
 2. Cancella il codice iniziale e incolla tutto il contenuto di `docs/google-calendar/ArachnoForgeCalendarBridge.gs` (puoi copiarlo con 1 clic anche da **Karen OS Settings › Google Calendar**).
 3. Scegli un segreto lungo casuale (es. `af_gcal_9f4k2m8x_2026_secret`) e incollalo in uno di questi due modi:
-   - **Rapido**: sostituisci `SOSTITUISCI_CON_IL_TUO_SEGRETO_CASUALE` alla riga 28 (`SHARED_SECRET_FALLBACK`).
+   - **Rapido**: sostituisci `SOSTITUISCI_CON_IL_TUO_SEGRETO_CASUALE` alla riga 27 (`SHARED_SECRET_FALLBACK`).
    - **Oppure**: in *Impostazioni progetto › Proprietà script*, aggiungi la proprietà `AF_SHARED_SECRET` con il tuo segreto.
-4. Salva (`Ctrl+S`), seleziona in alto la funzione **`authorizeCalendar`** e clicca **Esegui** una volta sola per concedere i permessi Google Calendar.
+4. Controlla in *Impostazioni progetto › Fuso orario* che il fuso coincida con quello del tuo Google Calendar (es. `Europe/Rome`).
+5. Salva (`Ctrl+S`), seleziona in alto la funzione **`authorizeCalendar`** e clicca **Esegui** una volta sola per concedere i permessi Google Calendar.
 
 ## Passo 2 — Pubblica come Web App (1 minuto)
 1. Clicca **Distribuisci › Nuova distribuzione**.
@@ -19,6 +20,8 @@ Questa architettura usa un **Google Apps Script** personale (nessun OAuth client
    - **Esegui come**: `Me (tua@email.com)`
    - **Chi può accedere**: `Chiunque` *(sicuro perché ogni chiamata richiede il segreto condiviso verificato in `doPost`)*.
 4. Clicca **Distribuisci** e copia l'**URL App web** che termina in `/exec`.
+
+> **Aggiornamenti futuri dello script**: ogni volta che modifichi il codice in Apps Script devi pubblicare una nuova versione (**Distribuisci › Gestisci distribuzioni › Modifica › Nuova versione**), altrimenti Google continua a eseguire la vecchia versione.
 
 ## Passo 3 — Collega e deploya la Edge Function Supabase (2 minuti)
 Dal terminale nella root del progetto (`arachnoforge-build`):

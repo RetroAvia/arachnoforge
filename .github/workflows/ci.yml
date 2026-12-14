@@ -1,0 +1,44 @@
+# =====================================================================
+# ArachnoForge — Continuous Integration (V47.1)
+# Esegue Lint, Unit Test JS (Node), Test Edge Functions (Deno) e Build.
+# =====================================================================
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verifica:
+    name: Lint, test, Deno Edge & build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Deno 2
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Installa le dipendenze
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test JS (Node)
+        run: npm test
+
+      - name: Test Edge Functions (Deno)
+        run: npm run test:edge
+
+      - name: Build
+        run: npm run build

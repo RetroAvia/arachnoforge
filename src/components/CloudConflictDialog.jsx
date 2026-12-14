@@ -15,7 +15,7 @@ import { backupsSupported } from '../utils/localBackups.js';
  * in silenzio. Nessun errore, nessun avviso, solo dati spariti.
  *
  * Ora la scrittura è condizionata al token di versione della riga (vedi
- * `updated_at` in supabase/user_data_v6_optimistic_locking.sql) e, quando
+ * `updated_at` in supabase/migrations/20260101000007_user_data_v6_optimistic_locking.sql) e, quando
  * fallisce, si arriva qui. Deliberatamente NON esiste una fusione
  * automatica: due `app_state` fusi a mano produrrebbero un profilo mai
  * esistito né su un dispositivo né sull'altro. La scelta resta al

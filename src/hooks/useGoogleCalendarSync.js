@@ -2,7 +2,7 @@
 // ArachnoForge — src/hooks/useGoogleCalendarSync.js (V47)
 // Controller condiviso per la sincronizzazione bidirezionale Google Calendar.
 // =====================================================================
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import {
   pingGoogleCalendar,
   syncGoogleCalendar,
@@ -231,12 +231,15 @@ export function useGoogleCalendarSync({
     syncNow({ silent: true });
   }, [cloudReady, gcalEnabled, autoSyncEnabled, lastSyncAt, storageMode, syncNow]);
 
-  return {
-    syncing,
-    lastError,
-    pingResult,
-    testConnection,
-    syncNow,
-    resetAndRebuild
-  };
+  return useMemo(
+    () => ({
+      syncing,
+      lastError,
+      pingResult,
+      testConnection,
+      syncNow,
+      resetAndRebuild
+    }),
+    [syncing, lastError, pingResult, testConnection, syncNow, resetAndRebuild]
+  );
 }

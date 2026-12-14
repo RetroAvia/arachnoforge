@@ -17,13 +17,9 @@
 //  - asset con hash di build (/assets/*): cache-first, sono immutabili;
 //  - tutto il resto (API, cross-origin): nessuna intercettazione.
 // =====================================================================
-// V41 — nome nuovo = cache nuova: all'attivazione le cache con un altro
-// nome vengono cancellate. Gli asset con hash si accumulavano deploy dopo
-// deploy nella stessa cache della V36; cambiarlo a ogni versione maggiore
-// la riporta pulita.
-// V42 — nuova versione maggiore, cache nuova.
-// V43, V44, V45 — idem.
-const VERSION = 'af-v45-1';
+// V47 — Sincronizzato automaticamente da vite.config.js a ogni build
+// con la versione di package.json, così ogni rilascio rinnova le cache.
+const VERSION = 'af-v47.0.0';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 
@@ -79,7 +75,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (url.pathname.startsWith('/assets/') || SHELL_URLS.includes(url.pathname)) {
+  if (url.pathname.startsWith('/assets/')) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
@@ -91,6 +87,25 @@ self.addEventListener('fetch', (event) => {
             }
             return response;
           })
+      )
+    );
+    return;
+  }
+
+  if (SHELL_URLS.includes(url.pathname)) {
+    event.respondWith(
+      caches.open(SHELL_CACHE).then((cache) =>
+        cache.match(request).then((cached) => {
+          const networkPromise = fetch(request)
+            .then((response) => {
+              if (response && response.ok && response.type !== 'opaque') {
+                cache.put(request, response.clone()).catch(() => undefined);
+              }
+              return response;
+            })
+            .catch(() => cached || Response.error());
+          return cached || networkPromise;
+        })
       )
     );
   }

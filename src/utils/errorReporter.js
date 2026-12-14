@@ -1,11 +1,11 @@
-import { supabase } from './supabaseClient.js';
+import { supabase, SUPABASE_CONFIGURED } from './supabaseClient.js';
 
 /**
  * V35.2 — "Blindatura & Governance": osservabilità di base lato client,
  * senza alcun SDK di terze parti (Sentry e simili — nessun accesso
  * npm/vendor esterno disponibile in questo giro di lavoro). Riusa
  * l'infrastruttura già presente (client Supabase singleton) per scrivere
- * su `client_error_logs` (vedi supabase/suit_telemetry_schema_v5_error_logs.sql).
+ * su `client_error_logs` (vedi supabase/migrations/20260101000006_suit_telemetry_schema_v5_error_logs.sql).
  *
  * Principi:
  *  - Fire-and-forget: MAI lanciare, MAI bloccare il chiamante (un errore
@@ -35,7 +35,7 @@ function fingerprint({ source, message, stack }) {
  */
 export function reportClientError({ message, stack, componentStack, source, extra } = {}) {
   try {
-    if (!message) return;
+    if (!SUPABASE_CONFIGURED || !message) return;
     if (_reportCount >= MAX_CLIENT_ERROR_REPORTS_PER_SESSION) return;
 
     const fp = fingerprint({ source, message, stack });

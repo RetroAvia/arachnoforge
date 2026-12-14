@@ -64,12 +64,7 @@ function jsonOut_(obj) {
 }
 
 function doGet() {
-  return jsonOut_({
-    ok: true,
-    service: 'arachnoforge-gcal-bridge',
-    version: '1.0.0',
-    configured: !!getExpectedSecret_()
-  });
+  return jsonOut_({ ok: true });
 }
 
 function doPost(e) {
@@ -168,23 +163,35 @@ function startOfToday_() {
 
 function parseDateOnly_(str) {
   if (typeof str !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(str)) return null;
-  const p = str.split('-').map(Number);
-  return new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0);
+  try {
+    return Utilities.parseDate(str + ' 00:00:00', getTz_(), 'yyyy-MM-dd HH:mm:ss');
+  } catch (_) {
+    const p = str.split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2], 0, 0, 0, 0);
+  }
 }
 
 function parseDateTime_(dateStr, timeStr) {
-  const base = parseDateOnly_(dateStr);
-  if (!base) return null;
+  if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
   const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(String(timeStr || ''));
-  if (!m) return base;
-  base.setHours(Number(m[1]), Number(m[2]), 0, 0);
-  return base;
+  if (!m) return parseDateOnly_(dateStr);
+  try {
+    return Utilities.parseDate(dateStr + ' ' + m[1] + ':' + m[2] + ':00', getTz_(), 'yyyy-MM-dd HH:mm:ss');
+  } catch (_) {
+    const base = parseDateOnly_(dateStr);
+    if (!base) return null;
+    base.setHours(Number(m[1]), Number(m[2]), 0, 0);
+    return base;
+  }
 }
 
 function addDays_(d, days) {
-  const copy = new Date(d.getTime());
-  copy.setDate(copy.getDate() + days);
-  return copy;
+  const tz = getTz_();
+  const key = Utilities.formatDate(d, tz, 'yyyy-MM-dd');
+  const p = key.split('-').map(Number);
+  const nextUtc = new Date(Date.UTC(p[0], p[1] - 1, p[2] + Number(days || 0)));
+  const nextKey = Utilities.formatDate(nextUtc, 'UTC', 'yyyy-MM-dd');
+  return parseDateOnly_(nextKey);
 }
 
 function formatDateKey_(d, tz) {

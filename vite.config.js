@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -6,8 +7,23 @@ import react from '@vitejs/plugin-react';
 // da package.json: un solo numero da aggiornare a ogni rilascio.
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf-8'));
 
+/** Sincronizza `const VERSION = 'af-v…'` in `dist/sw.js` con `package.json`. */
+function syncSwVersionPlugin(version) {
+  return {
+    name: 'sync-sw-version',
+    writeBundle(options) {
+      const outDir = options?.dir || 'dist';
+      const swPath = resolve(outDir, 'sw.js');
+      if (!existsSync(swPath)) return;
+      const src = readFileSync(swPath, 'utf-8');
+      const next = src.replace(/const VERSION = ['"][^'"]+['"];/, `const VERSION = 'af-v${version}';`);
+      if (next !== src) writeFileSync(swPath, next, 'utf-8');
+    }
+  };
+}
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), syncSwVersionPlugin(pkg.version)],
   define: {
     __APP_VERSION__: JSON.stringify(pkg.version)
   },

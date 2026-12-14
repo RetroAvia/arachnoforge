@@ -183,8 +183,7 @@ export function useArachnoDerived({
 
   const backlinksByKey = useMemo(() => buildBacklinkIndex(state.materie), [state.materie]);
 
-  const derived = useMemo(() => {
-    const fatigued = state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
+  const examAndPlanMeta = useMemo(() => {
     const upcomingExams = materiePiano
       .filter((m) => m && m.examDate && !m.examPassed && (daysUntilDateOnly(m.examDate) ?? -1) >= 0)
       .sort((a, b) => a.examDate.localeCompare(b.examDate));
@@ -199,6 +198,46 @@ export function useArachnoDerived({
         else if (q?.status === 'ATTENZIONE' && trajectory !== 'RED') trajectory = 'YELLOW';
       });
 
+    const radarByMateriaId = new Map(spiderSense.memoryRadar.byMateria.map((r) => [r.materiaId, r]));
+    const examReadinessByMateriaId = new Map(
+      materiePiano
+        .filter((m) => m && !m.examPassed)
+        .map((m) => [
+          m.id,
+          computeExamReadiness(m, radarByMateriaId.get(m.id) || null, calibration, {
+            planQuota: karenAutoRouter.byMateriaId.get(m.id) || null,
+            todayKey: dayKey
+          })
+        ])
+    );
+    const nextExamReadiness = nextExam ? examReadinessByMateriaId.get(nextExam.id) || null : null;
+
+    const sintesiPlanByMateriaId = new Map(
+      materiePiano
+        .filter((m) => m && !m.examPassed)
+        .map((m) => [
+          m.id,
+          materiaSintesiPlan(m, calibration, {
+            chiusuraAppunti: karenAutoRouter.byMateriaId.get(m.id)?.chiusuraAppuntiDateKey
+          })
+        ])
+    );
+
+    const appelliDaChiudere = state.materie.map((m) => appelloDaChiudere(m, dayKey)).filter(Boolean);
+
+    return {
+      upcomingExams,
+      nextExam,
+      trajectory,
+      examReadinessByMateriaId,
+      nextExamReadiness,
+      sintesiPlanByMateriaId,
+      appelliDaChiudere
+    };
+  }, [materiePiano, spiderSense.memoryRadar, calibration, karenAutoRouter.byMateriaId, state.materie, dayKey]);
+
+  const activityAndGamification = useMemo(() => {
+    const fatigued = state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
     const unlockedAtById = new Map(state.trophies.map((r) => [r.id, r.unlockedAt]));
     const trophyList = evaluatedTrophies.map((t) => ({
       ...t,
@@ -219,52 +258,67 @@ export function useArachnoDerived({
       .sort((a, b) => b.friction - a.friction)
       .slice(0, 5);
 
-    const todayKey = dayKey;
     const todayMinutes = state.starLog
-      .filter((e) => e.type === 'FOCUS_MINUTES' && e.dateKey === todayKey)
+      .filter((e) => e.type === 'FOCUS_MINUTES' && e.dateKey === dayKey)
       .reduce((sum, e) => sum + e.minutes, 0);
     const capacityMin = Math.round((Number(calibration.hoursPerDay) || 4.5) * 60);
     const burnoutThresholdMin = Math.max(BURNOUT_MINUTES_THRESHOLD, Math.round(capacityMin * 1.5));
     const burnoutRisk = todayMinutes > burnoutThresholdMin;
 
-    const radarByMateriaId = new Map(spiderSense.memoryRadar.byMateria.map((r) => [r.materiaId, r]));
-    const examReadinessByMateriaId = new Map(
-      materiePiano
-        .filter((m) => m && !m.examPassed)
-        .map((m) => [
-          m.id,
-          computeExamReadiness(m, radarByMateriaId.get(m.id) || null, calibration, { planQuota: karenAutoRouter.byMateriaId.get(m.id) || null, todayKey })
-        ])
-    );
-    const nextExamReadiness = nextExam ? examReadinessByMateriaId.get(nextExam.id) || null : null;
+    const streak = streakStatus(state.profile, {
+      todayKey: dayKey,
+      todayMinutes,
+      restDaysPerWeek: restAllowance(state.settings)
+    });
+    const tomorrowPlanToday = state.tomorrowPlan && state.tomorrowPlan.dateKey === dayKey ? state.tomorrowPlan : null;
+    const dayClosedToday = (state.dayClosures || []).some((c) => c.dateKey === dayKey);
+    const weekKey = mondayOfDateKey(dayKey);
+    const techniqueMemory = computeTechniqueMemory(state.materie);
 
-    const sintesiPlanByMateriaId = new Map(
-      materiePiano
-        .filter((m) => m && !m.examPassed)
-        .map((m) => [m.id, materiaSintesiPlan(m, calibration, { chiusuraAppunti: karenAutoRouter.byMateriaId.get(m.id)?.chiusuraAppuntiDateKey })])
-    );
-
-    const streak = streakStatus(state.profile, { todayKey, todayMinutes, restDaysPerWeek: restAllowance(state.settings) });
-    const appelliDaChiudere = state.materie.map((m) => appelloDaChiudere(m, todayKey)).filter(Boolean);
-    const tomorrowPlanToday = state.tomorrowPlan && state.tomorrowPlan.dateKey === todayKey ? state.tomorrowPlan : null;
-    const dayClosedToday = (state.dayClosures || []).some((c) => c.dateKey === todayKey);
-    const weekKey = mondayOfDateKey(todayKey);
-
-    const planInputs = {
-      calibration,
-      loadAdjustmentPct: karenLoadAdjustmentPct,
-      recoveryDay: recoveryDayActive,
-      sintesiLezioni,
-      lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
-      calendar,
-      calendarBusyOf: calendarBusyProvider?.busyOf || null,
-      doneToday,
-      todayKey
+    return {
+      fatigued,
+      trophyList,
+      bountyTargets,
+      todayMinutes,
+      burnoutThresholdMin,
+      burnoutRisk,
+      streak,
+      tomorrowPlanToday,
+      dayClosedToday,
+      weekKey,
+      techniqueMemory
     };
+  }, [
+    state.profile,
+    state.trophies,
+    evaluatedTrophies,
+    state.materie,
+    state.starLog,
+    state.settings,
+    state.tomorrowPlan,
+    state.dayClosures,
+    calibration.hoursPerDay,
+    dayKey
+  ]);
 
-    const tomorrowKey = addDaysToDateOnly(todayKey, 1);
-    const googleCalendarTodayEvents = calendarVisibleByDate.get(todayKey)?.visibleEvents || [];
+  const carnageAndWebSling = useMemo(
+    () => ({
+      isMaxCarnageActive: isMaxCarnageActive(state.profile),
+      carnageCharges: Number(state.profile.carnageCharges) || 0,
+      carnageCanActivate:
+        (Number(state.profile.carnageCharges) || 0) > 0 && !isMaxCarnageActive(state.profile) && isCarnageHour(),
+      canClaimWebSling: canClaimWebSling(state.profile)
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.profile, nowTick]
+  );
+
+  const googleCalendarDerived = useMemo(() => {
+    const tomorrowKey = addDaysToDateOnly(dayKey, 1);
+    const googleCalendarTodayEvents = calendarVisibleByDate.get(dayKey)?.visibleEvents || [];
     const googleCalendarTomorrowEvents = calendarVisibleByDate.get(tomorrowKey)?.visibleEvents || [];
+    const now = new Date();
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
     const googleCalendarExportPreview = gcalSettings?.enabled
       ? buildCalendarExportPayload({
           materie: materiePiano,
@@ -273,35 +327,87 @@ export function useArachnoDerived({
           campus: state.campus,
           googleCalendarState: gcalState,
           gcalSettings,
-          todayKey
+          todayKey: dayKey,
+          nowMinutes
         })
       : null;
 
-    const techniqueMemory = computeTechniqueMemory(state.materie);
-    const karenPlanContext = buildKarenPlanContext({
-      planToday: karenAutoRouter.today,
-      quotas: karenAutoRouter.quotas,
-      materie: materiePiano,
-      campus: campusSnapshot,
-      streak,
-      starLog: state.starLog,
-      todayKey,
-      techniqueMemory
-    });
-
     return {
-      techniqueMemory,
+      googleCalendarTodayEvents,
+      googleCalendarTomorrowEvents,
+      googleCalendarExportPreview
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    calendarVisibleByDate,
+    dayKey,
+    gcalSettings,
+    materiePiano,
+    karenAutoRouter.today,
+    karenAutoRouter.timeline,
+    state.campus,
+    gcalState,
+    nowTick
+  ]);
+
+  const planInputs = useMemo(
+    () => ({
+      calibration,
+      loadAdjustmentPct: karenLoadAdjustmentPct,
+      recoveryDay: recoveryDayActive,
+      sintesiLezioni,
+      lessonPhase: campusSnapshot.fase === FASE.LEZIONI,
+      calendar,
+      calendarBusyOf: calendarBusyProvider?.busyOf || null,
+      doneToday,
+      todayKey: dayKey
+    }),
+    [
+      calibration,
+      karenLoadAdjustmentPct,
+      recoveryDayActive,
+      sintesiLezioni,
+      campusSnapshot.fase,
+      calendar,
+      calendarBusyProvider,
+      doneToday,
+      dayKey
+    ]
+  );
+
+  const karenPlanContext = useMemo(
+    () =>
+      buildKarenPlanContext({
+        planToday: karenAutoRouter.today,
+        quotas: karenAutoRouter.quotas,
+        materie: materiePiano,
+        campus: campusSnapshot,
+        streak: activityAndGamification.streak,
+        starLog: state.starLog,
+        todayKey: dayKey,
+        techniqueMemory: activityAndGamification.techniqueMemory
+      }),
+    [
+      karenAutoRouter.today,
+      karenAutoRouter.quotas,
+      materiePiano,
+      campusSnapshot,
+      activityAndGamification.streak,
+      state.starLog,
+      dayKey,
+      activityAndGamification.techniqueMemory
+    ]
+  );
+
+  const derived = useMemo(
+    () => ({
+      ...examAndPlanMeta,
+      ...activityAndGamification,
+      ...carnageAndWebSling,
+      ...googleCalendarDerived,
       backlinksByKey,
       recoveryDayActive,
-      fatigued,
-      nextExam,
-      upcomingExams,
-      trajectory,
-      trophyList,
-      todayMinutes,
       todayMinutesByMode,
-      burnoutRisk,
-      burnoutThresholdMin,
       upcomingReviews: spiderSense.upcomingReviews,
       allTrackedReviews: spiderSense.allTrackedReviews,
       memoryRadar: spiderSense.memoryRadar,
@@ -329,57 +435,36 @@ export function useArachnoDerived({
       planReviews: karenAutoRouter.reviews,
       planTimeline: karenAutoRouter.timeline,
       primaryTarget,
-      isMaxCarnageActive: isMaxCarnageActive(state.profile),
-      carnageCharges: Number(state.profile.carnageCharges) || 0,
-      carnageCanActivate: (Number(state.profile.carnageCharges) || 0) > 0 && !isMaxCarnageActive(state.profile) && isCarnageHour(),
-      canClaimWebSling: canClaimWebSling(state.profile),
-      bountyTargets,
       karenAdaptiveTimerActive: !!karenFocusDirective,
       karenFocusDirective,
       calibration,
-      examReadinessByMateriaId,
-      sintesiPlanByMateriaId,
       campus: campusSnapshot,
-      nextExamReadiness,
-      streak,
-      appelliDaChiudere,
-      tomorrowPlanToday,
-      dayClosedToday,
-      weekKey,
       karenPlanContext,
       planInputs,
-      googleCalendarEventsByDate: calendarVisibleByDate,
-      googleCalendarTodayEvents,
-      googleCalendarTomorrowEvents,
-      googleCalendarExportPreview
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    state,
-    nowTick,
-    spiderSense,
-    progression,
-    karenAutoRouter,
-    primaryTarget,
-    skillEffects,
-    karenFocusDirective,
-    calibration,
-    evaluatedTrophies,
-    campusSnapshot,
-    materiePiano,
-    todayMinutesByMode,
-    dayKey,
-    recoveryDayActive,
-    backlinksByKey,
-    karenLoadAdjustmentPct,
-    sintesiLezioni,
-    calendar,
-    calendarBusyProvider,
-    calendarVisibleByDate,
-    gcalSettings,
-    gcalState,
-    doneToday
-  ]);
+      googleCalendarEventsByDate: calendarVisibleByDate
+    }),
+    [
+      examAndPlanMeta,
+      activityAndGamification,
+      carnageAndWebSling,
+      googleCalendarDerived,
+      backlinksByKey,
+      recoveryDayActive,
+      todayMinutesByMode,
+      spiderSense,
+      progression,
+      skillEffects,
+      materiePiano,
+      karenAutoRouter,
+      primaryTarget,
+      karenFocusDirective,
+      calibration,
+      campusSnapshot,
+      karenPlanContext,
+      planInputs,
+      calendarVisibleByDate
+    ]
+  );
 
   return { derived, dayKey, campusSnapshot, spiderSense, karenAutoRouter, primaryTarget, materiePiano };
 }

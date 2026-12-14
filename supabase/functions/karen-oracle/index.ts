@@ -9,7 +9,7 @@
 //   supabase secrets set KAREN_ALLOWED_USER_IDS=<uuid>          (in alternativa)
 //   supabase secrets set ANTHROPIC_MODEL=claude-sonnet-5        (opzionale: è già il default)
 //   supabase secrets set ALLOWED_ORIGINS=https://tuo-dominio    (opzionale)
-// Database: eseguire supabase/karen_v8_governance.sql (contatori unici e
+// Database: eseguire supabase/migrations/20260101000009_karen_v8_governance.sql (contatori unici e
 // cache del bilancio settimanale). Senza, la function funziona lo stesso:
 // ricade sui contatori della v7 e non salva i bilanci.
 //
@@ -50,7 +50,7 @@
 //       lunghezze.
 // =====================================================================
 
-import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.45.4';
+import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.49.4';
 import {
   validateDateParam,
   isDateWithinServerWindow,
@@ -219,14 +219,17 @@ type ClaudeJson =
 
 /** Chiamata + estrazione del JSON; una risposta troncata si riprova una volta con più spazio. */
 async function callClaudeJson(system: string, user: string, maxTokens: number, retryMaxTokens: number | null = null): Promise<ClaudeJson> {
-  maxTokens = 4096;
-  if (retryMaxTokens) retryMaxTokens = 4096;
-  let call = await callClaude(system, user, maxTokens);
+  const initialTokens = Number.isFinite(maxTokens) && maxTokens > 0 ? Math.round(maxTokens) : 2048;
+  const retryTokens =
+    retryMaxTokens != null && Number.isFinite(retryMaxTokens) && retryMaxTokens > 0
+      ? Math.max(Math.round(retryMaxTokens), Math.min(8192, Math.max(initialTokens * 2, initialTokens + 1024)))
+      : null;
+  let call = await callClaude(system, user, initialTokens);
   if (!call.ok) return { ok: false, model: call.model, status: call.status, reason: call.errorType ?? 'api_error' };
   let parsed = extractJsonObject(call.text);
-  if (parsed == null && call.truncated && retryMaxTokens) {
+  if (parsed == null && call.truncated && retryTokens) {
     console.warn('karen-oracle: risposta troncata, nuovo tentativo con più token', { model: call.model, length: call.text.length });
-    call = await callClaude(system, user, retryMaxTokens);
+    call = await callClaude(system, user, retryTokens);
     if (!call.ok) return { ok: false, model: call.model, status: call.status, reason: call.errorType ?? 'api_error' };
     parsed = extractJsonObject(call.text);
   }
@@ -255,7 +258,7 @@ async function bumpUsage(admin: SupabaseClient, userId: string, kind: UsageKind)
     const legacy = await admin.rpc('bump_karen_quiz_usage', { p_user_id: userId, p_date: day });
     if (!legacy.error) return { count: Number(legacy.data) || 0 };
   }
-  console.warn('karen-oracle: contatore di utilizzo non disponibile (eseguire karen_v8_governance.sql)', { kind, code: error.code ?? null });
+  console.warn('karen-oracle: contatore di utilizzo non disponibile (eseguire 20260101000009_karen_v8_governance.sql)', { kind, code: error.code ?? null });
   return { count: null };
 }
 
@@ -381,7 +384,7 @@ async function handleWeekly({ req, body, userId, admin, appState }: Ctx) {
     .maybeSingle();
   const cacheAvailable = !cacheError;
   if (cacheError && cacheError.code !== 'PGRST116') {
-    console.warn('karen-oracle (weekly): cache non disponibile (eseguire karen_v8_governance.sql)', { code: cacheError.code ?? null });
+    console.warn('karen-oracle (weekly): cache non disponibile (eseguire 20260101000009_karen_v8_governance.sql)', { code: cacheError.code ?? null });
   }
   if (!force && cached?.payload) {
     const aggiornato = typeof cached.updated_at === 'string' ? cached.updated_at.slice(0, 10) : '';

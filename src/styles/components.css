@@ -1,0 +1,577 @@
+/* ================================================================== *
+ * COMPONENTI — le ricette usate da utils/designSystem.js.
+ * Stanno nel layer `components`: qualunque utility Tailwind aggiunta
+ * accanto (un bordo di stato, un padding diverso) vince sempre.
+ * ================================================================== */
+@layer components {
+  /* --- Pannelli ------------------------------------------------------ */
+  .ds-card,
+  .ds-card-nopad {
+    position: relative;
+    overflow: hidden;
+    background-color: rgb(var(--af-panel-rgb));
+    background-image: linear-gradient(180deg, rgb(255 255 255 / 0.024) 0%, transparent 48px);
+    border: 1px solid var(--af-line);
+    border-radius: var(--af-radius-card);
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.04) inset,
+      0 14px 36px -22px rgb(0 0 0 / 0.86);
+  }
+  .ds-card {
+    padding: 1.125rem;
+  }
+  @media (min-width: 640px) {
+    .ds-card {
+      padding: 1.5rem;
+    }
+  }
+  .ds-card-alert {
+    border-color: rgb(var(--af-attack-rgb) / 0.38);
+    background-image: linear-gradient(180deg, rgb(var(--af-attack-rgb) / 0.045), transparent 55%);
+  }
+  .ds-card-interactive {
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .ds-card-interactive:hover {
+    border-color: var(--af-line-strong);
+    background-color: rgb(var(--af-panel-2-rgb));
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.06) inset,
+      0 16px 38px -20px rgb(0 0 0 / 0.9);
+  }
+
+  /* Hero card Stark-Web OS V45: elevazione superiore e bordo ottico bicolore sul lato alto. */
+  .ds-card-hero {
+    position: relative;
+    overflow: hidden;
+    padding: 1.125rem;
+    background-color: rgb(var(--af-panel-rgb));
+    background-image:
+      radial-gradient(480px 180px at 0% 0%, rgb(var(--af-attack-rgb) / 0.085), transparent 72%),
+      radial-gradient(420px 160px at 100% 0%, rgb(var(--af-refuel-rgb) / 0.065), transparent 72%),
+      linear-gradient(180deg, rgb(255 255 255 / 0.032) 0%, transparent 64px);
+    border: 1px solid var(--af-line-strong);
+    border-radius: var(--af-radius-card);
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.075) inset,
+      0 20px 44px -24px rgb(0 0 0 / 0.92);
+  }
+  @media (min-width: 640px) {
+    .ds-card-hero {
+      padding: 1.5rem;
+    }
+  }
+  .ds-card-hero::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 2px;
+    background: linear-gradient(
+      90deg,
+      rgb(var(--af-attack-rgb) / 0.72) 0%,
+      rgb(var(--af-refuel-rgb) / 0.65) 55%,
+      transparent 100%
+    );
+    pointer-events: none;
+  }
+
+  /* Mini-tile bento tattile: leggero e arioso (Calm Precision V46), niente doppio bordo pesante. */
+  .ds-bento-tile {
+    background-color: rgb(var(--af-surface-rgb) / 0.72);
+    border: 1px solid rgb(255 255 255 / 0.055);
+    border-radius: 12px;
+    padding: 0.75rem 0.875rem;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .ds-bento-tile:hover {
+    border-color: var(--af-line-strong);
+    background-color: rgb(var(--af-panel-2-rgb) / 0.85);
+  }
+
+  /* Pozzetto incassato dentro un pannello: leggero, pulito, senza effetto scatola pesante. */
+  .ds-well {
+    background-color: rgb(var(--af-surface-rgb) / 0.65);
+    border: 1px solid rgb(255 255 255 / 0.055);
+    border-radius: 12px;
+  }
+
+  /* --- Tipografia ---------------------------------------------------- */
+  .ds-h1 {
+    font-size: 1.75rem;
+    line-height: 2.125rem;
+    font-weight: 700;
+    letter-spacing: -0.024em;
+    color: #f4f5f8;
+  }
+  @media (min-width: 768px) {
+    .ds-h1 {
+      font-size: 2rem;
+      line-height: 2.5rem;
+    }
+  }
+  .ds-h2 {
+    font-size: 1.0625rem;
+    line-height: 1.5rem;
+    font-weight: 650;
+    letter-spacing: -0.012em;
+    color: #eef0f4;
+  }
+  @media (min-width: 768px) {
+    .ds-h2 {
+      font-size: 1.125rem;
+    }
+  }
+  .ds-eyebrow {
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--af-fg-subtle);
+  }
+  .ds-subtitle {
+    font-size: 0.9375rem;
+    line-height: 1.5rem;
+    color: var(--af-fg-muted);
+  }
+  .ds-num {
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: 'tnum';
+  }
+
+  /* --- Bottoni ------------------------------------------------------- */
+  .ds-btn {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 2.5rem;
+    padding: 0.5rem 1rem;
+    border-radius: var(--af-radius-control);
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 600;
+    letter-spacing: -0.003em;
+    text-align: center;
+    user-select: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease,
+      filter 0.15s ease, transform 0.1s ease, opacity 0.15s ease;
+  }
+  .ds-btn:disabled,
+  .ds-btn[aria-disabled='true'] {
+    opacity: 0.45;
+    pointer-events: none;
+  }
+  .ds-btn-primary {
+    background-color: rgb(var(--af-attack-solid-rgb));
+    color: var(--af-on-attack);
+    border-color: rgb(255 255 255 / 0.08);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.16) inset, 0 8px 20px -12px rgb(var(--af-attack-solid-rgb) / 0.9);
+  }
+  .ds-btn-secondary {
+    background-color: rgb(var(--af-refuel-solid-rgb));
+    color: var(--af-on-refuel);
+    border-color: rgb(255 255 255 / 0.08);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.16) inset, 0 8px 20px -12px rgb(var(--af-refuel-solid-rgb) / 0.9);
+  }
+  .ds-btn-success {
+    background-color: rgb(5 150 105);
+    color: #fff;
+    border-color: rgb(255 255 255 / 0.08);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.16) inset, 0 8px 20px -12px rgb(5 150 105 / 0.9);
+  }
+  .ds-btn-amber {
+    background-color: rgb(var(--af-decay-rgb));
+    color: var(--af-on-decay);
+    border-color: rgb(255 255 255 / 0.12);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.3) inset, 0 8px 20px -12px rgb(var(--af-decay-rgb) / 0.8);
+  }
+  .ds-btn-primary:hover,
+  .ds-btn-secondary:hover,
+  .ds-btn-success:hover,
+  .ds-btn-amber:hover {
+    filter: brightness(1.08);
+  }
+  .ds-btn-primary:active,
+  .ds-btn-secondary:active,
+  .ds-btn-success:active,
+  .ds-btn-amber:active {
+    filter: brightness(0.96);
+  }
+  .ds-btn-ghost {
+    background-color: rgb(var(--af-panel-2-rgb));
+    color: #d6dae2;
+    border-color: rgb(255 255 255 / 0.085);
+  }
+  .ds-btn-ghost:hover {
+    background-color: rgb(var(--af-panel-3-rgb));
+    border-color: rgb(255 255 255 / 0.14);
+    color: #fff;
+  }
+  .ds-btn-danger {
+    background-color: rgb(var(--af-attack-rgb) / 0.08);
+    color: rgb(var(--af-attack-rgb));
+    border-color: rgb(var(--af-attack-rgb) / 0.3);
+  }
+  .ds-btn-danger:hover {
+    background-color: rgb(var(--af-attack-rgb) / 0.14);
+    border-color: rgb(var(--af-attack-rgb) / 0.5);
+  }
+  .ds-btn-quiet {
+    background-color: transparent;
+    color: var(--af-fg-muted);
+  }
+  .ds-btn-quiet:hover {
+    background-color: rgb(255 255 255 / 0.05);
+    color: #fff;
+  }
+  .ds-btn-sm {
+    min-height: 2rem;
+    padding: 0.3125rem 0.75rem;
+    font-size: 0.8125rem;
+    border-radius: 8px;
+    gap: 0.375rem;
+  }
+  .ds-btn-lg {
+    min-height: 3rem;
+    padding: 0.75rem 1.25rem;
+    font-size: 0.9375rem;
+    border-radius: 12px;
+  }
+  .ds-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 9px;
+    color: var(--af-fg-subtle);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .ds-icon-btn:hover {
+    background-color: rgb(255 255 255 / 0.06);
+    color: #fff;
+  }
+
+  /* --- Campi --------------------------------------------------------- */
+  .ds-input {
+    width: 100%;
+    background-color: rgb(var(--af-surface-rgb));
+    border: 1px solid rgb(255 255 255 / 0.09);
+    border-radius: var(--af-radius-control);
+    padding: 0.625rem 0.875rem;
+    font-size: 0.9375rem;
+    line-height: 1.375rem;
+    color: var(--af-fg);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    appearance: none;
+  }
+  .ds-input::placeholder {
+    color: #697181;
+  }
+  .ds-input:hover {
+    border-color: rgb(255 255 255 / 0.14);
+  }
+  .ds-input:focus,
+  .ds-input:focus-visible {
+    outline: none;
+    border-color: rgb(var(--af-refuel-rgb) / 0.7);
+    box-shadow: 0 0 0 3px rgb(var(--af-refuel-rgb) / 0.18);
+  }
+  .ds-input:disabled {
+    opacity: 0.5;
+  }
+  select.ds-input {
+    padding-right: 2.25rem;
+    line-height: 1.4;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+    background-size: 0.875rem;
+    cursor: pointer;
+  }
+  select.ds-input option {
+    background-color: rgb(var(--af-panel-rgb));
+    color: var(--af-fg);
+  }
+  .ds-input-sm {
+    padding: 0.4375rem 0.625rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    border-radius: 8px;
+  }
+  .ds-label {
+    display: block;
+    font-size: 0.8125rem;
+    line-height: 1.25rem;
+    font-weight: 550;
+    color: #b9c0cc;
+    margin-bottom: 0.375rem;
+  }
+
+  /* --- Badge --------------------------------------------------------- */
+  .ds-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3125rem;
+    border-radius: 999px;
+    padding: 0.125rem 0.5rem;
+    font-size: 0.75rem;
+    line-height: 1.125rem;
+    font-weight: 550;
+    font-variant-numeric: tabular-nums;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .ds-badge-blue {
+    background-color: rgb(var(--af-refuel-rgb) / 0.12);
+    color: rgb(var(--af-refuel-rgb));
+    border-color: rgb(var(--af-refuel-rgb) / 0.2);
+  }
+  .ds-badge-red {
+    background-color: rgb(var(--af-attack-rgb) / 0.12);
+    color: rgb(var(--af-attack-rgb));
+    border-color: rgb(var(--af-attack-rgb) / 0.24);
+  }
+  .ds-badge-green {
+    background-color: rgb(16 185 129 / 0.12);
+    color: rgb(110 231 183);
+    border-color: rgb(16 185 129 / 0.22);
+  }
+  .ds-badge-amber {
+    background-color: rgb(var(--af-decay-rgb) / 0.12);
+    color: rgb(var(--af-decay-rgb));
+    border-color: rgb(var(--af-decay-rgb) / 0.22);
+  }
+  .ds-badge-slate {
+    background-color: rgb(255 255 255 / 0.05);
+    color: #c3c9d4;
+    border-color: rgb(255 255 255 / 0.08);
+  }
+  .ds-badge-cyan {
+    background-color: rgb(6 182 212 / 0.12);
+    color: rgb(103 232 249);
+    border-color: rgb(6 182 212 / 0.22);
+  }
+  .ds-badge-violet {
+    background-color: rgb(139 92 246 / 0.14);
+    color: rgb(196 181 253);
+    border-color: rgb(139 92 246 / 0.26);
+  }
+
+  /* --- Icona in riquadro (testata delle card) ------------------------ */
+  .ds-icon-tile {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    flex-shrink: 0;
+    border-radius: 10px;
+    border: 1px solid var(--af-line);
+    background-color: rgb(var(--af-panel-2-rgb));
+  }
+
+  /* --- Barre di avanzamento ----------------------------------------- */
+  .ds-progress {
+    position: relative;
+    height: 0.4375rem;
+    border-radius: 999px;
+    background-color: rgb(255 255 255 / 0.075);
+    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.45);
+    overflow: hidden;
+  }
+  .ds-progress > span,
+  .ds-progress > div {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+    transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* --- Divisore ------------------------------------------------------ */
+  .ds-divider {
+    height: 1px;
+    background-color: var(--af-line);
+    border: 0;
+  }
+
+  /* --- Cursore (input range) ----------------------------------------
+   * Il riempimento segue il valore tramite due variabili impostate dal
+   * componente: --range-pct (0%–100%) e --range-fill (colore). */
+  .ds-range {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 1.25rem;
+    background: transparent;
+    cursor: pointer;
+    --range-fill: rgb(var(--af-refuel-rgb));
+    --range-pct: 50%;
+  }
+  .ds-range:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  .ds-range::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: 999px;
+    background: linear-gradient(
+      to right,
+      var(--range-fill) 0%,
+      var(--range-fill) var(--range-pct),
+      rgb(255 255 255 / 0.09) var(--range-pct),
+      rgb(255 255 255 / 0.09) 100%
+    );
+  }
+  .ds-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    margin-top: -6px;
+    border-radius: 999px;
+    background: #fff;
+    border: 3px solid var(--range-fill);
+    box-shadow: 0 2px 8px rgb(0 0 0 / 0.45);
+    transition: transform 0.12s ease;
+  }
+  .ds-range:active::-webkit-slider-thumb {
+    transform: scale(1.1);
+  }
+  .ds-range:focus-visible {
+    outline: none;
+  }
+  .ds-range:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 4px rgb(var(--af-refuel-rgb) / 0.3);
+  }
+  .ds-range::-moz-range-track {
+    height: 6px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.09);
+  }
+  .ds-range::-moz-range-progress {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--range-fill);
+  }
+  .ds-range::-moz-range-thumb {
+    width: 12px;
+    height: 12px;
+    border-radius: 999px;
+    background: #fff;
+    border: 3px solid var(--range-fill);
+  }
+
+  /* --- Interruttore (switch) ----------------------------------------- */
+  .ds-switch {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background-color: rgb(255 255 255 / 0.1);
+    border: 1px solid rgb(255 255 255 / 0.08);
+    transition: background-color 0.18s ease, border-color 0.18s ease;
+  }
+  .ds-switch::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 1.125rem;
+    height: 1.125rem;
+    border-radius: 999px;
+    background: #c9ced8;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+    transition: transform 0.18s ease, background-color 0.18s ease;
+  }
+  .ds-switch[data-on='true'] {
+    background-color: rgb(16 185 129 / 0.85);
+    border-color: rgb(52 211 153 / 0.5);
+  }
+  .ds-switch[data-on='true']::after {
+    transform: translateX(1rem);
+    background: #fff;
+  }
+
+  /* --- Controllo segmentato ------------------------------------------ */
+  .ds-segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 10px;
+    background-color: rgb(var(--af-surface-rgb));
+    border: 1px solid var(--af-line);
+  }
+  .ds-segmented > button {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-height: 1.875rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: 7px;
+    font-size: 0.8125rem;
+    font-weight: 550;
+    color: var(--af-fg-muted);
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .ds-segmented > button:hover {
+    color: #fff;
+  }
+  .ds-segmented > button[aria-pressed='true'],
+  .ds-segmented > button[aria-selected='true'],
+  .ds-segmented > button[aria-checked='true'],
+  .ds-segmented > button[data-active='true'],
+  .ds-segmented > button.ds-segmented-btn.is-active,
+  .ds-segmented-btn.is-active,
+  .ds-segmented-btn[data-active='true'] {
+    background-color: rgb(var(--af-panel-3-rgb));
+    color: #fff;
+    box-shadow:
+      0 1px 0 0 rgb(255 255 255 / 0.08) inset,
+      0 2px 6px rgb(0 0 0 / 0.4);
+  }
+  .ds-segmented > button.ds-segmented-btn,
+  .ds-segmented-btn {
+    justify-content: center;
+    min-width: 0;
+    border-radius: 8px;
+    padding: 0.375rem 0.375rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #94a3b8;
+    transition: color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .ds-segmented > button.ds-segmented-btn:hover:not(.is-active),
+  .ds-segmented-btn:hover:not(.is-active) {
+    color: #e2e8f0;
+    background-color: rgb(255 255 255 / 0.04);
+  }
+
+  /* --- Tasto (scorciatoie) ------------------------------------------- */
+  .ds-kbd {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 1.375rem;
+    height: 1.375rem;
+    padding: 0 0.375rem;
+    border-radius: 6px;
+    border: 1px solid rgb(255 255 255 / 0.12);
+    border-bottom-width: 2px;
+    background-color: rgb(var(--af-panel-2-rgb));
+    color: #c7cdd7;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    line-height: 1;
+  }
+}
+
