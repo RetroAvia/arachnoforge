@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../utils/supabaseClient.js';
 import { awaitSaveBeforeAi } from '../../utils/aiSaveGuard.js';
+import { bridgeParkThought, bridgeSyncCognitiveLoad, bridgeUpdateThought } from '../osBridgeClient.js';
 
 /**
  * K.A.R.E.N. AI Engine — Suit Telemetry Hook — v2 "Recovery Survey &
@@ -157,6 +158,8 @@ export function useSuitTelemetry() {
   const [biometrics, setBiometrics] = useState(null);
   const [subjectiveLog, setSubjectiveLog] = useState(null);
   const [briefing, setBriefing] = useState(null);
+  const [parkedThoughts, setParkedThoughts] = useState([]);
+  const [crossSignals, setCrossSignals] = useState(null);
   const [loading, setLoading] = useState(true);
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -222,10 +225,12 @@ export function useSuitTelemetry() {
 
       if (mountedRef.current) setUserId(user.id);
 
-      const [bioRes, subjRes, briefRes] = await Promise.all([
+      const [bioRes, subjRes, briefRes, thoughtsRes, crossRes] = await Promise.all([
         supabase.from('suit_biometrics').select('*').eq('user_id', user.id).eq('date', targetDate).maybeSingle(),
         supabase.from('cadet_subjective_logs').select('*').eq('user_id', user.id).eq('date', targetDate).maybeSingle(),
-        supabase.from('karen_briefings').select('*').eq('user_id', user.id).eq('date', targetDate).maybeSingle()
+        supabase.from('karen_briefings').select('*').eq('user_id', user.id).eq('date', targetDate).maybeSingle(),
+        supabase.from('os_thought_parking').select('*').eq('user_id', user.id).eq('status', 'parked').order('created_at', { ascending: false }).limit(25),
+        supabase.from('os_cross_signals').select('*').eq('user_id', user.id).eq('day', targetDate).maybeSingle()
       ]);
 
       if (bioRes.error) throw bioRes.error;
@@ -236,6 +241,8 @@ export function useSuitTelemetry() {
       setBiometrics(bioRes.data || null);
       setSubjectiveLog(subjRes.data || null);
       setBriefing(briefRes.data || null);
+      setParkedThoughts(thoughtsRes.error ? [] : thoughtsRes.data || []);
+      setCrossSignals(crossRes.error ? null : crossRes.data || null);
     } catch (err) {
       console.error('useSuitTelemetry: errore nel fetch della telemetria', err);
       if (mountedRef.current) {
@@ -573,6 +580,28 @@ export function useSuitTelemetry() {
   // biometrico propagava un `value` nuovo a tutti i consumatori, MissionControl
   // e ArachnoForgeContext inclusi. Ora l'identità cambia solo quando
   // cambia davvero qualcosa.
+  const parkThought = useCallback(async ({ thoughtText, category = 'esame', intensity = null, linkedContext = null }) => {
+    const clean = String(thoughtText || '').trim().slice(0, 600);
+    if (!clean) return { ok: false };
+    const optimisticId = `local_${Date.now()}`;
+    setParkedThoughts((prev) => [{ id: optimisticId, thought_text: clean, category, intensity, status: 'parked', source_app: 'arachnoforge' }, ...prev]);
+    const res = await bridgeParkThought({ thoughtText: clean, category, intensity, linkedContext });
+    if (res?.ok && res.thought) {
+      setParkedThoughts((prev) => prev.map((t) => (t.id === optimisticId ? res.thought : t)));
+    }
+    return res;
+  }, []);
+
+  const resolveThought = useCallback(async (id, status = 'released', extras = {}) => {
+    setParkedThoughts((prev) => prev.filter((t) => t.id !== id));
+    if (String(id).startsWith('local_')) return { ok: true };
+    return bridgeUpdateThought({ id, status, ...extras });
+  }, []);
+
+  const syncCognitiveLoad = useCallback(async (payload) => {
+    return bridgeSyncCognitiveLoad({ day: currentDateRef.current || todayDateOnlyKey(), ...payload });
+  }, []);
+
   return useMemo(
     () => ({
       userId,
@@ -580,6 +609,11 @@ export function useSuitTelemetry() {
       biometrics,
       subjectiveLog,
       briefing,
+      parkedThoughts,
+      crossSignals,
+      parkThought,
+      resolveThought,
+      syncCognitiveLoad,
       readinessScore,
       readinessBand: readinessBandValue,
       readinessKnown,
@@ -606,6 +640,11 @@ export function useSuitTelemetry() {
       biometrics,
       subjectiveLog,
       briefing,
+      parkedThoughts,
+      crossSignals,
+      parkThought,
+      resolveThought,
+      syncCognitiveLoad,
       readinessScore,
       readinessBandValue,
       readinessKnown,

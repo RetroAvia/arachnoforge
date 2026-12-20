@@ -4,6 +4,7 @@ import { Icon } from '../Icons.jsx';
 import MathText from '../MathText.jsx';
 import { formatClock } from '../../utils/dateUtils.js';
 import { resolveEffectiveSources } from '../../utils/nodeGraph.js';
+import { nodeWorkBreakdown } from '../../utils/sintesiEngine.js';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_SM } from '../../utils/designSystem.js';
 
 /**
@@ -31,13 +32,38 @@ export default function FocusZenOverlay({
   onQuickExercise,
   onQuickPage,
   onQuickStudyPage,
-  onAddReminder
+  onAddReminder,
+  // V49 — strumenti anti-rimuginio & regolazione fisiologica
+  onParkThought,
+  onToggleNoise,
+  noiseActive = false,
+  onCompassionateExit
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
+  const [parkOpen, setParkOpen] = useState(false);
+  const [parkText, setParkText] = useState('');
+  const [parkCategory, setParkCategory] = useState('esame');
+  const [breathOpen, setBreathOpen] = useState(false);
+  const [breathPhaseIdx, setBreathPhaseIdx] = useState(0);
   const [remindersOpen, setRemindersOpen] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [pulseFeedback, setPulseFeedback] = useState('');
   const [wakeLockActive, setWakeLockActive] = useState(false);
+
+  // Ciclo Sospiro Fisiologico (2.5s + 1s + 6.5s = 10s)
+  const BREATH_PHASES = [
+    { label: 'Inspira dal naso', ms: 2500, scale: 1.2 },
+    { label: 'Doppio inspiro extra', ms: 1000, scale: 1.38 },
+    { label: 'Espira lungo dalla bocca', ms: 6500, scale: 0.86 }
+  ];
+  useEffect(() => {
+    if (!open || !breathOpen) return undefined;
+    const t = window.setTimeout(() => {
+      setBreathPhaseIdx((i) => (i + 1) % 3);
+    }, BREATH_PHASES[breathPhaseIdx].ms);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, breathOpen, breathPhaseIdx]);
 
   // V46.1 — Screen Wake Lock per tenere acceso lo schermo dell'iPad sul leggio.
   useEffect(() => {
@@ -95,10 +121,17 @@ export default function FocusZenOverlay({
         if (isPaused) onResume?.();
         else onPause?.();
       }
+      if ((e.key === 'p' || e.key === 'P') && !e.metaKey && !e.ctrlKey && !e.altKey && onParkThought) {
+        const tag = e.target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+        e.preventDefault();
+        setParkOpen((v) => !v);
+        setNoteOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, isPaused, onClose, onPause, onResume]);
+  }, [open, isPaused, onClose, onPause, onResume, onParkThought]);
 
   const effectiveSrc = useMemo(
     () => (sfida && materia ? resolveEffectiveSources(sfida, materia.sfide || []) : null),
@@ -110,9 +143,17 @@ export default function FocusZenOverlay({
     return effectiveSrc.fonti.find((f) => f && f.id && Math.max(0, Number(f.pagine) || 0) > Math.max(0, Number(f.pagineFatte) || 0)) || null;
   }, [effectiveSrc]);
 
-  const studyTarget = Math.max(0, Math.round(Number(sfida?.pagineAppunti || sfida?.pagine) || 0));
+  const breakdown = useMemo(
+    () => (sfida ? nodeWorkBreakdown(sfida, null, { materiaId: materia?.id || null }) : null),
+    [sfida, materia]
+  );
+  const studyTarget = breakdown
+    ? Math.max(0, Math.round(Number(breakdown.pagineStudioTarget) || 0))
+    : Math.max(0, Math.round(Number(sfida?.pagineAppunti || sfida?.pagine) || 0));
   const studyDone =
-    sfida?.status === 'COMPLETED' ? studyTarget : Math.min(studyTarget, Math.max(0, Math.round(Number(sfida?.pagineStudiate) || 0)));
+    sfida?.status === 'COMPLETED'
+      ? studyTarget
+      : Math.min(studyTarget, Math.max(0, Math.round(Number(breakdown?.pagineStudiate ?? sfida?.pagineStudiate) || 0)));
 
   const pinnedNodeReminders = useMemo(() => {
     if (!sfida || !Array.isArray(sfida.examReminders)) return [];
@@ -240,7 +281,7 @@ export default function FocusZenOverlay({
                   +1 Pagina snellita
                 </button>
               )}
-              {onQuickStudyPage && studyTarget > 0 && studyDone < studyTarget && !openFonte && (
+              {onQuickStudyPage && studyTarget > 0 && studyDone < studyTarget && (
                 <button
                   type="button"
                   onClick={() => {
@@ -321,10 +362,115 @@ export default function FocusZenOverlay({
         )}
       </div>
 
-      {/* Footer discreto */}
-      <p className="text-center text-xs text-slate-500 max-w-4xl w-full mx-auto">
-        Il timer continua anche se chiudi questa vista · <span className="ds-kbd">Spazio</span> pausa/riprendi · <span className="ds-kbd">Esc</span> esci
-      </p>
+      {/* Footer anti-rimuginio + shortcut discreti */}
+      <div className="max-w-3xl w-full mx-auto space-y-3 pt-4">
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {onParkThought && (
+            <button
+              type="button"
+              onClick={() => {
+                setParkOpen((v) => !v);
+                setNoteOpen(false);
+              }}
+              className={`${BTN_GHOST} ${BTN_SM}`}
+            >
+              <Icon name="note" className="w-3.5 h-3.5 text-amber-300" />
+              Parcheggia pensiero (P)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setBreathPhaseIdx(0);
+              setBreathOpen((v) => !v);
+            }}
+            className={`${BTN_GHOST} ${BTN_SM}`}
+          >
+            <Icon name="bolt" className="w-3.5 h-3.5 text-cyan-300" />
+            {breathOpen ? 'Chiudi Reset' : 'Reset Respiro 90s'}
+          </button>
+          {onToggleNoise && (
+            <button type="button" onClick={onToggleNoise} className={`${BTN_GHOST} ${BTN_SM} ${noiseActive ? '!border-cyan-400/50 !text-cyan-200' : ''}`}>
+              <Icon name="wave" className="w-3.5 h-3.5" />
+              {noiseActive ? 'Brown Noise ON' : 'Suono Calmo'}
+            </button>
+          )}
+          {onCompassionateExit && (
+            <button type="button" onClick={onCompassionateExit} className={`${BTN_GHOST} ${BTN_SM} text-slate-400 hover:text-emerald-300`}>
+              Chiudi per sovraccarico (0 penalità)
+            </button>
+          )}
+        </div>
+
+        {breathOpen && (
+          <div className="flex flex-col items-center gap-2 py-2">
+            <div
+              className="w-24 h-24 rounded-full border border-cyan-400/50 bg-cyan-500/15 flex items-center justify-center text-center px-2 transition-transform ease-in-out"
+              style={{
+                transform: `scale(${BREATH_PHASES[breathPhaseIdx].scale})`,
+                transitionDuration: `${BREATH_PHASES[breathPhaseIdx].ms}ms`
+              }}
+            >
+              <span className="text-[11px] font-medium text-cyan-100 leading-tight">
+                {BREATH_PHASES[breathPhaseIdx].label}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">Sospiro Fisiologico · continua finché senti calare la tensione.</p>
+          </div>
+        )}
+
+        {parkOpen && onParkThought && (
+          <form
+            className="max-w-lg mx-auto rounded-xl border border-amber-400/30 bg-amber-500/[0.06] p-3 space-y-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!parkText.trim()) return;
+              onParkThought({ thoughtText: parkText.trim(), category: parkCategory, linkedContext: sfida?.nome || materia?.nome || null });
+              setParkText('');
+              setParkOpen(false);
+              flash('Parcheggiato per stasera — torna sul foglio');
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={600}
+                autoFocus
+                value={parkText}
+                onChange={(e) => setParkText(e.target.value)}
+                placeholder="Scarica il pensiero intrusivo qui e riprendi lo studio..."
+                className={INPUT_SM}
+              />
+              <button type="submit" disabled={!parkText.trim()} className={`${BTN_PRIMARY} ${BTN_SM} shrink-0`}>
+                Parcheggia
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: 'esame', label: 'Esame' },
+                { id: 'progetto', label: 'Progetto' },
+                { id: 'personale', label: 'Personale' },
+                { id: 'urgenza_falsa', label: 'Urgenza falsa' }
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setParkCategory(c.id)}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                    parkCategory === c.id ? 'border-amber-400/60 bg-amber-500/20 text-amber-200' : 'border-line text-slate-400'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+          </form>
+        )}
+
+        <p className="text-center text-xs text-slate-500">
+          Il timer continua anche se chiudi questa vista · <span className="ds-kbd">Spazio</span> pausa/riprendi · <span className="ds-kbd">P</span> parcheggia pensiero · <span className="ds-kbd">Esc</span> esci
+        </p>
+      </div>
     </div>,
     document.body
   );

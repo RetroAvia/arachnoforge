@@ -89,6 +89,8 @@ export function useFocusTimer({
   // Debriefing parte già in modo Sintesi e chiede le pagine fonte per fonte.
   const [activeFocusIntent, setActiveFocusIntent] = useState(null);
   const [pendingFocus, setPendingFocus] = useState(EMPTY_PENDING);
+  const pendingFocusRef = useRef(EMPTY_PENDING);
+  pendingFocusRef.current = pendingFocus;
   const bloodPactPenaltyRef = useRef(bloodPactPenalty);
   useEffect(() => {
     bloodPactPenaltyRef.current = bloodPactPenalty;
@@ -148,7 +150,6 @@ export function useFocusTimer({
   // il caso limite di una chiusura scheda cosi' rapida da precedere il
   // commit dell'effetto — `pagehide` copre anche iOS Safari, che non
   // garantisce sempre `beforeunload`.
-  const pendingFocusRef = useRef(pendingFocus);
   useEffect(() => {
     pendingFocusRef.current = pendingFocus;
   }, [pendingFocus]);
@@ -707,17 +708,18 @@ export function useFocusTimer({
       annullaRintocco();
       timerStop();
     }
-    if (pendingFocus.totalMinutes > 0) {
+    const pf = pendingFocusRef.current;
+    if (pf.totalMinutes > 0) {
       dispatch({
         type: 'FOCUS_COMPLETED',
         payload: {
-          wasOverdrive: pendingFocus.overdriveOccurred,
-          materiaId: pendingFocus.materiaId,
+          wasOverdrive: pf.overdriveOccurred,
+          materiaId: pf.materiaId,
           // V40.2 — nel Debriefing puoi indicare su quale argomento hai
           // lavorato davvero (sempre della stessa materia).
-          sfidaId: forgia && forgia.sfidaId !== undefined ? forgia.sfidaId || null : pendingFocus.sfidaId,
-          focusMinutes: pendingFocus.totalMinutes,
-          baseMinutes: Math.max(0, pendingFocus.totalMinutes - (pendingFocus.overdriveMinutes || 0)),
+          sfidaId: forgia && forgia.sfidaId !== undefined ? forgia.sfidaId || null : pf.sfidaId,
+          focusMinutes: pf.totalMinutes,
+          baseMinutes: Math.max(0, pf.totalMinutes - (pf.overdriveMinutes || 0)),
           quality,
           workMode: forgia?.workMode || null,
           pagineFonte: forgia?.pagineFonte || 0,
@@ -734,23 +736,26 @@ export function useFocusTimer({
           reviewRating: forgia?.reviewRating || null,
           // V43 — la tecnica usata e quella consigliata (memoria delle tecniche).
           tecnica: forgia?.tecnica || null,
-          tecnicaConsigliata: forgia?.tecnicaConsigliata || null
+          tecnicaConsigliata: forgia?.tecnicaConsigliata || null,
+          mentalState: forgia?.mentalState || null
         }
       });
       audio.playSuccessChime();
       if (quality === FOCUS_QUALITY.DISTRACTED) {
         pushToast('Sessione faticosa registrata: Karen ne tiene conto per timer e carico dei prossimi giorni.', 'info');
       }
+      pendingFocusRef.current = EMPTY_PENDING;
       setPendingFocus(EMPTY_PENDING);
       reminderThresholdRef.current = 0;
       clearFocusCheckpoint(userId);
       return true;
     }
+    pendingFocusRef.current = EMPTY_PENDING;
     setPendingFocus(EMPTY_PENDING);
     reminderThresholdRef.current = 0;
     clearFocusCheckpoint(userId);
     return false;
-  }, [pendingFocus, dispatch, audio, pushToast, userId, timerStop, annullaRintocco, timerSnapshot]);
+  }, [dispatch, audio, pushToast, userId, timerStop, annullaRintocco, timerSnapshot]);
 
   // Smontaggio del Provider (logout, chiusura): nessun rintocco fantasma
   // programmato sul clock audio.

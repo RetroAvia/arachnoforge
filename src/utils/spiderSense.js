@@ -225,15 +225,20 @@ export function checkpointDates(examDate) {
  * un ripasso e l'altro, e i ripassi di una finestra si distribuiscono
  * dalla fine all'indietro invece di ammucchiarsi il primo giorno.
  */
-function leastLoadedDay(start, end, load) {
+function leastLoadedDay(start, end, load, maxDailyReviews = null) {
   let best = end;
   let bestLoad = Infinity;
+  const cap = Number.isFinite(Number(maxDailyReviews)) && Number(maxDailyReviews) > 0 ? Number(maxDailyReviews) : null;
   for (let d = end; d >= start; d = addDaysToDateOnly(d, -1)) {
     const l = load && typeof load.get === 'function' ? load.get(d) || 0 : 0;
+    if (cap !== null && l >= cap) continue;
     if (l < bestLoad) {
       best = d;
       bestLoad = l;
     }
+  }
+  if (bestLoad === Infinity && cap !== null) {
+    return leastLoadedDay(start, end, load, null);
   }
   return best;
 }
@@ -250,7 +255,7 @@ function leastLoadedDay(start, end, load) {
  * @param {number} [p.stability] per decidere se serve un ultimo ripasso a ridosso
  * @param {string|null} [p.fromKey] giorno di partenza dell'intervallo (default oggi)
  */
-export function placeReviewDate({ intervalDays, todayKey, examDate = null, load = null, stability = null, fromKey = null }) {
+export function placeReviewDate({ intervalDays, todayKey, examDate = null, load = null, stability = null, fromKey = null, maxDailyReviews = null }) {
   const base = dateKeyOf(fromKey) || todayKey;
   let natural = addDaysToDateOnly(base, Math.max(1, Math.round(intervalDays)));
   if (natural <= todayKey) natural = addDaysToDateOnly(todayKey, 1);
@@ -266,7 +271,7 @@ export function placeReviewDate({ intervalDays, todayKey, examDate = null, load 
   // più basso (prima "Bene" poteva tornare domani e "Difficile" fra 10 giorni).
   const windows = checkpointDates(exam);
   const next = windows.find((w) => w.start > todayKey);
-  if (next && natural > next.end) return leastLoadedDay(next.start, next.end, load);
+  if (next && natural > next.end) return leastLoadedDay(next.start, next.end, load, maxDailyReviews);
   if (natural <= eve) return natural;
   // Nessuna finestra davanti (siamo negli ultimi 4 giorni): un ultimo
   // passaggio la vigilia solo se all'esame il ricordo scenderebbe sotto
@@ -313,7 +318,7 @@ export function computeInitialReview(examDate = null, { sfida = null, todayKey =
  * @param {string|null} examDate data della prossima prova della materia
  * @param {{todayKey?:string, load?:Map, nowIso?:string}} [opts]
  */
-export function scheduleNextReview(sfida, rating, examDate = null, { todayKey = todayDateOnlyKey(), load = null, nowIso = null } = {}) {
+export function scheduleNextReview(sfida, rating, examDate = null, { todayKey = todayDateOnlyKey(), load = null, nowIso = null, maxDailyReviews = null } = {}) {
   const safeRating = REVIEW_RATING[rating] ? rating : REVIEW_RATING.MEDIUM;
   const grade = GRADE[safeRating];
   const m = memoryState(sfida);
@@ -329,7 +334,7 @@ export function scheduleNextReview(sfida, rating, examDate = null, { todayKey = 
   // "Non ricordavo": domani, qualunque cosa dica il modello — va ristudiato.
   const intervalDays = grade === GRADE.AGAIN ? 1 : naturalIntervalDays(stability);
   const nextReviewDate =
-    grade === GRADE.AGAIN ? addDaysToDateOnly(todayKey, 1) : placeReviewDate({ intervalDays, todayKey, examDate, load, stability });
+    grade === GRADE.AGAIN ? addDaysToDateOnly(todayKey, 1) : placeReviewDate({ intervalDays, todayKey, examDate, load, stability, maxDailyReviews });
 
   return {
     nextReviewDate,

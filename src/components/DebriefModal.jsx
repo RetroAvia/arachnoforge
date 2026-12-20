@@ -68,9 +68,13 @@ export default function DebriefModal({
   intent = null,
   calibration = null,
   // V43 — la tecnica che K.A.R.E.N. ha consigliato per QUESTO argomento (o null).
-  tecnicaConsigliata = null
+  tecnicaConsigliata = null,
+  // V49 — pensieri parcheggiati durante la sessione (anti-rimuginio)
+  parkedThoughts = [],
+  onReleaseThoughts
 }) {
   const [submitting, setSubmitting] = useState(false);
+  const [mentalState, setMentalState] = useState(null);
   const [mode, setMode] = useState(WORK_MODE.STUDIO);
   const [nodoId, setNodoId] = useState('');
   const [pagineFonte, setPagineFonte] = useState({});
@@ -238,6 +242,7 @@ export default function DebriefModal({
       setErrorTags([]);
       setExamReminderText('');
       setTecnica(consigliata);
+      setMentalState(null);
       setMode(iniziale);
     }
     eraAperto.current = open;
@@ -247,6 +252,16 @@ export default function DebriefModal({
   useEffect(() => {
     if (modi.length > 0 && !modi.includes(mode)) setMode(modi[0]);
   }, [modi, mode]);
+
+  // V48.2 — Se tutte le pagine di teoria erano già coperte (es. segnate live in Focus Zen),
+  // proponi automaticamente la chiusura del nodo verso FSRS Spider-Sense all'apertura del Debrief.
+  useEffect(() => {
+    if (!open || !mostraTermina || isBossSession || !nodoBreakdown) return;
+    if (nodoBreakdown.pagineStudioTarget > 0 && nodoBreakdown.pagineStudioResidue === 0 && !autoCompletedOnceRef.current) {
+      autoCompletedOnceRef.current = true;
+      setCompletaNodo(true);
+    }
+  }, [open, mostraTermina, isBossSession, nodoBreakdown]);
 
   const cambiaNodo = (id) => {
     autoCompletedOnceRef.current = false;
@@ -310,7 +325,8 @@ export default function DebriefModal({
       reviewRating: chiediRicordo ? recall : null,
       // V43 — solo su un argomento preciso: è lì che se ne misura l'effetto.
       tecnica: nodo && tecnica ? tecnica : null,
-      tecnicaConsigliata: consigliata
+      tecnicaConsigliata: consigliata,
+      mentalState
     });
   };
 
@@ -927,6 +943,44 @@ export default function DebriefModal({
         )}
 
         <div>
+          <p className="text-xs font-medium text-slate-400 mb-2">Stato mentale a fine sessione (opzionale · sync Vitruvian)</p>
+          <div className="flex flex-wrap gap-1.5 mb-3">
+            {[
+              { id: 'lucido', label: 'Lucido' },
+              { id: 'stanco', label: 'Stanco' },
+              { id: 'rimuginio', label: 'Rimuginio' },
+              { id: 'sovraccarico', label: 'Sovraccarico' }
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setMentalState((prev) => (prev === s.id ? null : s.id))}
+                className={`rounded-full border px-3 py-1 text-xs transition-colors ${
+                  mentalState === s.id
+                    ? 'border-secondary/60 bg-secondary/15 text-secondary font-medium'
+                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+          {Array.isArray(parkedThoughts) && parkedThoughts.length > 0 && (
+            <div className="mb-3 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
+              <span className="text-amber-200">
+                Hai {parkedThoughts.length} {parkedThoughts.length === 1 ? 'pensiero parcheggiato' : 'pensieri parcheggiati'}.
+              </span>
+              {onReleaseThoughts && (
+                <button
+                  type="button"
+                  onClick={() => onReleaseThoughts(parkedThoughts.map((t) => t.id))}
+                  className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
+                >
+                  Lascia andare tutti
+                </button>
+              )}
+            </div>
+          )}
           <p className="text-sm font-semibold text-slate-100 mb-1">Com’è andata la concentrazione?</p>
           <p className="text-xs text-slate-500 mb-2.5">
             {chiediRicordo && !recall ? 'Prima dimmi quanto ricordavi, qui sopra.' : 'Non cambia gli XP: è un dato per te e per K.A.R.E.N.'}

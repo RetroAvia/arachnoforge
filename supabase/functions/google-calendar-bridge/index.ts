@@ -67,6 +67,10 @@ Deno.serve(async (req: Request) => {
     return jsonResponse(req, { error: 'Sessione non valida: effettua il login.' }, 401);
   }
 
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+    return jsonResponse(req, { error: 'Configurazione Supabase mancante sulla Edge Function.' }, 500);
+  }
+
   const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     global: { headers: { Authorization: authHeader } }
   });

@@ -20,6 +20,14 @@
 -- ---------------------------------------------------------------------
 -- STEP 0 — Prerequisiti strutturali
 -- ---------------------------------------------------------------------
+-- Garantisce che un database vuoto (es. `supabase db reset`) possa eseguire
+-- l'intera sequenza di migrazioni senza errori.
+CREATE TABLE IF NOT EXISTS public.user_data (
+  user_id uuid PRIMARY KEY REFERENCES auth.users (id) ON DELETE CASCADE,
+  app_state jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 -- L'app usa supabase.from('user_data').upsert({ user_id, app_state },
 -- { onConflict: 'user_id' }) — Postgres richiede un vincolo UNIQUE (o una
 -- PRIMARY KEY) sulla colonna user_id perché "onConflict" sappia su quale

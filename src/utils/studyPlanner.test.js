@@ -200,6 +200,16 @@ describe('il ripasso finale', () => {
     assert.deepEqual(finalReviewJobs(materia({ sfide: [nodo()] }), null, OGGI, 15), []);
     assert.deepEqual(finalReviewJobs(materia({ examDate: fra(10) }), fra(10), OGGI, 15), []);
   });
+
+  test('i container Boss non vengono contati due volte nei ripassi finali', () => {
+    const boss = nodo({ id: 'boss-1', tipo: 'BOSS' });
+    const c1 = nodo({ id: 'c1', parentId: 'boss-1' });
+    const c2 = nodo({ id: 'c2', parentId: 'boss-1' });
+    const m = materia({ examDate: fra(30), sfide: [boss, c1, c2] });
+    const jobs = finalReviewJobs(m, m.examDate, OGGI, 15);
+    assert.ok(jobs.length > 0);
+    jobs.forEach((j) => assert.equal(j.argomenti, 2, 'conta solo i 2 sotto-argomenti reali'));
+  });
 });
 
 describe('i ripassi di oggi', () => {

@@ -39,7 +39,7 @@ import { techniqueOfAdvice } from '../data/studyTechniques.js';
 import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_AMBER, BTN_GHOST, BTN_DANGER, BTN_SM, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
 
 export default function MissionControl() {
-  const { state, actions, gcalSync, derived, sensoryZero, setSensoryZero, TIMER_STATUS, spiderSenseSurgeAt, pushToast, storageMode } = useArachnoForge();
+  const { state, actions, gcalSync, audio, derived, sensoryZero, setSensoryZero, TIMER_STATUS, spiderSenseSurgeAt, pushToast, storageMode } = useArachnoForge();
   // V37.0 — il Tactical Timer arriva da un contesto dedicato: cambia una
   // volta al secondo, e prima quel tick rirenderizzava anche Web-Matrix,
   // Star Log e Sidebar, che del countdown non sanno nulla.
@@ -56,6 +56,7 @@ export default function MissionControl() {
   // il payload esteso della stessa, unica chiamata Claude giornaliera.
   const karen = useKarenBrain();
   const { readinessScore } = karen;
+  const [zenNoiseActive, setZenNoiseActive] = useState(false);
   const [selectedMateriaId, setSelectedMateriaId] = useState('');
   const [selectedSfidaId, setSelectedSfidaId] = useState('');
   const [manualWorkModeOverride, setManualWorkModeOverride] = useState(null);
@@ -648,11 +649,25 @@ export default function MissionControl() {
       actions.completeSfida(materiaDaChiudere, nodoDaChiudere);
     }
     setDebriefOpen(false);
+    // V49 — Sync non-bloccante del carico cognitivo giornaliero verso Vitruvian / Personal OS Hub
+    if (typeof karen.syncCognitiveLoad === 'function') {
+      const nextExam = derived.nextExam || null;
+      const nextExamDays = nextExam?.examDate ? daysUntilDateOnly(nextExam.examDate) : null;
+      karen.syncCognitiveLoad({
+        study_minutes: Math.round((Number(derived.todayMinutes) || 0) + (Number(timer.pendingFocusMinutes) || 0)),
+        study_sessions: (state.starLog || []).filter((e) => e && e.type === 'FOCUS_SESSION' && e.dateKey === todayKey).length + 1,
+        next_exam_label: nextExam?.nome || null,
+        next_exam_days: Number.isFinite(nextExamDays) ? nextExamDays : null,
+        post_study_state: forgia?.mentalState || null,
+        recovery_day_active: Boolean(derived.recoveryDayActive),
+        rumination_events: Array.isArray(karen.parkedThoughts) ? karen.parkedThoughts.length : 0
+      });
+    }
     if (pendingAction && pendingAction.type === 'break') {
       timer.startBreak(pendingAction.long);
     }
     setPendingAction(null);
-  }, [timer, pendingAction, actions]);
+  }, [timer, pendingAction, actions, karen, derived.nextExam, derived.todayMinutes, derived.recoveryDayActive, state.starLog, todayKey]);
 
   // Chiudere il Debriefing senza valutare (Esc/click fuori) è non
   // distruttivo: i minuti restano "in sospeso" e l'utente torna al
@@ -1596,6 +1611,11 @@ export default function MissionControl() {
         intent={timer.pendingFocusIntent}
         calibration={derived.calibration}
         tecnicaConsigliata={debriefTecnicaConsigliata}
+        parkedThoughts={karen.parkedThoughts || []}
+        onReleaseThoughts={(ids) => {
+          ids.forEach((id) => karen.resolveThought?.(id, 'released'));
+          pushToast('Pensieri rilasciati.', 'success');
+        }}
       />
 
       <CloseDayModal
@@ -1669,6 +1689,33 @@ export default function MissionControl() {
         }}
         onAddReminder={(text) => {
           if (activeMateria && activeSfida) actions.addExamReminder(activeMateria.id, activeSfida.id, text, true);
+        }}
+        onParkThought={(entry) => {
+          karen.parkThought?.(entry);
+        }}
+        noiseActive={zenNoiseActive}
+        onToggleNoise={() => {
+          setZenNoiseActive((cur) => {
+            const next = !cur;
+            if (next) audio.startAmbientNoise?.('brown');
+            else audio.stopAmbientNoise?.();
+            return next;
+          });
+        }}
+        onCompassionateExit={() => {
+          setZenOpen(false);
+          if (zenNoiseActive) {
+            setZenNoiseActive(false);
+            audio.stopAmbientNoise?.();
+          }
+          timer.freezeRunningBlock?.();
+          timer.endFocusSession('DISTRACTED', { mentalState: 'sovraccarico' });
+          karen.syncCognitiveLoad?.({
+            study_minutes: Math.round(Number(derived.todayMinutes) || 0),
+            post_study_state: 'sovraccarico',
+            recovery_day_active: true
+          });
+          pushToast('Sessione chiusa senza penalità XP: riposa e riprendi quando vuoi.', 'info');
         }}
       />
 

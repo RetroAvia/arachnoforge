@@ -416,16 +416,81 @@ export function useAudioEngine({ enabled = true } = {}) {
     carnageDroneRef.current = null;
   }, []);
 
+  // V49 — Rumore marrone/rosa procedurale delicato per Focus Zen (anti-rimuginio)
+  const ambientNoiseRef = useRef(null);
+  const stopAmbientNoise = useCallback(() => {
+    const active = ambientNoiseRef.current;
+    if (!active) return;
+    try {
+      const ctx = getAudioContext();
+      if (ctx) {
+        const t0 = ctx.currentTime;
+        active.gain.gain.cancelScheduledValues(t0);
+        active.gain.gain.setValueAtTime(Math.max(0.0001, active.gain.gain.value), t0);
+        active.gain.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.35);
+        active.src.stop(t0 + 0.4);
+      } else {
+        active.src.stop();
+      }
+    } catch {
+      /* noop */
+    }
+    ambientNoiseRef.current = null;
+  }, []);
+
+  const startAmbientNoise = useCallback(
+    (kind = 'brown') => {
+      if (!enabledRef.current) return;
+      const ctx = getAudioContext();
+      if (!ctx) return;
+      ensureRunning(ctx);
+      if (ambientNoiseRef.current) stopAmbientNoise();
+      const length = ctx.sampleRate * 4;
+      const buf = ctx.createBuffer(1, length, ctx.sampleRate);
+      const out = buf.getChannelData(0);
+      let lastOut = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        if (kind === 'brown') {
+          out[i] = (lastOut + 0.02 * white) / 1.02;
+          lastOut = out[i];
+          out[i] *= 2.4;
+        } else {
+          out[i] = (lastOut + 0.14 * white) / 1.14;
+          lastOut = out[i];
+          out[i] *= 1.4;
+        }
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = kind === 'brown' ? 420 : 900;
+      const gain = ctx.createGain();
+      const t0 = ctx.currentTime;
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.exponentialRampToValueAtTime(0.08, t0 + 0.6);
+      src.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      src.start(t0);
+      ambientNoiseRef.current = { src, gain };
+    },
+    [ensureRunning, stopAmbientNoise]
+  );
+
   // V40.3 — Spegnere gli effetti sonori (o entrare in Sensory Zero) deve
-  // zittire ANCHE il drone simbionte già in corso. Prima il flag valeva
-  // solo all'avvio: un drone partito restava acceso per due ore, e
-  // l'interruttore in Karen OS Settings sembrava non funzionare.
+  // zittire ANCHE il drone simbionte e il rumore ambientale già in corso.
   useEffect(() => {
     if (!enabled) {
       stopMaxCarnageDrone();
+      stopAmbientNoise();
       annullaSuoniProgrammati();
     }
-  }, [enabled, stopMaxCarnageDrone, annullaSuoniProgrammati]);
+  }, [enabled, stopMaxCarnageDrone, stopAmbientNoise, annullaSuoniProgrammati]);
+
+  useEffect(() => () => stopAmbientNoise(), [stopAmbientNoise]);
 
   /**
    * V27.0 — Pillar 4 (Daily Web-Sling): Web Reveal — sibilo ascendente
@@ -531,6 +596,8 @@ export function useAudioEngine({ enabled = true } = {}) {
       playMaxCarnageActivate,
       startMaxCarnageDrone,
       stopMaxCarnageDrone,
+      startAmbientNoise,
+      stopAmbientNoise,
       playWebSlingReveal,
       playChestOpen,
       playDataImport,
@@ -557,6 +624,8 @@ export function useAudioEngine({ enabled = true } = {}) {
       playMaxCarnageActivate,
       startMaxCarnageDrone,
       stopMaxCarnageDrone,
+      startAmbientNoise,
+      stopAmbientNoise,
       playWebSlingReveal,
       playChestOpen,
       playDataImport,

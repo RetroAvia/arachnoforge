@@ -85,6 +85,25 @@ export function useArachnoDerived({
       ? karenBrain.directives.mission_control.load_adjustment_pct
       : 0;
 
+  // V49 — Riduzione protettiva automatica dai segnali Vitruvian (readiness bassa, rimuginio/ansia >= 4/5)
+  const wellnessCapFromCross = Number.isFinite(Number(karenBrain.crossSignals?.recommended_study_cap_pct))
+    ? Number(karenBrain.crossSignals.recommended_study_cap_pct)
+    : 0;
+  const vitReadiness = Number.isFinite(Number(karenBrain.biometrics?.vitruvian_readiness))
+    ? Number(karenBrain.biometrics.vitruvian_readiness)
+    : null;
+  const subjRum = Number(karenBrain.subjectiveLog?.rumination_level) || 0;
+  const subjAnx = Number(karenBrain.subjectiveLog?.anxiety_level) || 0;
+  const wellnessAdjustmentPct =
+    wellnessCapFromCross < 0
+      ? Math.max(-35, wellnessCapFromCross)
+      : (vitReadiness !== null && vitReadiness < 45) || (subjRum >= 4 && subjAnx >= 4)
+        ? -30
+        : subjRum >= 4 || subjAnx >= 4 || (vitReadiness !== null && vitReadiness < 55)
+          ? -20
+          : 0;
+  const effectiveLoadAdjustmentPct = Math.min(karenLoadAdjustmentPct, wellnessAdjustmentPct);
+
   const calendar = useMemo(() => buildCampusCalendar(state.campus, state.materie), [state.campus, state.materie]);
 
   const gcalSettings = state.settings?.googleCalendar;
@@ -149,7 +168,7 @@ export function useArachnoDerived({
 
   const karenAutoRouter = useKarenAutoRouter(materiePiano, {
     calibration,
-    loadAdjustmentPct: karenLoadAdjustmentPct,
+    loadAdjustmentPct: effectiveLoadAdjustmentPct,
     recoveryDay: recoveryDayActive,
     sintesiLezioni,
     lessonPhase: campusSnapshot.fase === FASE.LEZIONI,

@@ -80,6 +80,20 @@ export function AuthProvider({ children }) {
   // Gate lo "consuma" appena lo legge, e un accesso riuscito lo spegne.
   // Prima era una costante del modulo e ricompariva a ogni logout.
   const [redirectError, setRedirectError] = useState(AUTH_REDIRECT.error);
+  const [needsMfa, setNeedsMfa] = useState(false);
+
+  const checkMfaLevel = useCallback(async (activeSession) => {
+    if (!activeSession || !SUPABASE_CONFIGURED) {
+      setNeedsMfa(false);
+      return;
+    }
+    try {
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      setNeedsMfa(Boolean(aal?.nextLevel === 'aal2' && aal?.currentLevel !== 'aal2'));
+    } catch {
+      setNeedsMfa(false);
+    }
+  }, []);
 
   // V41 — l'indirizzo `#error=…` di un link email scaduto non serve più
   // a nessuno (il messaggio lo mostra il Nexus Gate): via dalla barra
@@ -109,6 +123,7 @@ export function AuthProvider({ children }) {
         setRedirectError(null);
       }
       setSession(next);
+      checkMfaLevel(next);
     };
 
     if (!SUPABASE_CONFIGURED) {
@@ -155,7 +170,7 @@ export function AuthProvider({ children }) {
       listener.subscription.unsubscribe();
       window.removeEventListener('online', onOnline);
     };
-  }, []);
+  }, [checkMfaLevel]);
 
   const signUp = useCallback(async (email, password, username) => {
     const { data, error } = await supabase.auth.signUp({
@@ -210,6 +225,26 @@ export function AuthProvider({ children }) {
     return { data, error };
   }, []);
 
+  const verifyMfa = useCallback(async (code) => {
+    try {
+      const { data: factors, error: fErr } = await supabase.auth.mfa.listFactors();
+      const verifiedTotp = factors?.totp?.find((f) => f.status === 'verified');
+      if (fErr || !verifiedTotp) return { error: { message: 'Nessun fattore TOTP verificato trovato.' } };
+      const { data: ch, error: chErr } = await supabase.auth.mfa.challenge({ factorId: verifiedTotp.id });
+      if (chErr || !ch) return { error: { message: chErr?.message || 'Impossibile avviare verifica MFA.' } };
+      const { error: vErr } = await supabase.auth.mfa.verify({
+        factorId: verifiedTotp.id,
+        challengeId: ch.id,
+        code: String(code || '').trim()
+      });
+      if (vErr) return { error: { message: 'Codice non valido o scaduto.' } };
+      setNeedsMfa(false);
+      return { error: null };
+    } catch (err) {
+      return { error: { message: err?.message || 'Errore verifica MFA.' } };
+    }
+  }, []);
+
   const endPasswordRecovery = useCallback(() => setPasswordRecovery(false), []);
   const consumeRedirectError = useCallback(() => setRedirectError(null), []);
 
@@ -220,6 +255,8 @@ export function AuthProvider({ children }) {
       user: session ? session.user : isGuest ? GUEST_USER : null,
       loading: session === undefined,
       isGuest,
+      needsMfa: Boolean(session) && needsMfa,
+      verifyMfa,
       signUp,
       signIn,
       signOut,
@@ -234,6 +271,8 @@ export function AuthProvider({ children }) {
   }, [
     session,
     guestActive,
+    needsMfa,
+    verifyMfa,
     signUp,
     signIn,
     signOut,

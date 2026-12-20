@@ -426,19 +426,65 @@ export function useCloudSync({
     return registerBeforeAiCall(flushSave);
   }, [registerBeforeAiCall, flushSave, storageMode]);
 
-  // Flush su uscita/background
+  // Flush su uscita/background (con keepalive fetch per sopravvivere alla chiusura scheda)
   useEffect(() => {
-    const onHide = () => {
-      if (document.visibilityState === 'hidden') flushSave();
+    const keepaliveFlush = () => {
+      if (storageMode !== 'cloud' || !cloudReadyRef.current || conflictActiveRef.current) return;
+      if (pendingStateRef.current === lastPersistedRef.current || !pendingStateRef.current) return;
+      const supabaseUrl = import.meta.env?.VITE_SUPABASE_URL;
+      const anonKey = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+      if (!supabaseUrl || !anonKey) {
+        flushSave();
+        return;
+      }
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      const baseVersion = remoteVersionRef.current;
+      const payload = {
+        ...pendingStateRef.current,
+        _sync: { writer: sessionIdRef.current, device: deviceIdRef.current, at: new Date().toISOString() }
+      };
+      const bodyStr = JSON.stringify({ app_state: payload });
+      if (bodyStr.length > 60_000) {
+        // Oltre il limite keepalive (~64KB) affidiamo il flush al client standard + checkpoint locale.
+        flushSave();
+        return;
+      }
+      supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          const token = data?.session?.access_token;
+          if (!token) return;
+          const query = baseVersion
+            ? `user_id=eq.${encodeURIComponent(user.id)}&updated_at=eq.${encodeURIComponent(baseVersion)}`
+            : `user_id=eq.${encodeURIComponent(user.id)}`;
+          fetch(`${supabaseUrl}/rest/v1/${USER_DATA_TABLE}?${query}`, {
+            method: 'PATCH',
+            keepalive: true,
+            headers: {
+              'Content-Type': 'application/json',
+              apikey: anonKey,
+              Authorization: `Bearer ${token}`,
+              Prefer: 'return=minimal'
+            },
+            body: bodyStr
+          }).catch(() => {});
+        })
+        .catch(() => {});
     };
-    const onPageHide = () => flushSave();
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') keepaliveFlush();
+    };
+    const onPageHide = () => keepaliveFlush();
     document.addEventListener('visibilitychange', onHide);
     window.addEventListener('pagehide', onPageHide);
     return () => {
       document.removeEventListener('visibilitychange', onHide);
       window.removeEventListener('pagehide', onPageHide);
     };
-  }, [flushSave]);
+  }, [flushSave, storageMode, user.id]);
 
   // Controllo aggiornamenti da altri dispositivi al rientro
   const lastRemoteCheckRef = useRef(0);

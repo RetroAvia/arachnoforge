@@ -190,7 +190,8 @@ export function handleFocusCompleted(state, action) {
     eserciziFatti,
     eserciziCorretti,
     tecnica,
-    tecnicaConsigliata
+    tecnicaConsigliata,
+    mentalState: action.payload?.mentalState || null
   });
 
   let nextState = { ...state, profile, starLog };

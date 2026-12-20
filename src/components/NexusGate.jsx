@@ -97,7 +97,9 @@ function Alert({ tone, icon, children }) {
  * una sessione (o l'Ospite) diventa attiva.
  */
 export default function NexusGate() {
-  const { signIn, signUp, enterGuest, requestPasswordReset, redirectError, consumeRedirectError } = useAuthContext();
+  const { signIn, signUp, enterGuest, requestPasswordReset, redirectError, consumeRedirectError, needsMfa, verifyMfa, signOut } =
+    useAuthContext();
+  const [totpCode, setTotpCode] = useState('');
   const audio = useAudioEngine({ enabled: true });
   const online = useOnlineStatus();
 
@@ -237,6 +239,53 @@ export default function NexusGate() {
 
   const label = SUBMIT_LABEL[mode];
   const isReset = mode === MODES.RESET;
+
+  const handleMfaSubmit = async (e) => {
+    e.preventDefault();
+    if (submitting || totpCode.trim().length < 6) return;
+    setSubmitting(true);
+    setError(null);
+    const { error: mErr } = await verifyMfa(totpCode.trim());
+    setSubmitting(false);
+    if (mErr) {
+      audio.playAccessDenied();
+      setError(mErr.message);
+    } else {
+      audio.playAccessGranted();
+    }
+  };
+
+  if (needsMfa) {
+    return (
+      <div className="fixed inset-0 z-[100] overflow-y-auto af-scroll bg-app flex items-center justify-center p-4">
+        <div className="w-full max-w-[400px] ds-card !border-line-strong !shadow-pop space-y-5">
+          <div className="text-center space-y-1">
+            <h1 className="text-xl font-bold text-white">Verifica MFA (TOTP)</h1>
+            <p className="text-xs text-slate-400">Inserisci il codice a 6 cifre dalla tua app Authenticator.</p>
+          </div>
+          {error && <Alert tone="danger" icon="warning">{error}</Alert>}
+          <form onSubmit={handleMfaSubmit} className="space-y-4">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              autoFocus
+              value={totpCode}
+              onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
+              placeholder="123456"
+              className="ds-input text-center font-mono text-lg tracking-[0.3em]"
+            />
+            <button type="submit" disabled={submitting || totpCode.length < 6} className="ds-btn ds-btn-primary w-full">
+              {submitting ? 'Verifica…' : 'Conferma codice'}
+            </button>
+            <button type="button" onClick={() => signOut()} className="ds-btn ds-btn-ghost w-full text-xs">
+              Annulla ed esci
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[100] overflow-y-auto af-scroll bg-app">

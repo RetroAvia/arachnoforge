@@ -147,7 +147,10 @@ export function materiaWorkNow(materia, calibration) {
 export function finalReviewJobs(materia, examKey, todayKey, reviewMinutes) {
   const exam = dateKey(examKey);
   if (!exam || exam <= todayKey) return [];
-  const sfide = Array.isArray(materia?.sfide) ? materia.sfide.filter(Boolean) : [];
+  const rawSfide = Array.isArray(materia?.sfide) ? materia.sfide.filter(Boolean) : [];
+  if (rawSfide.length === 0) return [];
+  const pSet = parentIdsSet(rawSfide);
+  const sfide = rawSfide.filter((s) => !isContainerBoss(s, pSet));
   if (sfide.length === 0) return [];
   const min = Number(reviewMinutes) > 0 ? Number(reviewMinutes) : DEFAULT_REVIEW_MINUTES;
   return CHECKPOINT_WINDOWS.map((w, index) => {

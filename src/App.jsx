@@ -328,7 +328,7 @@ function Shell() {
  * "trapelare" nella sessione successiva.
  */
 export default function App() {
-  const { session, loading, isGuest } = useAuthContext();
+  const { session, loading, isGuest, needsMfa } = useAuthContext();
 
   if (loading) {
     return <BootScreen message="Verifica dell’accesso in corso…" />;
@@ -338,7 +338,7 @@ export default function App() {
   // sessione reale (stessa Shell, stesse pagine) — cambia solo il backend
   // di persistenza scelto DENTRO ArachnoForgeProvider (vedi `storageMode`),
   // mai la logica di routing/gating qui.
-  if (!session && !isGuest) {
+  if ((!session && !isGuest) || needsMfa) {
     return <NexusGate />;
   }
 

@@ -488,13 +488,13 @@ async function handleBriefing({ req, body, userId, admin, appState }: Ctx) {
   const [{ data: bioToday }, { data: subjectiveToday }, { data: hrHistory }, { data: yesterdayBriefing }] = await Promise.all([
     admin
       .from('suit_biometrics')
-      .select('sleep_total_min, sleep_deep_min, sleep_rem_min, resting_hr, steps, active_calories')
+      .select('sleep_total_min, sleep_deep_min, sleep_rem_min, resting_hr, steps, active_calories, hrv_ms, vitruvian_readiness, training_fatigue_index, active_period_kind')
       .eq('user_id', userId)
       .eq('date', targetDate)
       .maybeSingle(),
     admin
       .from('cadet_subjective_logs')
-      .select('focus_level, energy_level, stress_level, muscle_soreness, mood, caffeine_mg')
+      .select('focus_level, energy_level, stress_level, muscle_soreness, mood, caffeine_mg, anxiety_level, rumination_level, clarity_level, dominant_state')
       .eq('user_id', userId)
       .eq('date', targetDate)
       .maybeSingle(),

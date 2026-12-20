@@ -8,6 +8,7 @@ import CombatLog from '../components/CombatLog.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import Dropdown from '../components/Dropdown.jsx';
 import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
+import MfaSecurityPanel from '../components/MfaSecurityPanel.jsx';
 import {
   BYOK_MODELS,
   getGeminiByokKey,
@@ -1258,6 +1259,8 @@ export default function CoreConfig() {
                 </div>
               )}
             </Panel>
+
+            <MfaSecurityPanel onToast={pushToast} />
 
             <Panel className="!border-primary/30">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4">

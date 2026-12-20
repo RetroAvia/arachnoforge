@@ -1,0 +1,11 @@
+-- Applied live to Supabase project jmtqixgtuavpjwkurakt via MCP apply_migration
+-- Migration name: os_ecosystem_hardening_and_bridge
+-- Summary:
+--   1. public.set_updated_at() set search_path = ''
+--   2. Dropped duplicate user_data_user_id_key (kept user_data_pkey)
+--   3. Rewrote 11 RLS policies with (select auth.uid()) initPlan optimization
+--   4. Added public.os_mfa_satisfied() and updated public.ros_is_owner() to enforce MFA aal2
+--   5. Added ros_transactions.kofi_message_id + unique partial index
+--   6. Added public.ros_create_order_atomic() & public.ros_get_hub_summary()
+--   7. Extended suit_biometrics & cadet_subjective_logs for Vitruvian <-> ArachnoForge bridge
+--   8. Created public.os_thought_parking & public.os_cross_signals with RLS + MFA aal2

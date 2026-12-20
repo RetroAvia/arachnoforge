@@ -249,6 +249,14 @@ describe('ripianificare quando cambia la data d\'esame', () => {
     assert.equal(reviewLoadByDate(sfide).get(giorno(3)), 2);
     assert.equal(reviewLoadByDate(sfide, 'a').get(giorno(3)), 1);
   });
+
+  test('maxDailyReviews evita giorni già saturi nelle finestre pre-esame', () => {
+    const esame = giorno(25);
+    const load = new Map([[giorno(10), 4]]);
+    const d = placeReviewDate({ intervalDays: 30, todayKey: OGGI, examDate: esame, load, maxDailyReviews: 4 });
+    assert.notEqual(d, giorno(10));
+    assert.ok(d < esame);
+  });
 });
 
 describe('utilità', () => {

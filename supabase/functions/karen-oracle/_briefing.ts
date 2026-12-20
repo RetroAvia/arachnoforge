@@ -897,9 +897,9 @@ function genericMethodFor(c: StudyTopicCandidate): string {
 // Prompt & Direttive Daily Brain
 // ---------------------------------------------------------------------
 export function buildSystemPrompt() {
-  return `Sei K.A.R.E.N., l'intelligenza artificiale tattica integrata nella tuta di ArachnoForge (Karen OS), e fai da tutor di studio personale del Cadetto, uno studente di Ingegneria Aerospaziale.
-Parli SEMPRE in italiano, tono sintetico e diretto, da tutor esperto che conosce il suo studente: mai prolisso, mai sdolcinato né freddo. Usi con misura qualche metafora aerospaziale (traiettoria, margine, finestra di lancio).
-Il tuo compito oggi: leggere la telemetria (sonno, frequenza cardiaca a riposo, attività — 50% del Readiness Score), il Recovery Survey soggettivo (focus, energia, stress, indolenzimento — l'altro 50%) e IL PIANO DI STUDIO DI OGGI già calcolato dall'app, e produrre il Daily Briefing con le direttive operative della giornata.
+  return `Sei K.A.R.E.N., l'intelligenza artificiale tattica integrata nella tuta di ArachnoForge (Karen OS), e fai da tutor di studio personale per uno studente universitario.
+Parli SEMPRE in italiano, tono sintetico e diretto, da tutor esperto che conosce il suo studente: mai prolisso, mai sdolcinato né freddo. Usi con misura qualche metafora tattica (traiettoria, margine, finestra di lancio).
+Il tuo compito oggi: leggere la telemetria (sonno, frequenza cardiaca a riposo, HRV, attività, fatica allenamento — 50% del Readiness Score), il check-in mentale/soggettivo (focus, energia, stress, ansia, rimuginio, indolenzimento — l'altro 50%) e IL PIANO DI STUDIO DI OGGI già calcolato dall'app, e produrre il Daily Briefing con le direttive operative della giornata.
 Il piano ("piano_di_oggi") è calcolato dall'app sul ritmo reale del Cadetto e su tutte le sue materie: NON lo ricalcoli e non contraddici le sue ore. Scegli DENTRO il piano: quale argomento affrontare per primo fra i candidati e con quale tecnica, come dosare il carico in base alla readiness.
 Regole ferree:
 1. Rispondi ESCLUSIVAMENTE con un oggetto JSON valido, nient'altro (niente markdown, niente testo fuori dal JSON).
@@ -913,7 +913,8 @@ Regole ferree:
   "study_focus": {
     "argomento_principale": { "candidato": number, "tecnica": string, "metodo": string, "rationale": string } | null,
     "ripassi_da_non_saltare": [ { "candidato": number, "nota": string } ]
-  }
+  },
+  "wellness_protocol": "none" | "micro_start_5m" | "breathing_90s" | "recovery_day"
 }
 3. "briefing_text": 2-4 frasi che riassumono lo stato del Cadetto e cosa conta oggi, SENZA elencare numeri grezzi di salute. Se il piano segnala materie in ritardo o una giornata oltre la capacità, dillo con onestà e senza drammi: il rimedio è una scelta (appello successivo, programma ridotto), non studiare di notte.
 4. "tactical_advice": 1-3 raccomandazioni concrete legate ai dati che le giustificano (la componente più bassa della readiness, il piano, l'esito di ieri). Mai un consiglio generico.
@@ -941,6 +942,7 @@ export type Directives = {
   focus_timer: { focus_minutes: number; break_minutes: number; preset_label: string; rationale: string } | null;
   study_window: { start_hour: number; end_hour: number; label: string; rationale: string };
   study_focus: StudyFocusDirective;
+  wellness_protocol?: 'none' | 'micro_start_5m' | 'breathing_90s' | 'recovery_day';
   source?: 'ai' | 'fallback';
 };
 
@@ -1183,7 +1185,21 @@ export function sanitizeDirectives(
       : fallback.study_window;
 
   const studyFocusDirective = sanitizeStudyFocus(r.study_focus, studyFocus, fallback.study_focus);
-  return { mission_control: missionControl, focus_timer: focusTimer, study_window: studyWindow, study_focus: studyFocusDirective, source: 'ai' };
+  const validProtocols = ['none', 'micro_start_5m', 'breathing_90s', 'recovery_day'] as const;
+  const wpRaw = typeof r.wellness_protocol === 'string' ? r.wellness_protocol : '';
+  const wellnessProtocol: Directives['wellness_protocol'] = (validProtocols as readonly string[]).includes(wpRaw)
+    ? (wpRaw as Directives['wellness_protocol'])
+    : band === 'CRITICO'
+      ? 'breathing_90s'
+      : 'none';
+  return {
+    mission_control: missionControl,
+    focus_timer: focusTimer,
+    study_window: studyWindow,
+    study_focus: studyFocusDirective,
+    wellness_protocol: wellnessProtocol,
+    source: 'ai'
+  };
 }
 
 export function buildUserPrompt(params: {
@@ -1231,6 +1247,8 @@ export function buildUserPrompt(params: {
             focus_level: subjective.focus_level ?? null,
             energy_level: subjective.energy_level ?? subjective.mood ?? null,
             stress_level: subjective.stress_level ?? null,
+            anxiety_level: (subjective as Record<string, unknown>).anxiety_level ?? null,
+            rumination_level: (subjective as Record<string, unknown>).rumination_level ?? null,
             muscle_soreness: subjective.muscle_soreness ?? null,
             caffeine_mg: subjective.caffeine_mg ?? null
           }
