@@ -4,6 +4,7 @@ import { WORK_MODE_META } from '../../utils/sintesiEngine.js';
 import { GIORNI } from '../../utils/campusEngine.js';
 import { goTo, ROUTES } from '../../hooks/useArachnoForgeRouter.js';
 import { formatHoursMinutes } from '../../utils/dateUtils.js';
+import { formatTopicElapsed } from '../../utils/multiTopicSession.js';
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_LG, BADGE } from '../../utils/designSystem.js';
 
 /**
@@ -239,7 +240,20 @@ export function NowCard({ seq, minutes, plan, onStart, onStartShort, onOpenDetai
 /**
  * La sessione in corso, al posto di "ADESSO" mentre il timer gira.
  */
-export function SessionCard({ timer, TIMER_STATUS, activeMateria, activeSfida, modoConsigliato, minutiSalvabili, onOpenDetails, detailsOpen }) {
+export function SessionCard({
+  timer,
+  TIMER_STATUS,
+  activeMateria,
+  activeSfida,
+  modoConsigliato,
+  minutiSalvabili,
+  onOpenDetails,
+  detailsOpen,
+  topicQueue = [],
+  allMateriaNodes = [],
+  liveTopicSeconds = {},
+  onSwitchTopic = null
+}) {
   const running = timer.status === TIMER_STATUS.FOCUS;
   const breakPaused = timer.status === TIMER_STATUS.PAUSED && timer.blockMode === 'BREAK';
   const paused = timer.status === TIMER_STATUS.PAUSED && !breakPaused;
@@ -256,8 +270,10 @@ export function SessionCard({ timer, TIMER_STATUS, activeMateria, activeSfida, m
     ? 'Overdrive'
     : 'Focus in corso';
   const tone = onBreak ? 'text-secondary' : paused ? 'text-accent' : 'text-primary';
+  const showTopicBar = !onBreak && activeMateria && topicQueue.length >= 2 && typeof onSwitchTopic === 'function';
+  const nodesById = showTopicBar ? new Map(allMateriaNodes.map((n) => [n.id, n])) : null;
   return (
-    <div className="ds-card flex flex-col gap-4">
+    <div className="ds-card-hero flex flex-col gap-4">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className={`ds-eyebrow flex items-center gap-1.5 !text-current ${tone}`}>
@@ -278,6 +294,34 @@ export function SessionCard({ timer, TIMER_STATUS, activeMateria, activeSfida, m
           </div>
         )}
       </div>
+      {showTopicBar && (
+        <div className="space-y-2 pt-2 border-t border-line">
+          <p className="ds-eyebrow flex items-center gap-1.5">
+            <Icon name="swap" className="w-3.5 h-3.5 text-secondary" />
+            Cambio argomento live
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {topicQueue.map((id) => {
+              const node = nodesById.get(id);
+              if (!node) return null;
+              const isActive = activeSfida?.id === id;
+              const elapsed = Number(liveTopicSeconds?.[id]) || 0;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSwitchTopic(id)}
+                  className={`af-topic-pill ${isActive ? 'af-topic-pill-active' : ''}`}
+                >
+                  {isActive && <span className={`w-1.5 h-1.5 rounded-full bg-primary shrink-0 ${running ? 'animate-pulse' : ''}`} />}
+                  <span className="truncate max-w-[160px]">{node.nome}</span>
+                  <span className="font-mono text-[11px] opacity-80 ds-num shrink-0">{formatTopicElapsed(elapsed)}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
       {modoConsigliato && (
         <p className="text-sm text-slate-300 flex items-start gap-2">
           <Icon name={WORK_MODE_META[modoConsigliato].icon} className={`w-4 h-4 mt-0.5 shrink-0 ${WORK_MODE_META[modoConsigliato].color}`} />

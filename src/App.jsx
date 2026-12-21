@@ -303,7 +303,9 @@ function Shell() {
           <MaxCarnageBanner />
           <PageErrorBoundary key={currentPage} onRecover={() => navigate(ROUTES.MISSION_CONTROL)}>
             <Suspense fallback={<PageLoadingFallback />}>
-              <PageSwitch currentPage={currentPage} />
+              <div key={currentPage} className="af-page-enter">
+                <PageSwitch currentPage={currentPage} />
+              </div>
             </Suspense>
           </PageErrorBoundary>
         </div>

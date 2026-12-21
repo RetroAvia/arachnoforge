@@ -122,8 +122,10 @@ function PianoSettings({ settings, calibration, onChange }) {
   const manuale = Number(settings.capacitaManuale) > 0 ? Number(settings.capacitaManuale) : null;
   const [capInput, setCapInput] = useState(manuale ? String(manuale) : '');
   const [annoInput, setAnnoInput] = useState(settings.annoImmatricolazione ? String(settings.annoImmatricolazione) : '');
+  const [chiusuraInput, setChiusuraInput] = useState(String(settings.chiusuraOra ?? 19));
   useEffect(() => setCapInput(manuale ? String(manuale) : ''), [manuale]);
   useEffect(() => setAnnoInput(settings.annoImmatricolazione ? String(settings.annoImmatricolazione) : ''), [settings.annoImmatricolazione]);
+  useEffect(() => setChiusuraInput(String(settings.chiusuraOra ?? 19)), [settings.chiusuraOra]);
 
   const toggleGiorno = (v) => {
     const next = riposo.includes(v) ? riposo.filter((g) => g !== v) : [...riposo, v].slice(-3);
@@ -136,6 +138,12 @@ function PianoSettings({ settings, calibration, onChange }) {
   const commitAnno = () => {
     const n = Number(annoInput);
     onChange({ annoImmatricolazione: Number.isInteger(n) && n >= 2000 && n <= 2100 ? n : null });
+  };
+  const commitChiusura = () => {
+    const n = Math.round(Number(chiusuraInput));
+    const safe = Number.isFinite(n) ? Math.max(15, Math.min(23, n)) : 19;
+    setChiusuraInput(String(safe));
+    if (safe !== (settings.chiusuraOra ?? 19)) onChange({ chiusuraOra: safe });
   };
 
   return (
@@ -220,8 +228,10 @@ function PianoSettings({ settings, calibration, onChange }) {
             type="number"
             min={15}
             max={23}
-            value={settings.chiusuraOra ?? 19}
-            onChange={(e) => onChange({ chiusuraOra: Number(e.target.value) })}
+            value={chiusuraInput}
+            onChange={(e) => setChiusuraInput(e.target.value)}
+            onBlur={commitChiusura}
+            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
             aria-label="Ora da cui proporre la chiusura della giornata"
             className={`${INPUT} ds-input-sm ds-num !w-20`}
           />
@@ -807,6 +817,16 @@ export default function CoreConfig() {
                   ariaLabel="Focus Timer Adattivo K.A.R.E.N."
                 />
               </SettingRow>
+              <SettingRow
+                title="Cambio argomento rapido (Multi-Argomento)"
+                description="Permette di inserire più argomenti della stessa materia nel Tactical Timer e passare dall'uno all'altro al volo: i minuti di ciascuno si aggiornano automaticamente nelle metriche di K.A.R.E.N."
+              >
+                <Switch
+                  checked={state.settings.multiTopicQuickSwitch !== false}
+                  onChange={() => actions.updateSettings({ multiTopicQuickSwitch: state.settings.multiTopicQuickSwitch === false })}
+                  ariaLabel="Cambio argomento rapido Multi-Argomento"
+                />
+              </SettingRow>
             </Panel>
           </Section>
 
@@ -886,12 +906,23 @@ export default function CoreConfig() {
           {/* V36.0 — "Karen impara da te": i numeri misurati su di te che
               governano ogni proiezione, con la loro affidabilità. */}
           <Section id="cfg-calibrazione" title="Calibrazione" subtitle="Cosa Karen ha misurato su di te. Finché un numero non è affidabile, lo dice.">
+            {cal.multiTopicSessionsCount > 0 && (
+              <div className="flex items-center gap-2 text-xs text-slate-400">
+                <span className={BADGE.cyan}>
+                  <Icon name="swap" className="w-3 h-3" />
+                  {cal.multiTopicSessionsCount} {cal.multiTopicSessionsCount === 1 ? 'sessione multi-argomento' : 'sessioni multi-argomento'}
+                </span>
+                <span>integrate nel calcolo automatico di velocità e ripassi.</span>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
               {[
                 {
                   label: 'Capacità giornaliera',
                   value: formatHoursMinutes(Number(cal.hoursPerDay) || 0),
                   confident: cal.capacityConfident,
+                  progress: cal.manualHours ? 100 : Math.min(100, Math.round(((cal.observedDays || 0) / 7) * 100)),
+                  sampleLabel: cal.manualHours ? 'Manuale' : `${cal.observedDays || 0}/7 gg`,
                   text: cal.manualHours
                     ? 'Decisa da te (Piano di studio): il planner usa questo numero invece della media misurata.'
                     : cal.capacityConfident
@@ -902,14 +933,18 @@ export default function CoreConfig() {
                   label: 'Durata di un ripasso',
                   value: `${Math.round(Number(cal.reviewMinutes) || 0)} min`,
                   confident: cal.reviewMinutesConfident,
+                  progress: Math.min(100, Math.round(((cal.reviewSampleSize || 0) / 3) * 100)),
+                  sampleLabel: `${cal.reviewSampleSize || 0}/3 ripassi`,
                   text: cal.reviewMinutesConfident
-                    ? 'Misurata sulle tue sessioni di Ripasso: è il tempo che il piano riserva a ogni ripasso dovuto.'
-                    : 'Valore di partenza: si misura da solo con qualche sessione in modo Ripasso.'
+                    ? `Misurata su ${cal.reviewSampleSize || 0} ripassi reali (incluse sessioni multi-argomento): riserva il tempo giusto a ogni ripasso.`
+                    : `Valore di partenza: si misura da solo con almeno 3 ripassi (ne hai ${cal.reviewSampleSize || 0}).`
                 },
                 {
                   label: 'Precisione delle tue stime',
                   value: `×${formatDecimal(cal.biasFactor, 2)}`,
                   confident: cal.biasConfident,
+                  progress: Math.min(100, Math.round(((cal.biasSampleSize || 0) / 5) * 100)),
+                  sampleLabel: `${cal.biasSampleSize || 0}/5 nodi`,
                   text: cal.biasConfident
                     ? cal.biasFactor > 1.05
                       ? `Su ${cal.biasSampleSize} argomenti chiusi ogni ora prevista te ne è costate ${formatDecimal(cal.biasFactor, 2)}: le previsioni vengono corrette.`
@@ -922,14 +957,19 @@ export default function CoreConfig() {
                   label: 'Ritmo di lettura',
                   value: cal.pagesConfident ? `${formatDecimal(cal.pagesPerHour, 1)} pag/h` : '—',
                   confident: cal.pagesConfident,
+                  progress: Math.min(100, Math.round(((cal.pagesSampleSize || 0) / 4) * 100)),
+                  sampleLabel: `${cal.pagesSampleSize || 0}/4 campioni`,
+                  trendPct: Number.isFinite(cal.pagesTrendPct) ? cal.pagesTrendPct : null,
                   text: cal.pagesConfident
-                    ? `Misurato su ${cal.pagesSampleSize} argomenti chiusi: dove dichiari le pagine, le ore si calcolano da qui.`
-                    : `Servono almeno 4 argomenti completati con pagine e Focus tracciato (ne hai ${cal.pagesSampleSize}).`
+                    ? `Misurato su ${cal.pagesSampleSize} campioni (nodi chiusi e blocchi multi-argomento): dove dichiari le pagine, le ore si calcolano da qui.`
+                    : `Servono almeno 4 argomenti o sessioni con pagine e Focus tracciato (ne hai ${cal.pagesSampleSize}).`
                 },
                 {
                   label: 'Ritmo di sintesi',
                   value: cal.sintesiConfident ? `${formatDecimal(cal.sintesiPagesPerHour, 1)} pag/h` : '—',
                   confident: cal.sintesiConfident,
+                  progress: Math.min(100, Math.round(((cal.sintesiSampleSize || 0) / 3) * 100)),
+                  sampleLabel: `${cal.sintesiSampleSize || 0}/3 sessioni`,
                   text: cal.sintesiConfident
                     ? `Pagine di fonte snellite in un'ora, su ${cal.sintesiSampleSize} sessioni di Sintesi.`
                     : `Servono 3 sessioni di Sintesi con le pagine indicate (ne hai ${cal.sintesiSampleSize}); intanto vale ${formatDecimal(cal.sintesiPagesPerHourRaw, 1)} pag/h.`
@@ -938,6 +978,8 @@ export default function CoreConfig() {
                   label: 'Resa di sintesi',
                   value: `${Math.round((cal.resaSintesi || cal.resaSintesiRaw) * 100)} su 100`,
                   confident: cal.resaConfident,
+                  progress: Math.min(100, Math.round(((cal.resaSampleSize || 0) / 3) * 100)),
+                  sampleLabel: `${cal.resaSampleSize || 0}/3 nodi`,
                   text: cal.resaConfident
                     ? `Da 100 pagine di fonte ne ricavi ${Math.round(cal.resaSintesi * 100)} di appunti tuoi (${cal.resaSampleSize} argomenti con sintesi chiusa).`
                     : `Quanto si restringe il materiale nelle tue mani: servono 3 argomenti con sintesi chiusa (ne hai ${cal.resaSampleSize}).`
@@ -946,6 +988,8 @@ export default function CoreConfig() {
                   label: 'Ritmo esercizi',
                   value: `${formatDecimal(Number(cal.exerciseMinutes) || 15, 1)} min/es`,
                   confident: cal.exerciseConfident,
+                  progress: Math.min(100, Math.round(((cal.exerciseSampleSize || 0) / 3) * 100)),
+                  sampleLabel: `${cal.exerciseSampleSize || 0}/3 sessioni`,
                   text: cal.exerciseConfident
                     ? `Mediana misurata su ${cal.exerciseSampleSize} sessioni in modo Esercizi: stima le ore residue dei target minimi.`
                     : `Valore di partenza (15 min/es): servono almeno 3 sessioni in modo Esercizi con esercizi svolti indicati (ne hai ${cal.exerciseSampleSize || 0}).`
@@ -953,21 +997,103 @@ export default function CoreConfig() {
               ].map((c, idx) => (
                 <div
                   key={c.label}
-                  className={`${CARD_NOPAD} p-4 ${
-                    idx === 6 ? 'sm:col-span-2 xl:col-span-3 sm:flex sm:items-center sm:justify-between sm:gap-6' : ''
+                  className={`${CARD_NOPAD} p-4 flex flex-col gap-2.5 ${
+                    idx === 6 ? 'sm:col-span-2 xl:col-span-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6' : ''
                   }`}
                 >
-                  <div className={idx === 6 ? 'shrink-0' : ''}>
-                    <div className="flex items-center justify-between gap-3">
+                  <div className={idx === 6 ? 'shrink-0 min-w-[210px]' : ''}>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <p className="text-xs text-slate-400">{c.label}</p>
                       <span className={c.confident ? BADGE.green : BADGE.slate}>{c.confident ? 'Misurato' : 'Stima'}</span>
                     </div>
-                    <p className="text-xl font-bold text-white mt-1.5 ds-num">{c.value}</p>
+                    <div className="flex items-baseline gap-2 flex-wrap mt-1.5">
+                      <p className="text-xl font-bold text-white ds-num">{c.value}</p>
+                      {c.trendPct != null && c.trendPct !== 0 && (
+                        <span className={`text-[11px] font-semibold ds-num ${c.trendPct > 0 ? 'text-emerald-300' : 'text-accent'}`}>
+                          {c.trendPct > 0 ? `+${c.trendPct}% più veloce` : `${c.trendPct}%`}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center gap-2">
+                      <div className="ds-progress flex-1 !h-1.5">
+                        <span className={c.confident ? 'bg-emerald-400' : 'bg-secondary/70'} style={{ width: `${c.progress}%` }} />
+                      </div>
+                      <span className="text-[10px] text-slate-500 ds-num shrink-0">{c.sampleLabel}</span>
+                    </div>
                   </div>
-                  <p className={`text-xs text-slate-500 leading-relaxed ${idx === 6 ? 'mt-1.5 sm:mt-0 sm:max-w-xl' : 'mt-1'}`}>{c.text}</p>
+                  <p className={`text-xs text-slate-500 leading-relaxed ${idx === 6 ? 'sm:max-w-xl' : ''}`}>{c.text}</p>
                 </div>
               ))}
             </div>
+
+            {(() => {
+              const activeMats = (Array.isArray(state.materie) ? state.materie : []).filter((m) => m && !m.examPassed);
+              const matRows = activeMats
+                .map((m) => {
+                  const pg = cal.pagesPerHourByMateria?.[m.id] || null;
+                  const rv = cal.reviewMinutesByMateria?.[m.id] || null;
+                  const ex = cal.exerciseMinutesByMateria?.[m.id] || null;
+                  const hasAny = (pg?.sampleSize || 0) > 0 || (rv?.sampleSize || 0) > 0 || (ex?.sampleSize || 0) > 0;
+                  return hasAny ? { materia: m, pg, rv, ex } : null;
+                })
+                .filter(Boolean);
+
+              return (
+                <Panel>
+                  <div className="px-5 py-3.5 flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-100">Velocità per Materia (Studio & Ripasso)</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Aggiornata automaticamente da ogni sessione e da ogni cambio argomento nel Tactical Timer.
+                      </p>
+                    </div>
+                    {matRows.length > 0 && <span className={BADGE.blue}>{matRows.length} {matRows.length === 1 ? 'materia tracciata' : 'materie tracciate'}</span>}
+                  </div>
+                  {matRows.length === 0 ? (
+                    <p className="px-5 py-4 text-xs text-slate-500 leading-relaxed">
+                      Nessuna materia ha ancora abbastanza campioni per la calibrazione dedicata. Registra pagine studiate, ripassi o esercizi nel Debriefing (anche con più argomenti per sessione) per vedere la tua velocità reale materia per materia.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-white/[0.06]">
+                      {matRows.map(({ materia: m, pg, rv, ex }) => {
+                        const anyConf = !!pg?.confident || !!rv?.confident || !!ex?.confident;
+                        const maxSamples = Math.max(pg?.sampleSize || 0, rv?.sampleSize || 0, ex?.sampleSize || 0);
+                        return (
+                          <div key={m.id} className="px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium text-slate-100 truncate">{m.nome}</p>
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-slate-400 ds-num">
+                                <span>
+                                  Studio:{' '}
+                                  <strong className={pg?.confident ? 'text-emerald-300' : 'text-slate-300'}>
+                                    {pg?.confident ? `${formatDecimal(pg.pagesPerHour, 1)} pag/h` : `${pg?.sampleSize || 0}/3`}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Ripasso:{' '}
+                                  <strong className={rv?.confident ? 'text-emerald-300' : 'text-slate-300'}>
+                                    {rv?.confident ? `${Math.round(rv.minutes)} min/arg` : `${rv?.sampleSize || 0}/3`}
+                                  </strong>
+                                </span>
+                                <span>
+                                  Esercizi:{' '}
+                                  <strong className={ex?.confident ? 'text-emerald-300' : 'text-slate-300'}>
+                                    {ex?.confident ? `${formatDecimal(ex.minutes, 1)} min/es` : `${ex?.sampleSize || 0}/3`}
+                                  </strong>
+                                </span>
+                              </div>
+                            </div>
+                            <span className={anyConf ? BADGE.green : BADGE.slate}>
+                              {anyConf ? 'Calibrato' : `In apprendimento (${maxSamples}/3)`}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Panel>
+              );
+            })()}
             {detailedFrom && (
               <p className="text-xs text-slate-500 leading-relaxed">
                 Cronologia dettagliata delle sessioni disponibile da <span className="text-slate-300">{formatMonthYearHuman(detailedFrom)}</span>. I

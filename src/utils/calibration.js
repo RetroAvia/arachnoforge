@@ -268,14 +268,59 @@ function baseCapacityForDate(dateKey, cal, { phaseOf = null, lectureHoursOf = nu
 }
 
 /**
- * V42 — Durata tipica di un ripasso: mediana delle sessioni di RIPASSO.
+ * V42/V50 — Durata tipica di un ripasso: mediana globale e per materia.
+ * Su sessioni multi-argomento (`allocations`) impara dal tempo esatto di
+ * ciascun argomento ripassato.
  */
 export function computeReviewMinutes(starLog) {
-  const valori = (Array.isArray(starLog) ? starLog : [])
-    .filter((e) => e && e.type === 'FOCUS_SESSION' && e.workMode === 'RIPASSO' && Number(e.minutes) >= 3)
-    .map((e) => Number(e.minutes) / Math.max(1, Number(e.argomentiRipassati) || 1));
-  if (valori.length < REVIEW_MIN_SAMPLES) return { minutes: DEFAULT_REVIEW_MINUTES, confident: false, sampleSize: valori.length };
-  return { minutes: clamp(Math.round(median(valori)), REVIEW_MINUTES_MIN, REVIEW_MINUTES_MAX), confident: true, sampleSize: valori.length };
+  const globalVals = [];
+  const valsByMateria = new Map();
+  (Array.isArray(starLog) ? starLog : []).forEach((e) => {
+    if (!e || e.type !== 'FOCUS_SESSION') return;
+    if (Array.isArray(e.allocations) && e.allocations.length > 0) {
+      e.allocations.forEach((a) => {
+        if (!a || (a.workMode || e.workMode) !== 'RIPASSO') return;
+        const m = Number(a.minutes);
+        if (!Number.isFinite(m) || m < 2) return;
+        globalVals.push(m);
+        if (e.materiaId) {
+          if (!valsByMateria.has(e.materiaId)) valsByMateria.set(e.materiaId, []);
+          valsByMateria.get(e.materiaId).push(m);
+        }
+      });
+      return;
+    }
+    if (e.workMode !== 'RIPASSO' || !(Number(e.minutes) >= 3)) return;
+    const perArg = Number(e.minutes) / Math.max(1, Number(e.argomentiRipassati) || 1);
+    globalVals.push(perArg);
+    if (e.materiaId) {
+      if (!valsByMateria.has(e.materiaId)) valsByMateria.set(e.materiaId, []);
+      valsByMateria.get(e.materiaId).push(perArg);
+    }
+  });
+
+  const byMateria = {};
+  valsByMateria.forEach((vals, mId) => {
+    if (vals.length >= REVIEW_MIN_SAMPLES) {
+      byMateria[mId] = {
+        minutes: clamp(Math.round(median(vals)), REVIEW_MINUTES_MIN, REVIEW_MINUTES_MAX),
+        confident: true,
+        sampleSize: vals.length
+      };
+    } else {
+      byMateria[mId] = { minutes: DEFAULT_REVIEW_MINUTES, confident: false, sampleSize: vals.length };
+    }
+  });
+
+  if (globalVals.length < REVIEW_MIN_SAMPLES) {
+    return { minutes: DEFAULT_REVIEW_MINUTES, confident: false, sampleSize: globalVals.length, byMateria };
+  }
+  return {
+    minutes: clamp(Math.round(median(globalVals)), REVIEW_MINUTES_MIN, REVIEW_MINUTES_MAX),
+    confident: true,
+    sampleSize: globalVals.length,
+    byMateria
+  };
 }
 
 /**
@@ -435,6 +480,15 @@ export { DEFAULT_PAGES_PER_HOUR };
  */
 export function computePagesPerHour(materie, starLog = null) {
   const rates = [];
+  const ratesByMateria = new Map();
+  const sessionRates = [];
+
+  const pushMateriaRate = (mId, r) => {
+    if (!mId) return;
+    if (!ratesByMateria.has(mId)) ratesByMateria.set(mId, []);
+    ratesByMateria.get(mId).push(r);
+  };
+
   (Array.isArray(materie) ? materie : []).forEach((m) => {
     (Array.isArray(m?.sfide) ? m.sfide : []).forEach((s) => {
       if (!isCampioneValido(s)) return;
@@ -457,28 +511,77 @@ export function computePagesPerHour(materie, starLog = null) {
       // scartato prima della mediana invece di pesare come un estremo.
       if (r < PAGES_PER_HOUR_MIN || r > PAGES_PER_HOUR_MAX) return;
       rates.push(r);
+      pushMateriaRate(m.id, r);
     });
   });
 
-  // V48 — Impara anche dalle singole sessioni di STUDIO che riportano pagine studiare reali.
+  // V48/V50 — Impara anche dalle singole sessioni di STUDIO e da ogni voce
+  // STUDIO dentro sessioni multi-argomento (`allocations`).
   (Array.isArray(starLog) ? starLog : []).forEach((e) => {
-    if (!e || e.type !== 'FOCUS_SESSION' || e.workMode !== 'STUDIO') return;
+    if (!e || e.type !== 'FOCUS_SESSION') return;
+    if (Array.isArray(e.allocations) && e.allocations.length > 0) {
+      e.allocations.forEach((a) => {
+        if (!a || (a.workMode || e.workMode) !== 'STUDIO') return;
+        const min = Number(a.minutes);
+        const pag = Number(a.pagineStudiate);
+        if (!Number.isFinite(min) || min < 5 || !Number.isFinite(pag) || pag <= 0) return;
+        const r = pag / (min / 60);
+        if (r < PAGES_PER_HOUR_MIN || r > PAGES_PER_HOUR_MAX) return;
+        rates.push(r);
+        pushMateriaRate(e.materiaId, r);
+        sessionRates.push({ dateKey: e.dateKey || '', rate: r });
+      });
+      return;
+    }
+    if (e.workMode !== 'STUDIO') return;
     const minuti = Number(e.minutes);
     const pagine = Number(e.pagineStudiate);
     if (!Number.isFinite(minuti) || minuti < 10 || !Number.isFinite(pagine) || pagine <= 0) return;
     const r = pagine / (minuti / 60);
     if (r < PAGES_PER_HOUR_MIN || r > PAGES_PER_HOUR_MAX) return;
     rates.push(r);
+    pushMateriaRate(e.materiaId, r);
+    sessionRates.push({ dateKey: e.dateKey || '', rate: r });
   });
 
+  const byMateria = {};
+  ratesByMateria.forEach((vals, mId) => {
+    if (vals.length >= 3) {
+      byMateria[mId] = {
+        pagesPerHour: clamp(round1(median(vals)), PAGES_PER_HOUR_MIN, PAGES_PER_HOUR_MAX),
+        confident: true,
+        sampleSize: vals.length
+      };
+    } else {
+      byMateria[mId] = {
+        pagesPerHour: DEFAULT_PAGES_PER_HOUR,
+        confident: false,
+        sampleSize: vals.length
+      };
+    }
+  });
+
+  let trendPct = null;
+  if (sessionRates.length >= 6) {
+    const sorted = [...sessionRates].sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
+    const mid = Math.floor(sorted.length / 2);
+    const earlier = median(sorted.slice(0, mid).map((x) => x.rate));
+    const recent = median(sorted.slice(mid).map((x) => x.rate));
+    if (earlier > 0 && Number.isFinite(recent)) {
+      trendPct = Math.round(((recent - earlier) / earlier) * 100);
+    }
+  }
+
   if (rates.length < PAGES_MIN_SAMPLES) {
-    return { pagesPerHour: DEFAULT_PAGES_PER_HOUR, confident: false, sampleSize: rates.length };
+    return { pagesPerHour: DEFAULT_PAGES_PER_HOUR, confident: false, sampleSize: rates.length, byMateria, trendPct };
   }
   const raw = median(rates);
   return {
-    pagesPerHour: clamp(Math.round(raw * 10) / 10, PAGES_PER_HOUR_MIN, PAGES_PER_HOUR_MAX),
+    pagesPerHour: clamp(round1(raw), PAGES_PER_HOUR_MIN, PAGES_PER_HOUR_MAX),
     confident: true,
-    sampleSize: rates.length
+    sampleSize: rates.length,
+    byMateria,
+    trendPct
   };
 }
 
@@ -521,6 +624,9 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
   const resa = computeResaSintesi(state?.materie);
   const review = computeReviewMinutes(state?.starLog);
   const exercise = computeExerciseMinutes(state?.starLog);
+  const multiTopicSessionsCount = (Array.isArray(state?.starLog) ? state.starLog : []).filter(
+    (e) => e && e.type === 'FOCUS_SESSION' && Array.isArray(e.allocations) && e.allocations.length > 1
+  ).length;
   // V42 — impostazioni che il piano deve rispettare: capacità decisa a
   // mano (vince sulla misura) e giorni di riposo fissi.
   const manual = Number(state?.settings?.capacitaManuale);
@@ -558,6 +664,8 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
     pagesPerHourRaw: pages.pagesPerHour,
     pagesConfident: pages.confident,
     pagesSampleSize: pages.sampleSize,
+    pagesPerHourByMateria: pages.byMateria,
+    pagesTrendPct: pages.trendPct,
     // V38.0 — ritmo di SINTESI e resa: hanno un fallback anche da non
     // misurati, perché senza di loro il lavoro di snellimento sparirebbe
     // dal piano. `*Confident` dice alla UI quale dei due casi è.
@@ -571,14 +679,17 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
     resaConfident: resa.confident,
     resaSampleSize: resa.sampleSize,
     resaPerTipo: perTipoResa,
-    // V42 — durata di un ripasso, per mettere i ripassi nel piano.
+    // V42/V50 — durata di un ripasso, per mettere i ripassi nel piano (globale e per materia).
     reviewMinutes: review.minutes,
     reviewMinutesConfident: review.confident,
+    reviewSampleSize: review.sampleSize,
+    reviewMinutesByMateria: review.byMateria,
     // V45 — ritmo di risoluzione esercizi (minuti/esercizio, globale e per materia).
     exerciseMinutes: exercise.minutes,
     exerciseConfident: exercise.confident,
     exerciseSampleSize: exercise.sampleSize,
-    exerciseMinutesByMateria: exercise.byMateria
+    exerciseMinutesByMateria: exercise.byMateria,
+    multiTopicSessionsCount
   };
 }
 
@@ -608,6 +719,8 @@ export const NEUTRAL_CALIBRATION = {
   pagesPerHourRaw: DEFAULT_PAGES_PER_HOUR,
   pagesConfident: false,
   pagesSampleSize: 0,
+  pagesPerHourByMateria: {},
+  pagesTrendPct: null,
   sintesiPagesPerHour: null,
   sintesiPagesPerHourRaw: DEFAULT_SINTESI_PAGES_PER_HOUR,
   sintesiConfident: false,
@@ -620,8 +733,11 @@ export const NEUTRAL_CALIBRATION = {
   resaPerTipo: {},
   reviewMinutes: DEFAULT_REVIEW_MINUTES,
   reviewMinutesConfident: false,
+  reviewSampleSize: 0,
+  reviewMinutesByMateria: {},
   exerciseMinutes: DEFAULT_EXERCISE_MINUTES,
   exerciseConfident: false,
   exerciseSampleSize: 0,
-  exerciseMinutesByMateria: {}
+  exerciseMinutesByMateria: {},
+  multiTopicSessionsCount: 0
 };

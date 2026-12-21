@@ -184,7 +184,7 @@ export default function Modal({ open, onClose, title, children, maxWidth = 'max-
             <Icon name="close" className="w-5 h-5" />
           </button>
         </div>
-        <div className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain af-scroll p-5 sm:p-6">{children}</div>
+        <div className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain af-scroll px-5 pt-5 pb-6 sm:px-6 sm:pt-6 sm:pb-7">{children}</div>
       </div>
     </div>,
     document.body

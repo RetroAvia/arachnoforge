@@ -17,7 +17,25 @@ import {
   LEASE_BEAT_MS
 } from '../utils/focusRecovery.js';
 
-const EMPTY_PENDING = { totalMinutes: 0, overdriveOccurred: false, overdriveMinutes: 0, materiaId: null, sfidaId: null, intent: null };
+import {
+  normalizeTopicQueue,
+  createTopicTiming,
+  flushTopicTiming,
+  switchTopicTiming,
+  resumeTopicTiming,
+  mergeTopicSeconds
+} from '../utils/multiTopicSession.js';
+
+const EMPTY_PENDING = {
+  totalMinutes: 0,
+  overdriveOccurred: false,
+  overdriveMinutes: 0,
+  materiaId: null,
+  sfidaId: null,
+  intent: null,
+  topicSecondsBySfida: {},
+  topicQueue: []
+};
 /**
  * V42 — l'intento di una sessione: il modo di lavoro con cui l'hai avviata
  * (Sintesi dalla coda delle lezioni, Ripasso da un argomento in scadenza,
@@ -88,9 +106,22 @@ export function useFocusTimer({
   // avvii da una lezione da sistemare (Campus o card "ADESSO"). Il
   // Debriefing parte già in modo Sintesi e chiede le pagine fonte per fonte.
   const [activeFocusIntent, setActiveFocusIntent] = useState(null);
+  // V50 — Coda multi-argomento e cronometro al secondo per ciascun argomento.
+  const [activeTopicQueue, setActiveTopicQueue] = useState([]);
+  const activeTopicQueueRef = useRef([]);
+  const [topicTiming, setTopicTiming] = useState(() => createTopicTiming(null, Date.now(), false));
+  const topicTimingRef = useRef(topicTiming);
   const [pendingFocus, setPendingFocus] = useState(EMPTY_PENDING);
   const pendingFocusRef = useRef(EMPTY_PENDING);
   pendingFocusRef.current = pendingFocus;
+  const setQueueSynced = useCallback((nextQueue) => {
+    activeTopicQueueRef.current = nextQueue;
+    setActiveTopicQueue(nextQueue);
+  }, []);
+  const setTimingSynced = useCallback((nextTiming) => {
+    topicTimingRef.current = nextTiming;
+    setTopicTiming(nextTiming);
+  }, []);
   const bloodPactPenaltyRef = useRef(bloodPactPenalty);
   useEffect(() => {
     bloodPactPenaltyRef.current = bloodPactPenalty;
@@ -139,7 +170,9 @@ export function useFocusTimer({
         overdriveMinutes: pendingFocus.overdriveMinutes || 0,
         materiaId: pendingFocus.materiaId,
         sfidaId: pendingFocus.sfidaId,
-        intent: pendingFocus.intent || null
+        intent: pendingFocus.intent || null,
+        topicSecondsBySfida: pendingFocus.topicSecondsBySfida || {},
+        topicQueue: Array.isArray(pendingFocus.topicQueue) ? pendingFocus.topicQueue : []
       });
     }
   }, [pendingFocus, userId]);
@@ -162,7 +195,9 @@ export function useFocusTimer({
           overdriveMinutes: pendingFocusRef.current.overdriveMinutes || 0,
           materiaId: pendingFocusRef.current.materiaId,
           sfidaId: pendingFocusRef.current.sfidaId,
-          intent: pendingFocusRef.current.intent || null
+          intent: pendingFocusRef.current.intent || null,
+          topicSecondsBySfida: pendingFocusRef.current.topicSecondsBySfida || {},
+          topicQueue: Array.isArray(pendingFocusRef.current.topicQueue) ? pendingFocusRef.current.topicQueue : []
         });
       }
     };
@@ -240,19 +275,29 @@ export function useFocusTimer({
     rintoccoRef.current = null;
     if (!giaSuonato) audio.playBlockComplete();
     const { materiaId, sfidaId, intent } = activeFocusRef.current;
+    // V50 — chiude il segmento dell'argomento attivo e mergea i secondi
+    // accumulati dentro pendingFocus (preservando il multi-argomento tra blocchi/Overdrive).
+    const flushedTiming = flushTopicTiming(topicTimingRef.current, Date.now());
+    setTimingSynced(flushedTiming);
+    const queueNow = normalizeTopicQueue(activeTopicQueueRef.current, sfidaId);
     // V41 — i minuti del blocco che è finito davvero, non quelli
     // dell'impostazione di adesso (vedi totalSecondsRef in useTimerEngine).
     const minutes =
       Number.isFinite(durationSeconds) && durationSeconds > 0 ? Math.max(1, Math.round(durationSeconds / 60)) : focusTimeRef.current;
-    setPendingFocus((prev) => ({
+    const prev = pendingFocusRef.current;
+    const nextPending = {
       totalMinutes: prev.totalMinutes + minutes,
       overdriveOccurred: prev.overdriveOccurred || wasOverdrive,
       // V42 — i minuti dei blocchi Overdrive, a parte: il bonus vale solo su quelli.
       overdriveMinutes: (prev.overdriveMinutes || 0) + (wasOverdrive ? minutes : 0),
       materiaId: prev.materiaId || materiaId,
       sfidaId: prev.sfidaId || sfidaId,
-      intent: prev.totalMinutes > 0 ? prev.intent || null : intent || null
-    }));
+      intent: prev.totalMinutes > 0 ? prev.intent || null : intent || null,
+      topicSecondsBySfida: mergeTopicSeconds(prev.topicSecondsBySfida, flushedTiming.accumulatedSecondsBySfida),
+      topicQueue: normalizeTopicQueue([...(prev.topicQueue || []), ...queueNow], prev.sfidaId || sfidaId)
+    };
+    pendingFocusRef.current = nextPending;
+    setPendingFocus(nextPending);
     // V36.0 — il momento esatto in cui il vecchio timer diventava muto:
     // blocco finito, schermo bloccato, nessuno te lo diceva.
     if (notifyRef.current) {
@@ -262,7 +307,7 @@ export function useFocusTimer({
       });
       vibrate();
     }
-  }, [audio]);
+  }, [audio, setTimingSynced]);
 
   const handleBreakComplete = useCallback(() => {
     const prog = rintoccoRef.current;
@@ -328,21 +373,40 @@ export function useFocusTimer({
             overdriveMinutes: Math.min(checkpoint.totalMinutes, Math.max(0, Number(checkpoint.overdriveMinutes) || 0)),
             materiaId: checkpoint.materiaId || null,
             sfidaId: checkpoint.sfidaId || null,
-            intent: normIntent(checkpoint.intent)
+            intent: normIntent(checkpoint.intent),
+            topicSecondsBySfida: checkpoint.topicSecondsBySfida && typeof checkpoint.topicSecondsBySfida === 'object' ? checkpoint.topicSecondsBySfida : {},
+            topicQueue: Array.isArray(checkpoint.topicQueue) ? checkpoint.topicQueue : []
           }
         : null;
-      const riprendiArgomento = () => {
+      const riprendiArgomento = (overrideActiveSfidaId = null) => {
         const intent = normIntent(running.intent);
+        const restoredSfidaId = overrideActiveSfidaId || running.sfidaId || null;
+        const restoredQueue = normalizeTopicQueue(running.topicQueue || [], restoredSfidaId);
         setActiveFocusMateriaId(running.materiaId || null);
-        setActiveFocusSfidaId(running.sfidaId || null);
+        setActiveFocusSfidaId(restoredSfidaId);
         setActiveFocusIntent(intent);
-        activeFocusRef.current = { materiaId: running.materiaId || null, sfidaId: running.sfidaId || null, intent };
+        setQueueSynced(restoredQueue);
+        activeFocusRef.current = { materiaId: running.materiaId || null, sfidaId: restoredSfidaId, intent };
       };
 
       if (plan.action === 'resume' || plan.action === 'paused') {
-        if (pendingSalvato) setPendingFocus(pendingSalvato);
+        if (pendingSalvato) {
+          pendingFocusRef.current = pendingSalvato;
+          setPendingFocus(pendingSalvato);
+        }
         if (running.mode === 'FOCUS') {
-          riprendiArgomento();
+          const savedTiming = running.topicTiming && typeof running.topicTiming === 'object' ? running.topicTiming : null;
+          riprendiArgomento(savedTiming?.activeSfidaId || running.sfidaId || null);
+          const restoredTiming = savedTiming
+            ? plan.action === 'resume'
+              ? {
+                  activeSfidaId: savedTiming.activeSfidaId || running.sfidaId || null,
+                  accumulatedSecondsBySfida: savedTiming.accumulatedSecondsBySfida || {},
+                  segmentStartedAt: Number.isFinite(Number(savedTiming.segmentStartedAt)) ? Number(savedTiming.segmentStartedAt) : Date.now()
+                }
+              : flushTopicTiming(savedTiming, Number(running.savedAt) || Date.now())
+            : createTopicTiming(running.sfidaId || null, Date.now(), plan.action === 'resume');
+          setTimingSynced(restoredTiming);
           // Il rintocco dei 30 minuti non deve suonare subito per il
           // tempo già passato prima del ricaricamento.
           const trascorsi = Math.max(0, Number(running.totalSeconds) - Math.ceil(plan.remainingMs / 1000));
@@ -379,16 +443,38 @@ export function useFocusTimer({
         // Come dopo un blocco finito con l'app aperta: stesso argomento
         // per un eventuale Overdrive, e il rintocco dei 30 minuti tiene
         // conto del tempo già fatto.
-        riprendiArgomento();
+        const savedTiming = running.topicTiming && typeof running.topicTiming === 'object' ? running.topicTiming : null;
+        const endMs = Number.isFinite(Number(running.endsAt)) ? Number(running.endsAt) : Date.now();
+        const flushedBlock = savedTiming
+          ? flushTopicTiming(savedTiming, endMs)
+          : createTopicTiming(running.sfidaId || null, endMs, false);
+        // Se il timing non aveva secondi accreditati (es. blocco pre-V50), usa la durata intera.
+        const blockSeconds =
+          Object.keys(flushedBlock.accumulatedSecondsBySfida).length > 0
+            ? flushedBlock.accumulatedSecondsBySfida
+            : running.sfidaId
+            ? { [running.sfidaId]: minutes * 60 }
+            : {};
+        const mergedSeconds = mergeTopicSeconds(pendingSalvato?.topicSecondsBySfida, blockSeconds);
+        const mergedQueue = normalizeTopicQueue(
+          [...(pendingSalvato?.topicQueue || []), ...(running.topicQueue || [])],
+          pendingSalvato?.sfidaId || running.sfidaId || null
+        );
+        riprendiArgomento(savedTiming?.activeSfidaId || running.sfidaId || null);
+        setTimingSynced(createTopicTiming(savedTiming?.activeSfidaId || running.sfidaId || null, Date.now(), false));
         reminderThresholdRef.current = Math.floor((totale * 60) / REMINDER_INTERVAL_SECONDS);
-        setPendingFocus({
+        const nextPending = {
           totalMinutes: totale,
           overdriveOccurred: !!pendingSalvato?.overdriveOccurred || !!running.overdrive,
           overdriveMinutes: (pendingSalvato?.overdriveMinutes || 0) + (running.overdrive ? minutes : 0),
           materiaId: pendingSalvato?.materiaId || running.materiaId || null,
           sfidaId: pendingSalvato?.sfidaId || running.sfidaId || null,
-          intent: pendingSalvato && pendingSalvato.totalMinutes > 0 ? pendingSalvato.intent : intentBlocco
-        });
+          intent: pendingSalvato && pendingSalvato.totalMinutes > 0 ? pendingSalvato.intent : intentBlocco,
+          topicSecondsBySfida: mergedSeconds,
+          topicQueue: mergedQueue
+        };
+        pendingFocusRef.current = nextPending;
+        setPendingFocus(nextPending);
         pushToast(`Il blocco di Focus è finito mentre l’app era chiusa: ${minutes} min da salvare con il Debriefing.`, 'info', {
           duration: 12000,
           action: {
@@ -549,9 +635,31 @@ export function useFocusTimer({
       overdrive: focus && snap.overdrive,
       materiaId: focus ? materiaId : null,
       sfidaId: focus ? sfidaId : null,
-      intent: focus ? intent : null
+      intent: focus ? intent : null,
+      topicQueue: focus ? activeTopicQueueRef.current : [],
+      topicTiming: focus ? topicTimingRef.current : null
     });
   }, [rawTimer.runId, rawTimer.status, rawTimer.totalSeconds, userId, timerSnapshot]);
+
+  // V50 — Salvataggio immediato del blocco corrente quando cambia coda o argomento attivo.
+  const persistRunningTopicSnapshot = useCallback(() => {
+    if (!recoveryDoneRef.current) return;
+    const snap = timerSnapshot();
+    if (snap.mode !== 'FOCUS') return;
+    const { materiaId, sfidaId, intent } = activeFocusRef.current;
+    saveRunningBlock(userId, {
+      mode: 'FOCUS',
+      endsAt: snap.endsAt,
+      pausedRemainingMs: snap.pausedRemainingMs,
+      totalSeconds: bloccoRef.current.totalSeconds,
+      overdrive: !!snap.overdrive,
+      materiaId,
+      sfidaId,
+      intent,
+      topicQueue: activeTopicQueueRef.current,
+      topicTiming: topicTimingRef.current
+    });
+  }, [timerSnapshot, userId]);
 
   // V40.3 — lo stato del blocco in corso, leggibile dentro le callback
   // senza doverle ricreare ad ogni tick del countdown.
@@ -582,21 +690,31 @@ export function useFocusTimer({
     // sono studio.
     if (timerSnapshot().mode !== 'FOCUS') return 0;
     const minuti = Math.max(0, Math.floor((b.totalSeconds - b.remainingSeconds) / 60));
+    const flushedTiming = flushTopicTiming(topicTimingRef.current, Date.now());
+    setTimingSynced(flushedTiming);
     annullaRintocco();
     timerStop();
     if (minuti > 0) {
       const { materiaId, sfidaId, intent } = activeFocusRef.current;
-      setPendingFocus((prev) => ({
+      const prev = pendingFocusRef.current;
+      const queueNow = normalizeTopicQueue(activeTopicQueueRef.current, sfidaId);
+      const nextPending = {
         totalMinutes: prev.totalMinutes + minuti,
         overdriveOccurred: prev.overdriveOccurred || b.overdrive,
         overdriveMinutes: (prev.overdriveMinutes || 0) + (b.overdrive ? minuti : 0),
         materiaId: prev.materiaId || materiaId,
         sfidaId: prev.sfidaId || sfidaId,
-        intent: prev.totalMinutes > 0 ? prev.intent || null : intent || null
-      }));
+        intent: prev.totalMinutes > 0 ? prev.intent || null : intent || null,
+        topicSecondsBySfida: mergeTopicSeconds(prev.topicSecondsBySfida, flushedTiming.accumulatedSecondsBySfida),
+        topicQueue: normalizeTopicQueue([...(prev.topicQueue || []), ...queueNow], prev.sfidaId || sfidaId)
+      };
+      // V50 — fix race condizione (onCompassionateExit / chiamate sincrone consecutive):
+      // aggiorna pendingFocusRef subito prima di setPendingFocus.
+      pendingFocusRef.current = nextPending;
+      setPendingFocus(nextPending);
     }
     return minuti;
-  }, [timerStop, annullaRintocco, timerSnapshot]);
+  }, [timerStop, annullaRintocco, timerSnapshot, setTimingSynced]);
 
   // V36.0 — Wake Lock: lo schermo resta acceso per tutta la durata di un
   // blocco di Focus (mai durante una pausa: lì spegnere è il punto), e
@@ -627,18 +745,68 @@ export function useFocusTimer({
     // recupero (vedi "una sola finestra alla volta").
     recoveryDoneRef.current = true;
     const i = normIntent(intent);
+    const queue = materiaId ? normalizeTopicQueue(options?.topicQueue || [], sfidaId) : [];
+    const effectiveSfidaId = sfidaId || queue[0] || null;
     setActiveFocusMateriaId(materiaId);
-    setActiveFocusSfidaId(sfidaId);
+    setActiveFocusSfidaId(effectiveSfidaId);
     setActiveFocusIntent(i);
+    setQueueSynced(queue);
+    setTimingSynced(createTopicTiming(effectiveSfidaId, Date.now(), true));
     // Il ref si aggiorna subito: un blocco non deve mai partire con
     // l'intento della sessione precedente.
-    activeFocusRef.current = { materiaId, sfidaId, intent: i };
+    activeFocusRef.current = { materiaId, sfidaId: effectiveSfidaId, intent: i };
     // V42 — durata su misura (es. "Solo 5 minuti" contro la procrastinazione).
     const custom = Number(options?.minutes);
     const minutes = Number.isFinite(custom) && custom >= 1 && custom <= 180 ? Math.round(custom) : focusTimeRef.current;
     timerStart('FOCUS', minutes, { overdrive });
     programmaRintocco('FOCUS', minutes * 60);
-  }, [timerStart, programmaRintocco]);
+  }, [timerStart, programmaRintocco, setQueueSynced, setTimingSynced]);
+
+  // V50 — Cambia argomento al volo mentre il timer gira (o è in pausa Focus).
+  const switchActiveTopic = useCallback(
+    (nextSfidaId) => {
+      if (!activeFocusRef.current.materiaId) return;
+      const snap = timerSnapshot();
+      if (snap.mode !== 'FOCUS') return;
+      const cleanNext = typeof nextSfidaId === 'string' && nextSfidaId.trim() ? nextSfidaId.trim() : null;
+      const isRunning = bloccoRef.current.status === TIMER_STATUS.FOCUS;
+      const nextTiming = switchTopicTiming(topicTimingRef.current, cleanNext, Date.now(), isRunning);
+      setTimingSynced(nextTiming);
+      setActiveFocusSfidaId(cleanNext);
+      activeFocusRef.current = { ...activeFocusRef.current, sfidaId: cleanNext };
+      if (cleanNext) {
+        const nextQueue = normalizeTopicQueue([...activeTopicQueueRef.current, cleanNext], cleanNext === activeTopicQueueRef.current[0] ? cleanNext : null);
+        setQueueSynced(nextQueue);
+      }
+      persistRunningTopicSnapshot();
+    },
+    [timerSnapshot, setTimingSynced, setQueueSynced, persistRunningTopicSnapshot]
+  );
+
+  // V50 — Aggiunge un argomento alla coda della sessione attiva senza interrompere il timer.
+  const addTopicToSession = useCallback(
+    (sfidaId) => {
+      if (!activeFocusRef.current.materiaId || typeof sfidaId !== 'string' || !sfidaId.trim()) return;
+      const nextQueue = normalizeTopicQueue([...activeTopicQueueRef.current, sfidaId.trim()]);
+      setQueueSynced(nextQueue);
+      persistRunningTopicSnapshot();
+    },
+    [setQueueSynced, persistRunningTopicSnapshot]
+  );
+
+  // V50 — Rimuove un argomento dalla coda solo se non è quello attivo e ha < 15s tracciati.
+  const removeTopicFromSession = useCallback(
+    (sfidaId) => {
+      if (!sfidaId || activeFocusRef.current.sfidaId === sfidaId) return;
+      const logged = Number(topicTimingRef.current?.accumulatedSecondsBySfida?.[sfidaId]) || 0;
+      const pendingLogged = Number(pendingFocusRef.current?.topicSecondsBySfida?.[sfidaId]) || 0;
+      if (logged + pendingLogged >= 15) return;
+      const nextQueue = activeTopicQueueRef.current.filter((id) => id !== sfidaId);
+      setQueueSynced(nextQueue);
+      persistRunningTopicSnapshot();
+    },
+    [setQueueSynced, persistRunningTopicSnapshot]
+  );
 
   const startBreak = useCallback((long = false) => {
     recoveryDoneRef.current = true;
@@ -652,8 +820,11 @@ export function useFocusTimer({
   // riprendendo lo si riprogramma sul tempo che resta davvero.
   const pause = useCallback(() => {
     annullaRintocco();
+    if (timerSnapshot().mode === 'FOCUS') {
+      setTimingSynced(flushTopicTiming(topicTimingRef.current, Date.now()));
+    }
     timerPause();
-  }, [timerPause, annullaRintocco]);
+  }, [timerPause, annullaRintocco, timerSnapshot, setTimingSynced]);
 
   const resume = useCallback(() => {
     const b = bloccoRef.current;
@@ -661,9 +832,12 @@ export function useFocusTimer({
     // tipo vero lo sa il motore. Prima una pausa ripresa programmava il
     // rintocco di fine Focus.
     const tipo = timerSnapshot().mode === 'BREAK' ? 'BREAK' : 'FOCUS';
+    if (tipo === 'FOCUS') {
+      setTimingSynced(resumeTopicTiming(topicTimingRef.current, Date.now()));
+    }
     timerResume();
     if (b.remainingSeconds > 0) programmaRintocco(tipo, b.remainingSeconds);
-  }, [timerResume, programmaRintocco, timerSnapshot]);
+  }, [timerResume, programmaRintocco, timerSnapshot, setTimingSynced]);
 
   const interruptFocus = useCallback(() => {
     annullaRintocco();
@@ -672,18 +846,21 @@ export function useFocusTimer({
       // Blood Pact è un abbandono volontario dell'intera sessione: forfeit
       // anche di eventuali minuti già accumulati in blocchi Overdrive
       // precedenti non ancora salvati.
+      pendingFocusRef.current = EMPTY_PENDING;
       setPendingFocus(EMPTY_PENDING);
+      setQueueSynced([]);
+      setTimingSynced(createTopicTiming(null, Date.now(), false));
       reminderThresholdRef.current = 0;
       clearFocusCheckpoint(userId);
       dispatch({ type: 'BLOOD_PACT_INTERRUPT' });
       pushToast(`Blood Pact: −${bloodPactPenaltyRef.current} XP per la sessione interrotta.`, 'danger');
     }
-  }, [timerStop, dispatch, pushToast, userId, annullaRintocco]);
+  }, [timerStop, dispatch, pushToast, userId, annullaRintocco, setQueueSynced, setTimingSynced]);
 
   const overdrive = useCallback(() => {
     timerStop();
     const { materiaId, sfidaId, intent } = activeFocusRef.current;
-    startFocus(materiaId, sfidaId, true, intent);
+    startFocus(materiaId, sfidaId, true, intent, { topicQueue: activeTopicQueueRef.current });
   }, [timerStop, startFocus]);
 
   /**
@@ -728,6 +905,7 @@ export function useFocusTimer({
           pagineAppuntiProdotte: forgia?.pagineAppuntiProdotte || 0,
           pagineStudiate: forgia?.pagineStudiate || 0,
           bossAllocations: Array.isArray(forgia?.bossAllocations) ? forgia.bossAllocations : null,
+          topicAllocations: Array.isArray(forgia?.topicAllocations) ? forgia.topicAllocations : null,
           // V42/V46 — esercizi svolti, errorTags, nota d'esame e giudizio del ripasso.
           eserciziFatti: forgia?.eserciziFatti || 0,
           eserciziCorretti: forgia?.eserciziCorretti || 0,
@@ -746,16 +924,20 @@ export function useFocusTimer({
       }
       pendingFocusRef.current = EMPTY_PENDING;
       setPendingFocus(EMPTY_PENDING);
+      setQueueSynced([]);
+      setTimingSynced(createTopicTiming(null, Date.now(), false));
       reminderThresholdRef.current = 0;
       clearFocusCheckpoint(userId);
       return true;
     }
     pendingFocusRef.current = EMPTY_PENDING;
     setPendingFocus(EMPTY_PENDING);
+    setQueueSynced([]);
+    setTimingSynced(createTopicTiming(null, Date.now(), false));
     reminderThresholdRef.current = 0;
     clearFocusCheckpoint(userId);
     return false;
-  }, [dispatch, audio, pushToast, userId, timerStop, annullaRintocco, timerSnapshot]);
+  }, [dispatch, audio, pushToast, userId, timerStop, annullaRintocco, timerSnapshot, setQueueSynced, setTimingSynced]);
 
   // Smontaggio del Provider (logout, chiusura): nessun rintocco fantasma
   // programmato sul clock audio.
@@ -796,8 +978,15 @@ export function useFocusTimer({
     pendingFocusMateriaId: pendingFocus.materiaId,
     pendingFocusSfidaId: pendingFocus.sfidaId,
     pendingFocusIntent: pendingFocus.intent || null,
+    pendingTopicSecondsBySfida: pendingFocus.topicSecondsBySfida || {},
+    pendingTopicQueue: pendingFocus.topicQueue || [],
     activeFocusMateriaId,
     activeFocusSfidaId,
+    activeTopicQueue,
+    topicTiming,
+    switchActiveTopic,
+    addTopicToSession,
+    removeTopicFromSession,
     // V42 — il lavoro dichiarato alla partenza (Sintesi, Studio, Ripasso, Esercizi).
     activeFocusIntent,
     // V35.0 — sostituisce la logica fragile locale (`awaitingPostFocus`,
@@ -827,8 +1016,15 @@ export function useFocusTimer({
     pendingFocus.materiaId,
     pendingFocus.sfidaId,
     pendingFocus.intent,
+    pendingFocus.topicSecondsBySfida,
+    pendingFocus.topicQueue,
     activeFocusMateriaId,
     activeFocusSfidaId,
+    activeTopicQueue,
+    topicTiming,
+    switchActiveTopic,
+    addTopicToSession,
+    removeTopicFromSession,
     activeFocusIntent
   ]);
 }

@@ -355,6 +355,20 @@
   animation: af-holo-alert-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+@keyframes af-page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.af-page-enter {
+  animation: af-page-enter 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 @keyframes af-shell-fade-in {
   0% {
     opacity: 0;
@@ -602,6 +616,7 @@ body[data-effects='lite'] .af-interference,
 body[data-effects='lite'] .af-carnage-overlay {
   display: none !important;
 }
+body[data-effects='lite'] .af-page-enter,
 body[data-effects='lite'] .af-event-horizon::after,
 body[data-effects='lite'] .af-attenzione-pulse::after,
 body[data-effects='lite'] .af-goblin::after,
@@ -619,6 +634,7 @@ body[data-effects='lite'] .af-title-epic,
 body[data-effects='lite'] .af-enrage {
   animation: none !important;
 }
+body[data-effects='lite'] .af-page-enter,
 body[data-effects='lite'] .af-event-horizon::after,
 body[data-effects='lite'] .af-goblin::after,
 body[data-effects='lite'] .af-attenzione-pulse::after,

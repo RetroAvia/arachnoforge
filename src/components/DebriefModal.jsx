@@ -20,6 +20,7 @@ import { todayDateOnlyKey, formatDateOnlyHuman, daysBetweenDateKeys } from '../u
 import { pagineLabel } from '../utils/format.js';
 import { INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
 import { STUDY_TECHNIQUE_ORDER, STUDY_TECHNIQUE_META, isStudyTechnique } from '../data/studyTechniques.js';
+import { reconcileTopicMinutes } from '../utils/multiTopicSession.js';
 
 const RATING_ORDER = [FOCUS_QUALITY.FLOW, FOCUS_QUALITY.NORMAL, FOCUS_QUALITY.DISTRACTED];
 const RECALL_ORDER = [REVIEW_RATING.AGAIN, REVIEW_RATING.HARD, REVIEW_RATING.MEDIUM, REVIEW_RATING.EASY];
@@ -71,7 +72,10 @@ export default function DebriefModal({
   tecnicaConsigliata = null,
   // V49 — pensieri parcheggiati durante la sessione (anti-rimuginio)
   parkedThoughts = [],
-  onReleaseThoughts
+  onReleaseThoughts,
+  // V50 — sessioni multi-argomento dal Tactical Timer
+  topicSecondsBySfida = null,
+  topicQueue = []
 }) {
   const [submitting, setSubmitting] = useState(false);
   const [mentalState, setMentalState] = useState(null);
@@ -91,6 +95,18 @@ export default function DebriefModal({
   const [examReminderText, setExamReminderText] = useState('');
   // V43 — memoria delle tecniche: quale tecnica hai usato (facoltativo).
   const [tecnica, setTecnica] = useState(null);
+  // V50 — Stato multi-argomento (attivo se 2+ argomenti tracciati o attivato a mano).
+  const [multiActive, setMultiActive] = useState(false);
+  const [multiTopicIds, setMultiTopicIds] = useState([]);
+  const [multiMinutes, setMultiMinutes] = useState({});
+  const [multiModes, setMultiModes] = useState({});
+  const [multiPages, setMultiPages] = useState({});
+  const [multiFontePages, setMultiFontePages] = useState({});
+  const [multiExDone, setMultiExDone] = useState({});
+  const [multiExOk, setMultiExOk] = useState({});
+  const [multiRecall, setMultiRecall] = useState({});
+  const [multiComplete, setMultiComplete] = useState({});
+  const [multiPickerOpen, setMultiPickerOpen] = useState(false);
   const consigliata = isStudyTechnique(tecnicaConsigliata) ? tecnicaConsigliata : null;
   const appuntiId = useId();
   const baseId = useId();
@@ -99,6 +115,36 @@ export default function DebriefModal({
   const sintesiDichiarata = intent === WORK_MODE.SINTESI;
   const nodoIniziale = sfida?.id || '';
   const sfideMateria = useMemo(() => (Array.isArray(materia?.sfide) ? materia.sfide : []), [materia]);
+  const sfideById = useMemo(() => new Map(sfideMateria.filter(Boolean).map((s) => [s.id, s])), [sfideMateria]);
+  const reconciledTopics = useMemo(
+    () =>
+      reconcileTopicMinutes(minutes, topicSecondsBySfida || {}, topicQueue || []).filter((it) =>
+        sfideById.has(it.sfidaId)
+      ),
+    [minutes, topicSecondsBySfida, topicQueue, sfideById]
+  );
+  const multiTopicNodes = useMemo(
+    () => multiTopicIds.map((id) => sfideById.get(id)).filter(Boolean),
+    [multiTopicIds, sfideById]
+  );
+  const isMultiTopicSession = !!materia && multiActive && multiTopicNodes.length >= 2;
+  const multiMinutesSum = useMemo(
+    () => multiTopicNodes.reduce((sum, n) => sum + intero(multiMinutes[n.id]), 0),
+    [multiTopicNodes, multiMinutes]
+  );
+  const multiMissingRecallIds = useMemo(
+    () =>
+      isMultiTopicSession
+        ? multiTopicNodes
+            .filter((n) => multiModes[n.id] === WORK_MODE.RIPASSO && n.status === 'COMPLETED' && !multiRecall[n.id])
+            .map((n) => n.id)
+        : [],
+    [isMultiTopicSession, multiTopicNodes, multiModes, multiRecall]
+  );
+  const multiAvailableToAdd = useMemo(
+    () => sfideMateria.filter((s) => s && !multiTopicIds.includes(s.id)),
+    [sfideMateria, multiTopicIds]
+  );
   const nodo = useMemo(() => {
     if (!nodoId) return null;
     return sfideMateria.find((s) => s.id === nodoId) || (sfida && sfida.id === nodoId ? sfida : null);
@@ -244,9 +290,47 @@ export default function DebriefModal({
       setTecnica(consigliata);
       setMentalState(null);
       setMode(iniziale);
+      // V50 — Inizializza stato multi-argomento se il timer ha tracciato 2+ argomenti.
+      setMultiPickerOpen(false);
+      if (reconciledTopics.length >= 2) {
+        const initIds = reconciledTopics.map((r) => r.sfidaId);
+        const initMin = {};
+        const initMode = {};
+        const initComplete = {};
+        reconciledTopics.forEach((r) => {
+          const n = sfideById.get(r.sfidaId);
+          const nSrc = n ? resolveEffectiveSources(n, sfideMateria) : null;
+          initMin[r.sfidaId] = String(r.minutes);
+          if (n?.status === 'COMPLETED') initMode[r.sfidaId] = WORK_MODE.RIPASSO;
+          else if (nSrc && nSrc.residue > 0 && !nSrc.conclusa) initMode[r.sfidaId] = WORK_MODE.SINTESI;
+          else initMode[r.sfidaId] = WORK_MODE.STUDIO;
+          initComplete[r.sfidaId] = false;
+        });
+        setMultiActive(true);
+        setMultiTopicIds(initIds);
+        setMultiMinutes(initMin);
+        setMultiModes(initMode);
+        setMultiPages({});
+        setMultiFontePages({});
+        setMultiExDone({});
+        setMultiExOk({});
+        setMultiRecall({});
+        setMultiComplete(initComplete);
+      } else {
+        setMultiActive(false);
+        setMultiTopicIds(nodoIniziale ? [nodoIniziale] : []);
+        setMultiMinutes({});
+        setMultiModes({});
+        setMultiPages({});
+        setMultiFontePages({});
+        setMultiExDone({});
+        setMultiExOk({});
+        setMultiRecall({});
+        setMultiComplete({});
+      }
     }
     eraAperto.current = open;
-  }, [open, sfida, sfideMateria, nodoIniziale, sintesiDichiarata, intent, consigliata]);
+  }, [open, sfida, sfideMateria, sfideById, nodoIniziale, sintesiDichiarata, intent, consigliata, reconciledTopics]);
 
   // Se cambia l'argomento e il modo non è più fra quelli possibili, si passa al primo.
   useEffect(() => {
@@ -280,11 +364,127 @@ export default function DebriefModal({
     setErrorTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
   };
 
-  const bloccato = submitting || (chiediRicordo && !recall);
+  const bloccato = submitting || (isMultiTopicSession ? multiMissingRecallIds.length > 0 : chiediRicordo && !recall);
+
+  const rebalanceMultiMinutes = () => {
+    if (multiTopicNodes.length === 0) return;
+    const weights = {};
+    multiTopicNodes.forEach((n) => {
+      const sec = Number(topicSecondsBySfida?.[n.id]) || 0;
+      const curMin = intero(multiMinutes[n.id]);
+      weights[n.id] = curMin > 0 ? curMin * 60 : sec > 0 ? sec : 60;
+    });
+    const rec = reconcileTopicMinutes(minutes, weights, multiTopicIds);
+    const next = {};
+    rec.forEach((r) => {
+      next[r.sfidaId] = String(r.minutes);
+    });
+    setMultiMinutes(next);
+  };
+
+  const addTopicToMulti = (id) => {
+    if (!id || multiTopicIds.includes(id)) return;
+    const n = sfideById.get(id);
+    if (!n) return;
+    const nSrc = resolveEffectiveSources(n, sfideMateria);
+    const nextIds = [...multiTopicIds, id];
+    const nextMode =
+      n.status === 'COMPLETED'
+        ? WORK_MODE.RIPASSO
+        : nSrc && nSrc.residue > 0 && !nSrc.conclusa
+        ? WORK_MODE.SINTESI
+        : WORK_MODE.STUDIO;
+    const equalWeights = {};
+    nextIds.forEach((tid) => {
+      equalWeights[tid] = intero(multiMinutes[tid]) > 0 ? intero(multiMinutes[tid]) * 60 : 60;
+    });
+    const rec = reconcileTopicMinutes(minutes, equalWeights, nextIds);
+    const nextMin = {};
+    rec.forEach((r) => {
+      nextMin[r.sfidaId] = String(r.minutes);
+    });
+    setMultiActive(true);
+    setMultiTopicIds(nextIds);
+    setMultiMinutes(nextMin);
+    setMultiModes((prev) => ({ ...prev, [id]: nextMode }));
+    setMultiPickerOpen(false);
+  };
+
+  const removeTopicFromMulti = (id) => {
+    if (multiTopicIds.length <= 2) {
+      setMultiActive(false);
+      return;
+    }
+    const nextIds = multiTopicIds.filter((x) => x !== id);
+    const weights = {};
+    nextIds.forEach((tid) => {
+      weights[tid] = intero(multiMinutes[tid]) > 0 ? intero(multiMinutes[tid]) * 60 : 60;
+    });
+    const rec = reconcileTopicMinutes(minutes, weights, nextIds);
+    const nextMin = {};
+    rec.forEach((r) => {
+      nextMin[r.sfidaId] = String(r.minutes);
+    });
+    setMultiTopicIds(nextIds);
+    setMultiMinutes(nextMin);
+  };
 
   const handlePick = (quality) => {
     if (bloccato) return;
     setSubmitting(true);
+    if (isMultiTopicSession) {
+      const weights = {};
+      multiTopicNodes.forEach((n) => {
+        weights[n.id] = Math.max(1, intero(multiMinutes[n.id]) || 1) * 60;
+      });
+      const exactMinSum = multiTopicNodes.reduce((s, n) => s + intero(multiMinutes[n.id]), 0);
+      const balanced =
+        exactMinSum === minutes
+          ? multiTopicNodes.map((n) => ({ sfidaId: n.id, minutes: Math.max(0, intero(multiMinutes[n.id])) })).filter((x) => x.minutes > 0)
+          : reconcileTopicMinutes(minutes, weights, multiTopicIds).map((r) => ({ sfidaId: r.sfidaId, minutes: r.minutes }));
+      const minById = new Map(balanced.map((b) => [b.sfidaId, b.minutes]));
+      const topicAllocations = balanced
+        .map((b) => {
+          const id = b.sfidaId;
+          const m = multiModes[id] || WORK_MODE.STUDIO;
+          const exF = m === WORK_MODE.ESERCIZI ? Math.min(200, intero(multiExDone[id])) : 0;
+          const exC = exF > 0 ? Math.min(exF, intero(multiExOk[id])) : 0;
+          return {
+            sfidaId: id,
+            minutes: minById.get(id) || b.minutes,
+            workMode: m,
+            pagineStudiate: m === WORK_MODE.STUDIO ? intero(multiPages[id]) : 0,
+            pagineFonte: m === WORK_MODE.SINTESI ? intero(multiFontePages[id]) : 0,
+            eserciziFatti: exF,
+            eserciziCorretti: exC,
+            reviewRating: m === WORK_MODE.RIPASSO ? multiRecall[id] || null : null,
+            complete: !!multiComplete[id]
+          };
+        })
+        .filter((a) => a.minutes > 0);
+      const completeSfidaIds = topicAllocations.filter((a) => a.complete).map((a) => a.sfidaId);
+      const totPagStudio = topicAllocations.reduce((s, a) => s + a.pagineStudiate, 0);
+      const totPagFonte = topicAllocations.reduce((s, a) => s + a.pagineFonte, 0);
+      const totExF = topicAllocations.reduce((s, a) => s + a.eserciziFatti, 0);
+      const totExC = topicAllocations.reduce((s, a) => s + a.eserciziCorretti, 0);
+      const dominantMode =
+        [...topicAllocations].sort((a, b) => b.minutes - a.minutes)[0]?.workMode || WORK_MODE.STUDIO;
+      const cleanReminder = examReminderText.trim();
+      onSubmit(quality, {
+        workMode: dominantMode,
+        topicAllocations,
+        completeSfidaIds,
+        pagineStudiate: totPagStudio,
+        pagineFonte: totPagFonte,
+        eserciziFatti: totExF,
+        eserciziCorretti: totExC,
+        examReminderText: cleanReminder || '',
+        tecnica: tecnica || null,
+        tecnicaConsigliata: consigliata,
+        mentalState
+      });
+      return;
+    }
     const sintesi = mode === WORK_MODE.SINTESI;
     const perFonte = {};
     let somma = 0;
@@ -356,34 +556,388 @@ export default function DebriefModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
-  const oggetto = nodo ? nodo.nome : materia ? materia.nome : null;
+  const oggetto = isMultiTopicSession
+    ? `${materia?.nome || 'Materia'} · ${multiTopicNodes.length} argomenti`
+    : nodo
+    ? nodo.nome
+    : materia
+    ? materia.nome
+    : null;
 
   return (
-    <Modal open={open} onClose={() => !submitting && onClose()} title="Sessione completata" maxWidth="max-w-lg">
+    <Modal open={open} onClose={() => !submitting && onClose()} title="Sessione completata" maxWidth={isMultiTopicSession ? 'max-w-2xl' : 'max-w-lg'}>
       <div ref={bodyRef} className="space-y-5">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-400/25 text-emerald-300 flex items-center justify-center shrink-0">
             <Icon name="check" className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <p className="text-[15px] font-semibold text-white flex items-center gap-2 flex-wrap">
               <span>
                 <span className="ds-num">{minutes} min</span> di focus registrati
               </span>
               {overdrive && <span className={BADGE.red}>Overdrive</span>}
+              {isMultiTopicSession && (
+                <span className={BADGE.cyan}>
+                  <Icon name="swap" className="w-3 h-3" />
+                  Multi-argomento
+                </span>
+              )}
             </p>
             {oggetto && <p className="text-[13px] text-slate-400 mt-0.5 break-words">{oggetto}</p>}
           </div>
         </div>
 
-        {modi.length > 0 && (
+        {isMultiTopicSession ? (
+          <div className="ds-well p-4 space-y-3.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <p className="ds-eyebrow flex items-center gap-1.5">
+                <Icon name="layers" className="w-3.5 h-3.5 text-secondary" />
+                Ripartizione sessione (aggiorna K.A.R.E.N.)
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <span className={`ds-num font-semibold ${multiMinutesSum === minutes ? 'text-emerald-300' : 'text-accent'}`}>
+                  {multiMinutesSum}/{minutes} min
+                </span>
+                {multiMinutesSum !== minutes && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={rebalanceMultiMinutes}
+                    className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/20 transition-colors"
+                  >
+                    Ribilancia
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 max-h-[340px] overflow-y-auto af-scroll pr-1">
+              {multiTopicNodes.map((n) => {
+                const nMode = multiModes[n.id] || WORK_MODE.STUDIO;
+                const nCompleted = n.status === 'COMPLETED';
+                const nBreak = nodeWorkBreakdown(n, calibration, { materiaId: materia?.id || null });
+                const nModes = nCompleted ? [WORK_MODE.RIPASSO, WORK_MODE.ESERCIZI] : [WORK_MODE.STUDIO, WORK_MODE.SINTESI, WORK_MODE.ESERCIZI];
+                const nOggiPag = intero(multiPages[n.id]);
+                const nRestano = nBreak.pagineStudioResidue;
+                const nCanClose = !nCompleted && nMode !== WORK_MODE.RIPASSO;
+                const nMissingRecall = nMode === WORK_MODE.RIPASSO && nCompleted && !multiRecall[n.id];
+                const nAnteprima =
+                  nMode === WORK_MODE.RIPASSO && nCompleted
+                    ? (() => {
+                        try {
+                          return previewReviewIntervals(n, planningExamDate(materia), {
+                            todayKey: todayDateOnlyKey(),
+                            load: reviewLoadByDate(sfideMateria, n.id)
+                          });
+                        } catch {
+                          return null;
+                        }
+                      })()
+                    : null;
+
+                return (
+                  <div
+                    key={n.id}
+                    className={`rounded-xl border p-3 space-y-2.5 bg-panel transition-colors ${
+                      nMissingRecall ? 'border-accent/50' : 'border-line'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2.5 flex-wrap">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-slate-100 leading-snug break-words">{n.nome}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5 ds-num">
+                          {nCompleted
+                            ? 'Completato · ripasso Spider-Sense'
+                            : nBreak.pagineStudioTarget > 0
+                            ? `${nBreak.pagineStudiate}/${nBreak.pagineStudioTarget} pag. studiate`
+                            : 'Senza pagine assegnate'}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <input
+                          type="number"
+                          min={0}
+                          max={minutes}
+                          step={1}
+                          inputMode="numeric"
+                          value={multiMinutes[n.id] ?? '0'}
+                          disabled={submitting}
+                          aria-label={`Minuti dedicati a ${n.nome}`}
+                          onChange={(e) => setMultiMinutes((prev) => ({ ...prev, [n.id]: e.target.value }))}
+                          className={`${INPUT_SM} !w-16 text-right ds-num`}
+                        />
+                        <span className="text-xs text-slate-500">min</span>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => removeTopicFromMulti(n.id)}
+                          aria-label={`Rimuovi ${n.nome}`}
+                          className="ds-icon-btn !w-7 !h-7 hover:!text-primary"
+                          title={multiTopicIds.length <= 2 ? 'Torna a singolo argomento' : 'Rimuovi argomento'}
+                        >
+                          <Icon name="close" className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {nModes.map((m) => {
+                        const meta = WORK_MODE_META[m];
+                        const active = nMode === m;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => setMultiModes((prev) => ({ ...prev, [n.id]: m }))}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                              active ? `${meta.border} ${meta.bg} ${meta.color}` : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            <Icon name={meta.icon} className="w-3 h-3" />
+                            {meta.label}
+                          </button>
+                        );
+                      })}
+                      {nCanClose && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          aria-pressed={!!multiComplete[n.id]}
+                          onClick={() => setMultiComplete((prev) => ({ ...prev, [n.id]: !prev[n.id] }))}
+                          className={`ml-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                            multiComplete[n.id]
+                              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
+                              : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <Icon name="check" className="w-3 h-3" />
+                          {multiComplete[n.id] ? 'Chiude & avvia FSRS' : 'Chiudi nodo'}
+                        </button>
+                      )}
+                    </div>
+
+                    {nMode === WORK_MODE.STUDIO && (
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
+                        <span className="text-xs text-slate-400">Pagine studiate oggi</span>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <input
+                            type="number"
+                            min={0}
+                            max={nRestano > 0 ? nRestano : undefined}
+                            step={1}
+                            inputMode="numeric"
+                            value={multiPages[n.id] ?? ''}
+                            placeholder="0"
+                            disabled={submitting || (nBreak.pagineStudioTarget > 0 && nRestano === 0)}
+                            aria-label={`Pagine studiate su ${n.nome}`}
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              const pg = intero(v);
+                              setMultiPages((prev) => ({ ...prev, [n.id]: v }));
+                              if (nBreak.pagineStudioTarget > 0 && nRestano > 0 && pg >= nRestano) {
+                                setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
+                              }
+                            }}
+                            className={`${INPUT_SM} !w-16 text-right ds-num`}
+                          />
+                          {nRestano > 0 && (
+                            <>
+                              {[1, 2].filter((st) => st < nRestano).map((st) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  disabled={submitting}
+                                  onClick={() => {
+                                    const nextV = Math.min(nRestano, nOggiPag + st);
+                                    setMultiPages((prev) => ({ ...prev, [n.id]: String(nextV) }));
+                                    if (nextV >= nRestano) setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
+                                  }}
+                                  className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary ds-num"
+                                >
+                                  +{st}
+                                </button>
+                              ))}
+                              <button
+                                type="button"
+                                disabled={submitting}
+                                onClick={() => {
+                                  setMultiPages((prev) => ({ ...prev, [n.id]: String(nRestano) }));
+                                  setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
+                                }}
+                                className="rounded-md border border-secondary/40 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20 ds-num"
+                              >
+                                Tutte ({nRestano})
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {nMode === WORK_MODE.SINTESI && (
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <span className="text-xs text-slate-400">Pagine di fonte snellite</span>
+                        <input
+                          type="number"
+                          min={0}
+                          step={1}
+                          inputMode="numeric"
+                          value={multiFontePages[n.id] ?? ''}
+                          placeholder="0"
+                          disabled={submitting}
+                          aria-label={`Pagine di fonte snellite su ${n.nome}`}
+                          onChange={(e) => setMultiFontePages((prev) => ({ ...prev, [n.id]: e.target.value }))}
+                          className={`${INPUT_SM} !w-20 text-right ds-num`}
+                        />
+                      </div>
+                    )}
+
+                    {nMode === WORK_MODE.ESERCIZI && (
+                      <div className="flex items-center gap-3 flex-wrap pt-0.5">
+                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                          Svolti
+                          <input
+                            type="number"
+                            min={0}
+                            max={200}
+                            step={1}
+                            inputMode="numeric"
+                            value={multiExDone[n.id] ?? ''}
+                            placeholder="0"
+                            disabled={submitting}
+                            onChange={(e) => setMultiExDone((prev) => ({ ...prev, [n.id]: e.target.value }))}
+                            className={`${INPUT_SM} !w-16 text-right ds-num`}
+                          />
+                        </label>
+                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
+                          Corretti
+                          <input
+                            type="number"
+                            min={0}
+                            max={intero(multiExDone[n.id]) || 200}
+                            step={1}
+                            inputMode="numeric"
+                            value={multiExOk[n.id] ?? ''}
+                            placeholder="0"
+                            disabled={submitting || intero(multiExDone[n.id]) === 0}
+                            onChange={(e) => setMultiExOk((prev) => ({ ...prev, [n.id]: e.target.value }))}
+                            className={`${INPUT_SM} !w-16 text-right ds-num`}
+                          />
+                        </label>
+                      </div>
+                    )}
+
+                    {nMode === WORK_MODE.RIPASSO && nCompleted && (
+                      <div className="space-y-1.5 pt-0.5">
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="radiogroup" aria-label={`Quanto ricordavi di ${n.nome}`}>
+                          {RECALL_ORDER.map((r) => {
+                            const meta = REVIEW_RATING_META[r];
+                            const attivo = multiRecall[n.id] === r;
+                            return (
+                              <button
+                                key={r}
+                                type="button"
+                                role="radio"
+                                aria-checked={attivo}
+                                disabled={submitting}
+                                onClick={() => setMultiRecall((prev) => ({ ...prev, [n.id]: r }))}
+                                className={`rounded-lg border px-2 py-1.5 text-left transition-colors disabled:opacity-40 ${
+                                  attivo ? `${meta.border} bg-white/[0.06]` : 'border-line bg-surface hover:border-line-strong'
+                                }`}
+                              >
+                                <span className={`block text-[11px] font-semibold ${attivo ? meta.color : 'text-slate-200'}`}>{meta.label}</span>
+                                {nAnteprima?.[r] != null && (
+                                  <span className="block text-[10px] text-slate-500 ds-num">{giorniLabel(nAnteprima[r])}</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {nMissingRecall && (
+                          <p className="text-[11px] text-accent">Seleziona quanto ricordavi per aggiornare lo Spider-Sense.</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {multiAvailableToAdd.length > 0 && (
+              <div className="space-y-2">
+                {!multiPickerOpen ? (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => setMultiPickerOpen(true)}
+                    className="ds-btn ds-btn-ghost ds-btn-sm"
+                  >
+                    <Icon name="plusCircle" className="w-3.5 h-3.5 text-secondary" />
+                    Aggiungi un altro argomento
+                  </button>
+                ) : (
+                  <div className="rounded-lg border border-line bg-panel p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-slate-300">Scegli argomento da aggiungere</span>
+                      <button type="button" onClick={() => setMultiPickerOpen(false)} className="ds-icon-btn !w-6 !h-6">
+                        <Icon name="close" className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto af-scroll">
+                      {multiAvailableToAdd.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => addTopicToMulti(s.id)}
+                          className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-slate-200 hover:border-secondary/60 hover:text-secondary transition-colors"
+                        >
+                          {s.nome}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          modi.length > 0 && (
           <div className="ds-well p-4 space-y-3.5">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <p className="ds-eyebrow flex items-center gap-1.5">
                 <Icon name={WORK_MODE_META[mode]?.icon || 'flask'} className={`w-3.5 h-3.5 ${WORK_MODE_META[mode]?.color || 'text-accent'}`} />
                 Come l’hai spesa
               </p>
-              {mode === WORK_MODE.SINTESI && haFontiAperte && <span className="text-xs text-slate-500">{pagineLabel(src.residue)} di fonte ancora da snellire</span>}
+              <div className="flex items-center gap-2 flex-wrap">
+                {mode === WORK_MODE.SINTESI && haFontiAperte && (
+                  <span className="text-xs text-slate-500">{pagineLabel(src.residue)} di fonte ancora da snellire</span>
+                )}
+                {nodo && sfideMateria.length >= 2 && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => {
+                      const nextCandidate = sfideMateria.find((s) => s && s.id !== nodo.id);
+                      if (!nextCandidate) return;
+                      const half1 = Math.max(1, Math.floor(minutes / 2));
+                      const half2 = Math.max(0, minutes - half1);
+                      setMultiTopicIds([nodo.id, nextCandidate.id]);
+                      setMultiMinutes({ [nodo.id]: String(half1), [nextCandidate.id]: String(half2) });
+                      setMultiModes({
+                        [nodo.id]: mode,
+                        [nextCandidate.id]: nextCandidate.status === 'COMPLETED' ? WORK_MODE.RIPASSO : WORK_MODE.STUDIO
+                      });
+                      setMultiActive(true);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors"
+                  >
+                    <Icon name="swap" className="w-3 h-3" />
+                    Dividi su più argomenti
+                  </button>
+                )}
+              </div>
             </div>
 
             {(sintesiDichiarata || isBossSession) && materia && opzioniNodo.length > 1 && (
@@ -849,6 +1403,7 @@ export default function DebriefModal({
               </div>
             )}
           </div>
+        )
         )}
 
         {nodo && (
@@ -909,7 +1464,7 @@ export default function DebriefModal({
           </div>
         )}
 
-        {mostraTermina && (
+        {mostraTermina && !isMultiTopicSession && (
           <button
             type="button"
             role="switch"
@@ -983,7 +1538,11 @@ export default function DebriefModal({
           )}
           <p className="text-sm font-semibold text-slate-100 mb-1">Com’è andata la concentrazione?</p>
           <p className="text-xs text-slate-500 mb-2.5">
-            {chiediRicordo && !recall ? 'Prima dimmi quanto ricordavi, qui sopra.' : 'Non cambia gli XP: è un dato per te e per K.A.R.E.N.'}
+            {isMultiTopicSession && multiMissingRecallIds.length > 0
+              ? `Prima indica quanto ricordavi su ${multiMissingRecallIds.length === 1 ? '1 argomento' : `${multiMissingRecallIds.length} argomenti`} in ripasso.`
+              : chiediRicordo && !recall
+              ? 'Prima dimmi quanto ricordavi, qui sopra.'
+              : 'Non cambia gli XP: è un dato per te e per K.A.R.E.N.'}
           </p>
           <div className="grid grid-cols-1 gap-2">
             {RATING_ORDER.map((quality, idx) => {

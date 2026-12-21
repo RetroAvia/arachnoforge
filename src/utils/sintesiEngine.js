@@ -446,11 +446,20 @@ export function resolveSintesiCalibration(calibration) {
       }
     });
   }
+  const pagesByMateria = {};
+  if (calibration?.pagesPerHourByMateria && typeof calibration.pagesPerHourByMateria === 'object') {
+    Object.entries(calibration.pagesPerHourByMateria).forEach(([id, v]) => {
+      if (v && Number.isFinite(Number(v.pagesPerHour)) && Number(v.pagesPerHour) > 0) {
+        pagesByMateria[id] = { pagesPerHour: Number(v.pagesPerHour), confident: !!v.confident, sampleSize: Number(v.sampleSize) || 0 };
+      }
+    });
+  }
   return {
     biasFactor,
     // `null` = non misurato: vedi il caso 3 della metà studio in
     // nodeWorkBreakdown per come viene trattato.
     studioPerOra: positiveOrNull(calibration?.pagesPerHour),
+    pagesPerHourByMateria: pagesByMateria,
     sintesiPerOra: sintesiGlobale || DEFAULT_SINTESI_PAGES_PER_HOUR,
     sintesiMisurato: !!sintesiGlobale,
     resa: resaGlobale ? clamp(resaGlobale, RESA_MIN, RESA_MAX) : DEFAULT_RESA_SINTESI,
@@ -462,6 +471,17 @@ export function resolveSintesiCalibration(calibration) {
     exerciseMinutesByMateria: exByMateria,
     _risolta: true
   };
+}
+
+/**
+ * V50 — Ritmo di studio in pagine/ora calibrato sulla singola materia se
+ * ha almeno 3 campioni reali, altrimenti il ritmo globale misurato (o `null`).
+ */
+export function studioPagesPerHourFor(calibration, materiaId = null) {
+  const cal = risolta(calibration);
+  const perMat = materiaId && cal.pagesPerHourByMateria?.[materiaId];
+  if (perMat && perMat.confident && perMat.pagesPerHour > 0) return perMat.pagesPerHour;
+  return cal.studioPerOra;
 }
 
 /**
@@ -564,9 +584,10 @@ export function nodeWorkBreakdown(sfida, calibration = null, { materiaId = null,
   let oreStudioTotali = 0;
   let studioDaPagine = false;
   let studioStimato = false;
+  const studioRate = studioPagesPerHourFor(cal, materiaId);
   if (!containerBoss) {
-    if (notes.proiettate > 0 && cal.studioPerOra) {
-      oreStudioTotali = Math.max(0.5, round2(notes.proiettate / cal.studioPerOra));
+    if (notes.proiettate > 0 && studioRate) {
+      oreStudioTotali = Math.max(0.5, round2(notes.proiettate / studioRate));
       studioDaPagine = true;
     } else if (notes.proiettate > 0) {
       const oreDaPagine = round2(notes.proiettate / DEFAULT_PAGES_PER_HOUR);

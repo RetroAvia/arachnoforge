@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../Icons.jsx';
 import MathText from '../MathText.jsx';
 import { formatClock } from '../../utils/dateUtils.js';
+import { formatTopicElapsed } from '../../utils/multiTopicSession.js';
 import { resolveEffectiveSources } from '../../utils/nodeGraph.js';
 import { nodeWorkBreakdown } from '../../utils/sintesiEngine.js';
 import { BTN_DANGER, BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, BTN_SM, INPUT_SM } from '../../utils/designSystem.js';
@@ -37,10 +38,17 @@ export default function FocusZenOverlay({
   onParkThought,
   onToggleNoise,
   noiseActive = false,
-  onCompassionateExit
+  onCompassionateExit,
+  // V50 — cambio argomento multi-argomento dal leggio
+  topicQueue = [],
+  allMateriaNodes = [],
+  liveTopicSeconds = {},
+  onSwitchTopic = null,
+  onAddAndSwitchTopic = null
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [parkOpen, setParkOpen] = useState(false);
+  const [addTopicOpen, setAddTopicOpen] = useState(false);
   const [parkText, setParkText] = useState('');
   const [parkCategory, setParkCategory] = useState('esame');
   const [breathOpen, setBreathOpen] = useState(false);
@@ -128,10 +136,18 @@ export default function FocusZenOverlay({
         setParkOpen((v) => !v);
         setNoteOpen(false);
       }
+      if ((e.key === 't' || e.key === 'T') && !e.metaKey && !e.ctrlKey && !e.altKey && onSwitchTopic && topicQueue.length >= 2) {
+        const tag = e.target?.tagName || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
+        e.preventDefault();
+        const idx = topicQueue.indexOf(sfida?.id || '');
+        const nextId = topicQueue[(idx + 1) % topicQueue.length];
+        if (nextId) onSwitchTopic(nextId);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, isPaused, onClose, onPause, onResume, onParkThought]);
+  }, [open, isPaused, onClose, onPause, onResume, onParkThought, onSwitchTopic, topicQueue, sfida?.id]);
 
   const effectiveSrc = useMemo(
     () => (sfida && materia ? resolveEffectiveSources(sfida, materia.sfide || []) : null),
@@ -160,6 +176,12 @@ export default function FocusZenOverlay({
     return sfida.examReminders.filter((r) => r && !r.done && r.pinned).slice(0, 5);
   }, [sfida]);
 
+  const nodesById = useMemo(() => new Map((allMateriaNodes || []).filter(Boolean).map((n) => [n.id, n])), [allMateriaNodes]);
+  const remainingTopicsToAdd = useMemo(
+    () => (allMateriaNodes || []).filter((n) => n && !topicQueue.includes(n.id)),
+    [allMateriaNodes, topicQueue]
+  );
+
   if (!open) return null;
 
   const pct = totalSeconds > 0 ? Math.min(100, Math.max(0, Math.round(((totalSeconds - remainingSeconds) / totalSeconds) * 100))) : 0;
@@ -176,8 +198,17 @@ export default function FocusZenOverlay({
       aria-label="Modalità Focus Zen"
       className="fixed inset-0 z-[70] bg-[rgb(var(--af-bg-rgb)/0.97)] backdrop-blur-md flex flex-col justify-between p-5 sm:p-8 lg:p-12 overflow-y-auto"
     >
+      <div
+        className="pointer-events-none fixed inset-0 opacity-60"
+        style={{
+          background: isOverdrive
+            ? 'radial-gradient(640px 380px at 50% 42%, rgb(var(--af-decay-rgb) / 0.14), transparent 72%)'
+            : 'radial-gradient(640px 380px at 50% 42%, rgb(var(--af-attack-rgb) / 0.11), transparent 72%)'
+        }}
+        aria-hidden="true"
+      />
       {/* Top bar */}
-      <div className="flex items-center justify-between gap-3 max-w-4xl w-full mx-auto">
+      <div className="relative flex items-center justify-between gap-3 max-w-4xl w-full mx-auto">
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <span className="inline-block w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="uppercase tracking-[0.14em] font-semibold">
@@ -196,28 +227,86 @@ export default function FocusZenOverlay({
       </div>
 
       {/* Centro: materia, argomento, cronometro gigante, azioni primarie */}
-      <div className="max-w-2xl w-full mx-auto my-auto py-8 flex flex-col items-center text-center space-y-6">
+      <div className="relative max-w-2xl w-full mx-auto my-auto py-8 flex flex-col items-center text-center space-y-6">
         {materia && (
-          <div className="space-y-1.5">
+          <div className="space-y-2 w-full">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary">{materia.nome}</p>
-            <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug max-w-xl">
+            <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug max-w-xl mx-auto">
               {sfida ? sfida.nome : 'Sessione libera sulla materia'}
             </h2>
-            {effectiveSrc?.inherited && effectiveSrc?.owner && (
-              <p className="text-xs text-slate-400">
-                Fonti dal capitolo {effectiveSrc.owner.nome}:{' '}
-                <strong className="text-slate-200 ds-num">
-                  {effectiveSrc.fatte}/{effectiveSrc.totali} pag.
-                </strong>
-              </p>
-            )}
-            {studyTarget > 0 && (
-              <p className="text-xs text-slate-400">
-                Teoria:{' '}
-                <strong className="text-secondary ds-num">
-                  {studyDone}/{studyTarget} pag.
-                </strong>
-              </p>
+            <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
+              {effectiveSrc?.inherited && effectiveSrc?.owner && (
+                <span className="ds-badge ds-badge-slate">
+                  Fonti {effectiveSrc.fatte}/{effectiveSrc.totali} pag.
+                </span>
+              )}
+              {studyTarget > 0 && (
+                <span className="ds-badge ds-badge-blue">
+                  Teoria {studyDone}/{studyTarget} pag.
+                </span>
+              )}
+              {topicQueue.length >= 2 && (
+                <span className="ds-badge ds-badge-cyan">
+                  <Icon name="swap" className="w-3 h-3" />
+                  {topicQueue.length} argomenti in sessione
+                </span>
+              )}
+            </div>
+
+            {onSwitchTopic && (topicQueue.length >= 2 || remainingTopicsToAdd.length > 0) && (
+              <div className="pt-2 space-y-2 max-w-xl mx-auto">
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  {topicQueue.map((id) => {
+                    const node = nodesById.get(id);
+                    if (!node) return null;
+                    const isActive = sfida?.id === id;
+                    const elapsed = Number(liveTopicSeconds?.[id]) || 0;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          onSwitchTopic(id);
+                          flash(`Passato a: ${node.nome}`);
+                        }}
+                        className={`af-topic-pill !min-h-[36px] ${isActive ? 'af-topic-pill-active' : ''}`}
+                      >
+                        {isActive && <span className={`w-1.5 h-1.5 rounded-full bg-primary shrink-0 ${!isPaused ? 'animate-pulse' : ''}`} />}
+                        <span className="truncate max-w-[160px]">{node.nome}</span>
+                        <span className="font-mono text-[11px] opacity-80 ds-num shrink-0">{formatTopicElapsed(elapsed)}</span>
+                      </button>
+                    );
+                  })}
+                  {onAddAndSwitchTopic && remainingTopicsToAdd.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setAddTopicOpen((v) => !v)}
+                      className="af-topic-pill !min-h-[36px] !border-dashed !text-secondary"
+                    >
+                      <Icon name="plusCircle" className="w-3.5 h-3.5" />
+                      Argomento
+                    </button>
+                  )}
+                </div>
+                {addTopicOpen && onAddAndSwitchTopic && remainingTopicsToAdd.length > 0 && (
+                  <div className="rounded-xl border border-line bg-panel/90 p-2.5 flex flex-wrap items-center justify-center gap-1.5 max-h-32 overflow-y-auto af-scroll">
+                    {remainingTopicsToAdd.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => {
+                          onAddAndSwitchTopic(n.id);
+                          setAddTopicOpen(false);
+                          flash(`Aggiunto e avviato: ${n.nome}`);
+                        }}
+                        className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-slate-200 hover:border-secondary/60 hover:text-secondary transition-colors"
+                      >
+                        {n.nome}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         )}
@@ -467,8 +556,14 @@ export default function FocusZenOverlay({
           </form>
         )}
 
-        <p className="text-center text-xs text-slate-500">
-          Il timer continua anche se chiudi questa vista · <span className="ds-kbd">Spazio</span> pausa/riprendi · <span className="ds-kbd">P</span> parcheggia pensiero · <span className="ds-kbd">Esc</span> esci
+        <p className="text-center text-xs text-slate-500 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 max-w-4xl mx-auto">
+          <span>Il timer continua anche se chiudi questa vista</span>
+          <span className="whitespace-nowrap">· <span className="ds-kbd">Spazio</span> pausa/riprendi</span>
+          {topicQueue.length >= 2 && (
+            <span className="whitespace-nowrap">· <span className="ds-kbd">T</span> cambia argomento</span>
+          )}
+          <span className="whitespace-nowrap">· <span className="ds-kbd">P</span> parcheggia pensiero</span>
+          <span className="whitespace-nowrap">· <span className="ds-kbd">Esc</span> esci</span>
         </p>
       </div>
     </div>,

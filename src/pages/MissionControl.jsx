@@ -28,6 +28,7 @@ import { daysUntilDateOnly, formatClock, getDateKey, todayDateOnlyKey } from '..
 import { getBriefingForToday } from '../data/briefings.js';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { resolveLiveStudyFocus } from '../utils/studyFocusLive.js';
+import { liveTopicSecondsMap, mergeTopicSeconds, formatTopicElapsed } from '../utils/multiTopicSession.js';
 import { computeFocusStaminaCost, DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
 import { QUEST_DIFFICULTY_META } from '../utils/dailyPatrol.js';
 import { computeTodaySequence, tomorrowPlanDraft } from '../utils/nowTarget.js';
@@ -59,6 +60,11 @@ export default function MissionControl() {
   const [zenNoiseActive, setZenNoiseActive] = useState(false);
   const [selectedMateriaId, setSelectedMateriaId] = useState('');
   const [selectedSfidaId, setSelectedSfidaId] = useState('');
+  // V50 — Coda multi-argomento pre-sessione + UI inline di aggiunta durante il timer
+  const [selectedTopicQueue, setSelectedTopicQueue] = useState([]);
+  const [topicQueuePickerOpen, setTopicQueuePickerOpen] = useState(false);
+  const [topicQueueFilter, setTopicQueueFilter] = useState('');
+  const [liveAddTopicOpen, setLiveAddTopicOpen] = useState(false);
   const [manualWorkModeOverride, setManualWorkModeOverride] = useState(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
@@ -326,13 +332,34 @@ export default function MissionControl() {
   const handleMateriaChange = useCallback((id) => {
     setSelectedMateriaId(id);
     setSelectedSfidaId('');
+    setSelectedTopicQueue([]);
+    setTopicQueuePickerOpen(false);
+    setTopicQueueFilter('');
     setManualWorkModeOverride(null);
   }, []);
 
   const handleSfidaChange = useCallback((id) => {
     setSelectedSfidaId(id);
+    setSelectedTopicQueue((prev) => {
+      if (!id) return prev;
+      return prev.includes(id) ? prev : [id, ...prev.filter((x) => x !== id)];
+    });
     setManualWorkModeOverride(null);
   }, []);
+
+  const toggleTopicInQueue = useCallback(
+    (id) => {
+      if (!id) return;
+      setSelectedTopicQueue((prev) => {
+        const exists = prev.includes(id);
+        const next = exists ? prev.filter((x) => x !== id) : [...prev, id];
+        if (!exists && !selectedSfidaId) setSelectedSfidaId(id);
+        else if (exists && selectedSfidaId === id) setSelectedSfidaId(next[0] || '');
+        return next;
+      });
+    },
+    [selectedSfidaId]
+  );
 
   // V40.2 — intento della prossima partenza dopo la conferma "Avvia
   // Comunque": resta 'SINTESI' se la partenza era dalla card di una lezione.
@@ -348,8 +375,18 @@ export default function MissionControl() {
     if (extra?.pianoIeri) actions.markTomorrowPlanStarted();
     const resolvedIntent = intento || effectiveWorkMode;
     const forcedMinutes = extra?.minuti || (resolvedIntent === WORK_MODE.RIPASSO ? calibratedReviewMinutes : null);
-    timer.startFocus(selectedMateriaId || null, selectedSfidaId || null, false, resolvedIntent, forcedMinutes ? { minutes: forcedMinutes } : null);
-  }, [timer, selectedMateriaId, selectedSfidaId, actions, effectiveWorkMode, calibratedReviewMinutes]);
+    const opts = {
+      ...(forcedMinutes ? { minutes: forcedMinutes } : {}),
+      ...(selectedTopicQueue.length > 0 ? { topicQueue: selectedTopicQueue } : {})
+    };
+    timer.startFocus(
+      selectedMateriaId || null,
+      selectedSfidaId || selectedTopicQueue[0] || null,
+      false,
+      resolvedIntent,
+      Object.keys(opts).length > 0 ? opts : null
+    );
+  }, [timer, selectedMateriaId, selectedSfidaId, selectedTopicQueue, actions, effectiveWorkMode, calibratedReviewMinutes]);
 
   // V35.0 — guardia "sessione non salvata": `timer.awaitingDebrief` è ora
   // derivato direttamente dall'hook (mai una copia locale che si perde a
@@ -699,6 +736,66 @@ export default function MissionControl() {
     [activeMateria, timer.activeFocusSfidaId]
   );
 
+  // V50 — Stato live multi-argomento durante la sessione attiva (ricalcolato al tick 1 Hz del timer).
+  const activeMateriaNodes = useMemo(
+    () => (activeMateria && Array.isArray(activeMateria.sfide) ? activeMateria.sfide.filter(Boolean) : []),
+    [activeMateria]
+  );
+  const activeMateriaNodesById = useMemo(
+    () => new Map(activeMateriaNodes.map((n) => [n.id, n])),
+    [activeMateriaNodes]
+  );
+  const liveTopicSeconds = useMemo(
+    () =>
+      mergeTopicSeconds(
+        timer.pendingTopicSecondsBySfida || {},
+        liveTopicSecondsMap(timer.topicTiming, Date.now())
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timer.pendingTopicSecondsBySfida, timer.topicTiming, timer.remainingSeconds, timer.status]
+  );
+  const multiTopicEnabled = state.settings.multiTopicQuickSwitch !== false;
+  const activeTopicQueueDisplay = useMemo(() => {
+    const q = Array.isArray(timer.activeTopicQueue) ? timer.activeTopicQueue : [];
+    const base = activeSfida?.id && !q.includes(activeSfida.id) ? [activeSfida.id, ...q] : q;
+    return base.filter((id) => activeMateriaNodesById.has(id));
+  }, [timer.activeTopicQueue, activeSfida?.id, activeMateriaNodesById]);
+  const liveRemainingNodesToAdd = useMemo(
+    () => activeMateriaNodes.filter((n) => !activeTopicQueueDisplay.includes(n.id)),
+    [activeMateriaNodes, activeTopicQueueDisplay]
+  );
+  const handleSwitchTopicLive = useCallback(
+    (nextId) => {
+      if (!nextId) return;
+      timer.switchActiveTopic?.(nextId);
+      audio.playWebClick?.();
+    },
+    [timer, audio]
+  );
+  const handleAddAndSwitchTopicLive = useCallback(
+    (nextId) => {
+      if (!nextId) return;
+      timer.addTopicToSession?.(nextId);
+      timer.switchActiveTopic?.(nextId);
+      setLiveAddTopicOpen(false);
+      audio.playWebClick?.();
+    },
+    [timer, audio]
+  );
+
+  // V50 — Auto-cleanup del Brown Noise quando il timer si ferma o smonta MissionControl.
+  useEffect(() => {
+    if (zenNoiseActive && timer.status !== TIMER_STATUS.FOCUS && !focusInPausa) {
+      audio.stopAmbientNoise?.();
+      setZenNoiseActive(false);
+    }
+  }, [zenNoiseActive, timer.status, focusInPausa, TIMER_STATUS, audio]);
+  useEffect(() => {
+    return () => {
+      audio.stopAmbientNoise?.();
+    };
+  }, [audio]);
+
   // V38.0 — il nodo della sessione DA VALUTARE, che dopo "Avvia
   // Comunque" non è quello attualmente attivo: il Debriefing deve
   // chiedere e accreditare le pagine sull'argomento giusto.
@@ -762,10 +859,12 @@ export default function MissionControl() {
       : ['rgb(100 116 139)', 'rgb(51 65 85)'];
 
   // Active SVG Progress Ring — cerchio reale che si svuota in tempo reale
-  // (stroke-dashoffset ricalcolato ad ogni tick del Tactical Timer, mai un
-  // placeholder statico), font monospace tecnologico per i numeri.
+  // con glowing head-cap dot che segue l'arco.
   const circumference = 2 * Math.PI * 118;
   const dashOffset = circumference - (progressPct / 100) * circumference;
+  const ringAngleRad = (Math.min(100, Math.max(0, progressPct)) / 100) * 2 * Math.PI;
+  const capX = 130 + 118 * Math.cos(ringAngleRad);
+  const capY = 130 + 118 * Math.sin(ringAngleRad);
 
   // V28.1 — Pillar 3 (Spider-Sense Focus Surge): la pulsazione di tensione
   // HUD è attiva SOLO durante una sessione di Focus reale (non in pausa)
@@ -928,23 +1027,30 @@ export default function MissionControl() {
             cy="130"
             r="125"
             fill="none"
-            stroke="rgb(255 255 255 / 0.08)"
+            className="af-timer-ticks"
             strokeWidth="2"
             strokeDasharray="1.5 11.5"
           />
-          <circle cx="130" cy="130" r="118" fill="none" stroke="rgb(255 255 255 / 0.06)" strokeWidth="8" />
+          <circle cx="130" cy="130" r="118" fill="none" className="af-timer-track" strokeWidth="9" />
           <circle
             cx="130"
             cy="130"
             r="118"
             fill="none"
             stroke="url(#timerGrad)"
-            strokeWidth="8"
+            strokeWidth="9"
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
             className={ringColor}
+            style={{ transition: 'stroke-dashoffset 0.35s linear' }}
           />
+          {!idle && progressPct > 0.5 && (
+            <g>
+              <circle cx={capX} cy={capY} r="7" fill={timerGradientStops[1]} opacity="0.28" />
+              <circle cx={capX} cy={capY} r="3.8" className="af-timer-cap" />
+            </g>
+          )}
         </svg>
         <div className="absolute flex flex-col items-center">
           <p className="text-[44px] sm:text-5xl font-mono font-semibold ds-num text-white leading-none">
@@ -956,6 +1062,11 @@ export default function MissionControl() {
             {timer.status === TIMER_STATUS.PAUSED && (timer.blockMode === 'BREAK' ? 'Pausa sospesa' : 'In pausa')}
             {timer.status === TIMER_STATUS.IDLE && (timer.awaitingDebrief ? 'Blocco finito' : effectiveWorkMode === WORK_MODE.RIPASSO ? 'Ripasso breve' : 'Pronto')}
           </p>
+          {!idle && activeTopicQueueDisplay.length >= 2 && (
+            <span className="mt-1.5 text-[10px] font-medium text-secondary ds-num">
+              {Math.max(1, activeTopicQueueDisplay.indexOf(activeSfida?.id || '') + 1)}/{activeTopicQueueDisplay.length} argomenti
+            </span>
+          )}
         </div>
       </div>
 
@@ -982,13 +1093,94 @@ export default function MissionControl() {
           )}
           <Dropdown value={selectedMateriaId} onChange={handleMateriaChange} options={materiaOptions} placeholder="Focus generico (nessuna materia)" ariaLabel="Materia" />
           {selectedMateria && (
-            <Dropdown
-              value={selectedSfidaId}
-              onChange={handleSfidaChange}
-              options={sfidaOptions}
-              placeholder="Tutta la materia (nessun nodo specifico)"
-              ariaLabel="Argomento"
-            />
+            <div className="space-y-2">
+              <Dropdown
+                value={selectedSfidaId}
+                onChange={handleSfidaChange}
+                options={sfidaOptions}
+                placeholder="Tutta la materia (nessun nodo specifico)"
+                ariaLabel="Argomento"
+              />
+              {multiTopicEnabled && studiableNodes.length + completedNodes.length >= 2 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTopicQueuePickerOpen((v) => !v)}
+                      aria-expanded={topicQueuePickerOpen}
+                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors ${
+                        selectedTopicQueue.length >= 2
+                          ? 'border-secondary/50 bg-secondary/10 text-secondary font-medium'
+                          : 'border-line bg-surface text-slate-300 hover:border-line-strong hover:text-white'
+                      }`}
+                    >
+                      <Icon name="swap" className="w-3.5 h-3.5" />
+                      {selectedTopicQueue.length >= 2 ? `Coda: ${selectedTopicQueue.length} argomenti` : 'Più argomenti nella sessione'}
+                    </button>
+                    {selectedTopicQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTopicQueue([])}
+                        className="text-[11px] text-slate-500 hover:text-slate-300"
+                      >
+                        Svuota coda
+                      </button>
+                    )}
+                  </div>
+                  {topicQueuePickerOpen && (() => {
+                    const allPickable = [...studiableNodes, ...completedNodes];
+                    const qFilter = topicQueueFilter.trim().toLowerCase();
+                    const visible = qFilter
+                      ? allPickable.filter((n) => (n.nome || '').toLowerCase().includes(qFilter))
+                      : allPickable;
+                    return (
+                      <div className="rounded-xl border border-line bg-surface p-2.5 space-y-2">
+                        {allPickable.length > 8 && (
+                          <input
+                            type="text"
+                            value={topicQueueFilter}
+                            onChange={(e) => setTopicQueueFilter(e.target.value)}
+                            placeholder="Filtra argomenti…"
+                            className={`${INPUT} ds-input-sm !py-1.5 !text-xs`}
+                          />
+                        )}
+                        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto af-scroll">
+                          {visible.map((n) => {
+                            const idx = selectedTopicQueue.indexOf(n.id);
+                            const checked = idx >= 0;
+                            const isDone = n.status === 'COMPLETED';
+                            return (
+                              <button
+                                key={n.id}
+                                type="button"
+                                aria-pressed={checked}
+                                onClick={() => toggleTopicInQueue(n.id)}
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                                  checked
+                                    ? 'border-secondary/60 bg-secondary/15 text-white font-medium'
+                                    : 'border-line bg-panel text-slate-300 hover:border-line-strong'
+                                }`}
+                              >
+                                {checked && (
+                                  <span className="w-4 h-4 rounded-full bg-secondary text-slate-950 text-[10px] font-bold flex items-center justify-center ds-num">
+                                    {idx + 1}
+                                  </span>
+                                )}
+                                <span className="truncate max-w-[170px]">{n.nome}</span>
+                                {isDone && <span className="text-[10px] text-emerald-300">Ripasso</span>}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Seleziona 2 o più argomenti: li cambierai con un clic mentre scorre il timer, e K.A.R.E.N. misurerà i minuti esatti di ciascuno.
+                        </p>
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
           )}
           <div className="ds-segmented w-full !grid grid-cols-2 sm:grid-cols-4 gap-1" role="group" aria-label="Modalità blocco">
             {[WORK_MODE.SINTESI, WORK_MODE.STUDIO, WORK_MODE.ESERCIZI, WORK_MODE.RIPASSO].map((m) => {
@@ -1084,32 +1276,113 @@ export default function MissionControl() {
       )}
 
       {(timer.status === TIMER_STATUS.FOCUS || focusInPausa) && (
-        <div className="w-full mt-3 grid grid-cols-2 gap-2.5">
-          {timer.status === TIMER_STATUS.FOCUS ? (
-            <button type="button" onClick={timer.pause} className={BTN_GHOST}>
-              <Icon name="pause" className="w-4 h-4" />
-              Pausa
-            </button>
-          ) : (
-            <button type="button" onClick={timer.resume} className={BTN_SECONDARY}>
-              <Icon name="play" className="w-4 h-4" />
-              Riprendi
-            </button>
+        <div className="w-full mt-3 space-y-2.5">
+          {multiTopicEnabled && activeMateria && (activeTopicQueueDisplay.length >= 2 || liveRemainingNodesToAdd.length > 0) && (
+            <div className="rounded-xl border border-line bg-surface/80 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <p className="ds-eyebrow flex items-center gap-1.5">
+                  <Icon name="swap" className="w-3.5 h-3.5 text-secondary" />
+                  Argomento attivo
+                </p>
+                {liveRemainingNodesToAdd.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setLiveAddTopicOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-secondary hover:text-white transition-colors"
+                  >
+                    <Icon name="plusCircle" className="w-3.5 h-3.5" />
+                    Aggiungi
+                  </button>
+                )}
+              </div>
+              {activeTopicQueueDisplay.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activeTopicQueueDisplay.map((id) => {
+                    const node = activeMateriaNodesById.get(id);
+                    if (!node) return null;
+                    const isActive = activeSfida?.id === id;
+                    const elapsed = Number(liveTopicSeconds?.[id]) || 0;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => handleSwitchTopicLive(id)}
+                        className={`af-topic-pill ${isActive ? 'af-topic-pill-active' : ''}`}
+                      >
+                        {isActive && (
+                          <span className={`w-1.5 h-1.5 rounded-full bg-primary shrink-0 ${timer.status === TIMER_STATUS.FOCUS ? 'animate-pulse' : ''}`} />
+                        )}
+                        <span className="truncate max-w-[140px]">{node.nome}</span>
+                        <span className="font-mono text-[10px] opacity-80 ds-num shrink-0">{formatTopicElapsed(elapsed)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeTopicQueueDisplay.length >= 2 && (() => {
+                const segs = activeTopicQueueDisplay.map((id, i) => ({
+                  id,
+                  sec: Math.max(0, Number(liveTopicSeconds?.[id]) || 0),
+                  color: i % 3 === 0 ? 'bg-primary' : i % 3 === 1 ? 'bg-secondary' : 'bg-accent'
+                }));
+                const totalSec = segs.reduce((s, x) => s + x.sec, 0);
+                if (totalSec <= 0) return null;
+                return (
+                  <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-white/[0.06]" aria-hidden="true">
+                    {segs.map((seg) => (
+                      <span
+                        key={seg.id}
+                        className={`${seg.color} h-full transition-all duration-500`}
+                        style={{ width: `${(seg.sec / totalSec) * 100}%` }}
+                      />
+                    ))}
+                  </div>
+                );
+              })()}
+              {liveAddTopicOpen && liveRemainingNodesToAdd.length > 0 && (
+                <div className="pt-1.5 border-t border-line flex flex-wrap gap-1.5 max-h-32 overflow-y-auto af-scroll">
+                  {liveRemainingNodesToAdd.map((n) => (
+                    <button
+                      key={n.id}
+                      type="button"
+                      onClick={() => handleAddAndSwitchTopicLive(n.id)}
+                      className="rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-slate-200 hover:border-secondary/60 hover:text-secondary transition-colors"
+                    >
+                      {n.nome}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
-          <button type="button" onClick={handleInterrupt} className={BTN_DANGER}>
-            <Icon name="stop" className="w-4 h-4" />
-            Interrompi
-          </button>
-          {!timer.awaitingDebrief && minutiSalvabili > 0 && (
-            <button type="button" onClick={handleEndAndSave} className={`${BTN_GHOST} col-span-2`}>
-              <Icon name="check" className="w-4 h-4 text-emerald-400" />
-              Termina e salva ({minutiSalvabili} min)
+
+          <div className="grid grid-cols-2 gap-2.5">
+            {timer.status === TIMER_STATUS.FOCUS ? (
+              <button type="button" onClick={timer.pause} className={BTN_GHOST}>
+                <Icon name="pause" className="w-4 h-4" />
+                Pausa
+              </button>
+            ) : (
+              <button type="button" onClick={timer.resume} className={BTN_SECONDARY}>
+                <Icon name="play" className="w-4 h-4" />
+                Riprendi
+              </button>
+            )}
+            <button type="button" onClick={handleInterrupt} className={BTN_DANGER}>
+              <Icon name="stop" className="w-4 h-4" />
+              Interrompi
             </button>
-          )}
-          <button type="button" onClick={() => setZenOpen(true)} className={`${BTN_GHOST} col-span-2`}>
-            <Icon name="maximize" className="w-4 h-4 text-secondary" />
-            Modalità Zen (leggio iPad)
-          </button>
+            {!timer.awaitingDebrief && minutiSalvabili > 0 && (
+              <button type="button" onClick={handleEndAndSave} className={`${BTN_GHOST} col-span-2`}>
+                <Icon name="check" className="w-4 h-4 text-emerald-400" />
+                Termina e salva ({minutiSalvabili} min)
+              </button>
+            )}
+            <button type="button" onClick={() => setZenOpen(true)} className={`${BTN_GHOST} col-span-2`}>
+              <Icon name="maximize" className="w-4 h-4 text-secondary" />
+              Modalità Zen (leggio iPad)
+            </button>
+          </div>
         </div>
       )}
 
@@ -1259,6 +1532,10 @@ export default function MissionControl() {
               minutiSalvabili={minutiSalvabili}
               onOpenDetails={() => setDetailsOpen((v) => !v)}
               detailsOpen={detailsOpen}
+              topicQueue={multiTopicEnabled ? activeTopicQueueDisplay : []}
+              allMateriaNodes={activeMateriaNodes}
+              liveTopicSeconds={liveTopicSeconds}
+              onSwitchTopic={multiTopicEnabled ? handleSwitchTopicLive : null}
             />
           )}
 
@@ -1612,6 +1889,8 @@ export default function MissionControl() {
         calibration={derived.calibration}
         tecnicaConsigliata={debriefTecnicaConsigliata}
         parkedThoughts={karen.parkedThoughts || []}
+        topicSecondsBySfida={timer.pendingTopicSecondsBySfida}
+        topicQueue={timer.pendingTopicQueue}
         onReleaseThoughts={(ids) => {
           ids.forEach((id) => karen.resolveThought?.(id, 'released'));
           pushToast('Pensieri rilasciati.', 'success');
@@ -1708,15 +1987,21 @@ export default function MissionControl() {
             setZenNoiseActive(false);
             audio.stopAmbientNoise?.();
           }
-          timer.freezeRunningBlock?.();
+          const frozenMin = timer.freezeRunningBlock?.() || 0;
+          const totalSavedMin = (Number(timer.pendingFocusMinutes) || 0) + frozenMin;
           timer.endFocusSession('DISTRACTED', { mentalState: 'sovraccarico' });
           karen.syncCognitiveLoad?.({
-            study_minutes: Math.round(Number(derived.todayMinutes) || 0),
+            study_minutes: Math.round((Number(derived.todayMinutes) || 0) + totalSavedMin),
             post_study_state: 'sovraccarico',
             recovery_day_active: true
           });
           pushToast('Sessione chiusa senza penalità XP: riposa e riprendi quando vuoi.', 'info');
         }}
+        topicQueue={multiTopicEnabled ? activeTopicQueueDisplay : []}
+        allMateriaNodes={activeMateriaNodes}
+        liveTopicSeconds={liveTopicSeconds}
+        onSwitchTopic={multiTopicEnabled ? handleSwitchTopicLive : null}
+        onAddAndSwitchTopic={multiTopicEnabled ? handleAddAndSwitchTopicLive : null}
       />
 
       <Modal open={questModalOpen} onClose={() => setQuestModalOpen(false)} title="Nuovo Daily Protocol">

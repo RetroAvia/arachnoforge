@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from './Icons.jsx';
-import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
+import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { useKarenBrain } from '../context/KarenBrainContext.jsx';
 import { ROUTES } from '../hooks/useArachnoForgeRouter.js';
 import { SCHEMA_VERSION } from '../data/defaultSchema.js';
 import { APP_VERSION } from '../utils/appVersion.js';
 import { formatInt } from '../utils/format.js';
+import { formatClock } from '../utils/dateUtils.js';
 import { openCommandPalette, shortcutLabel } from './CommandPalette.jsx';
 
 /**
@@ -68,6 +69,77 @@ const READINESS_META = {
   ATTENZIONE: { label: 'Readiness in attenzione', tone: 'text-accent', dot: 'bg-accent' },
   CRITICO: { label: 'Readiness critico', tone: 'text-primary', dot: 'bg-primary' }
 };
+
+/**
+ * V50 — Pillola live isolata del Tactical Timer nella Sidebar (e nell'header mobile):
+ * legge `useFocusTimerContext()` qui dentro così solo questo piccolo componente
+ * ri-renderizza al tick 1 Hz, mai l'intera Sidebar.
+ */
+function SidebarTimerPill({ currentPage, navigate, materie, compact = false, onNavigate = null }) {
+  const timer = useFocusTimerContext();
+  const active =
+    timer.status === 'FOCUS' || timer.status === 'BREAK' || timer.status === 'PAUSED' || timer.awaitingDebrief;
+  if (!active || currentPage === ROUTES.MISSION_CONTROL) return null;
+
+  const isBreak = timer.status === 'BREAK' || (timer.status === 'PAUSED' && timer.blockMode === 'BREAK');
+  const isPaused = timer.status === 'PAUSED';
+  const isDone = timer.status === 'IDLE' && timer.awaitingDebrief;
+  const activeMat = (Array.isArray(materie) ? materie : []).find((m) => m && m.id === (timer.activeFocusMateriaId || timer.pendingFocusMateriaId));
+  const activeNode =
+    activeMat && Array.isArray(activeMat.sfide)
+      ? activeMat.sfide.find((s) => s && s.id === (timer.activeFocusSfidaId || timer.pendingFocusSfidaId))
+      : null;
+
+  const dotClass = isDone ? 'bg-emerald-400' : isBreak ? 'bg-secondary' : isPaused ? 'bg-accent' : 'bg-primary animate-pulse';
+  const borderClass = isDone
+    ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
+    : isBreak
+    ? 'border-secondary/40 bg-secondary/10 text-secondary'
+    : isPaused
+    ? 'border-accent/40 bg-accent/10 text-accent'
+    : 'border-primary/45 bg-primary/10 text-slate-100';
+
+  const handleClick = () => {
+    navigate(ROUTES.MISSION_CONTROL);
+    if (onNavigate) onNavigate();
+  };
+
+  if (compact) {
+    return (
+      <button
+        type="button"
+        onClick={handleClick}
+        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 h-8 text-[11px] font-mono font-semibold ds-num shrink-0 transition-colors ${borderClass}`}
+        aria-label="Torna al Tactical Timer"
+      >
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dotClass}`} />
+        {isDone ? `${timer.pendingFocusMinutes}′` : formatClock(timer.remainingSeconds)}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      className={`mx-3 mt-2 w-[calc(100%-1.5rem)] rounded-xl border px-3 py-2 flex items-center gap-2.5 text-left transition-all hover:brightness-110 ${borderClass}`}
+      title="Torna al Tactical Timer"
+    >
+      <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] leading-none">
+          {isDone ? 'Da salvare' : isBreak ? 'Pausa' : isPaused ? 'In pausa' : timer.isOverdriveActive ? 'Overdrive' : 'Focus live'}
+        </span>
+        <span className="block text-xs text-slate-300 truncate mt-1">
+          {activeNode?.nome || activeMat?.nome || 'Focus generico'}
+        </span>
+      </span>
+      <span className="font-mono text-sm font-bold ds-num shrink-0">
+        {isDone ? `${timer.pendingFocusMinutes}′` : formatClock(timer.remainingSeconds)}
+      </span>
+    </button>
+  );
+}
 
 function ProfileCard({ profile, derived }) {
   const rankMeta = derived.rankMeta || { textClass: 'text-slate-300' };
@@ -262,6 +334,7 @@ export default function Sidebar({ currentPage, navigate }) {
           </div>
         </div>
         <div className="flex items-center gap-1.5 shrink-0">
+          <SidebarTimerPill currentPage={currentPage} navigate={navigate} materie={state.materie} compact />
           <span
             className={`w-2 h-2 rounded-full ${trajectory.dot}`}
             title={`Traiettoria: ${trajectory.label}`}
@@ -339,6 +412,14 @@ export default function Sidebar({ currentPage, navigate }) {
 
         {/* 2. Profilo di gioco */}
         <ProfileCard profile={profile} derived={derived} />
+
+        {/* V50 — Pillola live isolata del Tactical Timer quando sei su altre pagine */}
+        <SidebarTimerPill
+          currentPage={currentPage}
+          navigate={navigate}
+          materie={state.materie}
+          onNavigate={() => setMobileOpen(false)}
+        />
 
         {derived.isMaxCarnageActive && (
           <div className="af-carnage-pulse mx-3 mt-2 flex items-center gap-2 rounded-lg border border-primary/50 bg-primary/10 px-3 py-2 text-xs font-semibold text-primary">

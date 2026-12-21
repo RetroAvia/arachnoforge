@@ -32,21 +32,33 @@ function round2(n) {
 export function indexStarLogBySfida(starLog) {
   const map = new Map();
   (Array.isArray(starLog) ? starLog : []).forEach((e) => {
-    if (!e || e.type !== 'FOCUS_SESSION' || !e.sfidaId) return;
-    const prev = map.get(e.sfidaId) || {
-      count: 0,
-      distractedCount: 0,
-      flowCount: 0,
-      manualCount: 0,
-      lastSessionAt: null
-    };
-    prev.count += 1;
-    if (e.quality === 'DISTRACTED') prev.distractedCount += 1;
-    if (e.quality === 'FLOW') prev.flowCount += 1;
-    if (e.manual) prev.manualCount += 1;
+    if (!e || e.type !== 'FOCUS_SESSION') return;
+    const ids = new Set();
+    if (Array.isArray(e.allocations) && e.allocations.length > 0) {
+      e.allocations.forEach((a) => {
+        if (a && typeof a.sfidaId === 'string' && a.sfidaId) ids.add(a.sfidaId);
+      });
+    }
+    if (ids.size === 0 && typeof e.sfidaId === 'string' && e.sfidaId) {
+      ids.add(e.sfidaId);
+    }
+    if (ids.size === 0) return;
     const ts = e.timestamp || e.dateKey || null;
-    if (ts && (!prev.lastSessionAt || ts > prev.lastSessionAt)) prev.lastSessionAt = ts;
-    map.set(e.sfidaId, prev);
+    ids.forEach((id) => {
+      const prev = map.get(id) || {
+        count: 0,
+        distractedCount: 0,
+        flowCount: 0,
+        manualCount: 0,
+        lastSessionAt: null
+      };
+      prev.count += 1;
+      if (e.quality === 'DISTRACTED') prev.distractedCount += 1;
+      if (e.quality === 'FLOW') prev.flowCount += 1;
+      if (e.manual) prev.manualCount += 1;
+      if (ts && (!prev.lastSessionAt || ts > prev.lastSessionAt)) prev.lastSessionAt = ts;
+      map.set(id, prev);
+    });
   });
   return map;
 }

@@ -141,7 +141,11 @@ const PATHS = {
     'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z',
     'M12 2v2', 'M12 20v2', 'M4.93 4.93l1.41 1.41', 'M17.66 17.66l1.41 1.41',
     'M2 12h2', 'M20 12h2', 'M6.34 17.66l-1.41 1.41', 'M19.07 4.93l-1.41 1.41'
-  ]
+  ],
+  // V50 — fix icona mancante `wave` (Brown Noise in Focus Zen) + multi-argomento
+  wave: ['M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0'],
+  swap: ['M7 16l-4-4 4-4', 'M3 12h18', 'M17 8l4 4-4 4'],
+  plusCircle: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 8v8', 'M8 12h8']
 };
 
 function IconBase({ name, className = 'w-5 h-5', strokeWidth = 1.8 }) {

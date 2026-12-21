@@ -200,51 +200,69 @@ function TechniqueMemorySection({ memory }) {
 }
 
 /** V16.0 (Pillar 5) — un evento della cronologia mensile. */
-function TimelineEntry({ entry, onDeleteManual = null }) {
+function TimelineEntry({ entry, onDeleteManual = null, sfidaNameById = null }) {
   if (entry.type === 'FOCUS_SESSION') {
     const qualityMeta = FOCUS_QUALITY_META[entry.quality] || null;
     const isManual = entry.manual === true;
+    const allocs = Array.isArray(entry.allocations) && entry.allocations.length > 1 ? entry.allocations : null;
     return (
-      <div className="flex items-center justify-between gap-3 py-2 px-3 rounded-lg bg-surface/70 border border-line">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Icon name={isManual ? 'note' : 'target'} className={`w-4 h-4 shrink-0 ${isManual ? 'text-accent' : 'text-secondary'}`} />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 min-w-0">
-              <p className="text-sm text-slate-200 truncate">
-                {isManual ? 'Sessione manuale' : 'Sessione di Focus'}
-                {typeof entry.hour === 'number' ? ` · ${String(entry.hour).padStart(2, '0')}:00` : ''}
+      <div className="py-2 px-3 rounded-lg bg-surface/70 border border-line space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Icon name={isManual ? 'note' : allocs ? 'swap' : 'target'} className={`w-4 h-4 shrink-0 ${isManual ? 'text-accent' : allocs ? 'text-cyan-300' : 'text-secondary'}`} />
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <p className="text-sm text-slate-200 truncate">
+                  {isManual ? 'Sessione manuale' : 'Sessione di Focus'}
+                  {typeof entry.hour === 'number' ? ` · ${String(entry.hour).padStart(2, '0')}:00` : ''}
+                </p>
+                {isManual && <span className={`${BADGE.amber} !text-[10px] !py-0 !px-1.5 shrink-0`}>Manuale</span>}
+                {allocs && <span className={`${BADGE.cyan} !text-[10px] !py-0 !px-1.5 shrink-0`}>{allocs.length} arg.</span>}
+              </div>
+              <p className="text-xs text-slate-500 truncate">
+                {formatDateOnlyHuman(entry.dateKey)}
+                {entry.workMode ? ` · ${entry.workMode.charAt(0)}${entry.workMode.slice(1).toLowerCase()}` : ''}
+                {Number(entry.pagineStudiate) > 0 ? ` · +${entry.pagineStudiate} pag.` : ''}
+                {qualityMeta ? ` · ${qualityMeta.shortLabel}` : ''}
+                {entry.nota ? ` · “${entry.nota}”` : ''}
               </p>
-              {isManual && <span className={`${BADGE.amber} !text-[10px] !py-0 !px-1.5 shrink-0`}>Manuale</span>}
             </div>
-            <p className="text-xs text-slate-500 truncate">
-              {formatDateOnlyHuman(entry.dateKey)}
-              {entry.workMode ? ` · ${entry.workMode.charAt(0)}${entry.workMode.slice(1).toLowerCase()}` : ''}
-              {entry.workMode === 'STUDIO' && Number(entry.pagineStudiate) > 0 ? ` · +${entry.pagineStudiate} pag.` : ''}
-              {Array.isArray(entry.allocations) && entry.allocations.length > 1 ? ` · ${entry.allocations.length} arg.` : ''}
-              {qualityMeta ? ` · ${qualityMeta.shortLabel}` : ''}
-              {entry.nota ? ` · “${entry.nota}”` : ''}
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <p className="text-xs ds-num text-right">
+              <span className="text-slate-200 font-medium">{minutiLabel(entry.minutes)}</span>
+              {entry.xp > 0 && <span className="text-accent"> · +{formatInt(entry.xp)} XP</span>}
+              {/* V31.3 — Spider-Sense Surge scorporato, riga per riga. */}
+              {entry.surgeXp > 0 && <span className="text-secondary"> · +{formatInt(entry.surgeXp)} Surge</span>}
             </p>
+            {isManual && onDeleteManual && (
+              <button
+                type="button"
+                onClick={() => onDeleteManual(entry)}
+                className="ds-icon-btn !p-1 hover:!text-primary"
+                aria-label="Elimina sessione manuale"
+                title="Elimina sessione manuale"
+              >
+                <Icon name="trash" className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <p className="text-xs ds-num text-right">
-            <span className="text-slate-200 font-medium">{minutiLabel(entry.minutes)}</span>
-            {entry.xp > 0 && <span className="text-accent"> · +{formatInt(entry.xp)} XP</span>}
-            {/* V31.3 — Spider-Sense Surge scorporato, riga per riga. */}
-            {entry.surgeXp > 0 && <span className="text-secondary"> · +{formatInt(entry.surgeXp)} Surge</span>}
-          </p>
-          {isManual && onDeleteManual && (
-            <button
-              type="button"
-              onClick={() => onDeleteManual(entry)}
-              className="ds-icon-btn !p-1 hover:!text-primary"
-              aria-label="Elimina sessione manuale"
-              title="Elimina sessione manuale"
-            >
-              <Icon name="trash" className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
+        {allocs && (
+          <div className="flex flex-wrap gap-1.5 pl-6">
+            {allocs.map((a, idx) => {
+              const label = sfidaNameById?.get(a.sfidaId) || a.sfidaId;
+              return (
+                <span key={`${a.sfidaId}-${idx}`} className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-slate-300 ds-num">
+                  <span className="truncate max-w-[160px]">{label}</span>
+                  <span className="text-slate-500">· {a.minutes}′</span>
+                  {Number(a.pagineStudiate) > 0 && <span className="text-secondary">+{a.pagineStudiate}p</span>}
+                  {a.reviewRating && <span className="text-emerald-300">ripasso</span>}
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
     );
   }
@@ -1067,7 +1085,19 @@ export default function StarLog() {
                     {g.entries.map((entry, i) => (
                       // V41 — chiave stabile anche con eventi nello stesso istante
                       // (prima: solo il timestamp, chiavi duplicate).
-                      <TimelineEntry key={`${entry.type}-${entry.timestamp || entry.dateKey}-${i}`} entry={entry} onDeleteManual={actions.deleteManualSession} />
+                      <TimelineEntry
+                        key={`${entry.type}-${entry.timestamp || entry.dateKey}-${i}`}
+                        entry={entry}
+                        onDeleteManual={actions.deleteManualSession}
+                        sfidaNameById={
+                          new Map(
+                            (Array.isArray(state.materie) ? state.materie : [])
+                              .flatMap((m) => (Array.isArray(m?.sfide) ? m.sfide : []))
+                              .filter((s) => s && s.id)
+                              .map((s) => [s.id, s.nome || s.id])
+                          )
+                        }
+                      />
                     ))}
                   </div>
                 )}

@@ -133,6 +133,27 @@ export function useArachnoDerived({
     const materieById = new Map(state.materie.map((m) => [m.id, m]));
     state.starLog.forEach((e) => {
       if (!e || e.type !== 'FOCUS_SESSION' || e.dateKey !== dayKey) return;
+      if (!e.simulazione && Array.isArray(e.allocations) && e.allocations.length > 0) {
+        const d = e.materiaId ? map.get(e.materiaId) || { sintesi: 0, studio: 0, esercizi: 0, ripasso: 0, altro: 0 } : null;
+        e.allocations.forEach((a) => {
+          if (!a) return;
+          const aMin = Number(a.minutes) || 0;
+          if (aMin <= 0) return;
+          const aModeRaw = a.workMode || e.workMode;
+          const aMode = perModo[aModeRaw] != null ? aModeRaw : 'ALTRO';
+          perModo[aMode] += aMin;
+          if (d) {
+            const h = aMin / 60;
+            if (aMode === 'SINTESI') d.sintesi += h;
+            else if (aMode === 'RIPASSO') d.ripasso += h;
+            else if (aMode === 'ESERCIZI') d.esercizi += h;
+            else if (aMode === 'STUDIO') d.studio += h;
+            else d.altro += h;
+          }
+        });
+        if (d && e.materiaId) map.set(e.materiaId, d);
+        return;
+      }
       const min = Number(e.minutes) || 0;
       const modo = perModo[e.workMode] != null ? e.workMode : 'ALTRO';
       perModo[e.simulazione ? 'ESERCIZI' : modo] += min;
