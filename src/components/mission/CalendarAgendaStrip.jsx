@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Icon } from '../Icons.jsx';
 import { minutesToTimeString } from '../../utils/googleCalendar.js';
 import { formatHoursMinutes } from '../../utils/dateUtils.js';
@@ -9,7 +9,7 @@ import { INTENT, requestIntent } from '../../utils/uiIntents.js';
  * V47 — Striscia discreta per gli impegni reali di oggi importati da Google Calendar.
  * Si mostra in Mission Control solo quando l'integrazione è attiva.
  */
-export default function CalendarAgendaStrip({
+function CalendarAgendaStrip({
   gcalSettings,
   todayEvents = [],
   tomorrowCount = 0,
@@ -104,3 +104,5 @@ export default function CalendarAgendaStrip({
     </div>
   );
 }
+
+export default memo(CalendarAgendaStrip);

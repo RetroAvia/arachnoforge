@@ -136,7 +136,7 @@ function DocumentTitle({ currentPage }) {
   const page = PAGE_TITLES.get(currentPage) || 'Stark-Web Terminal';
   let title = `${page} · ArachnoForge`;
   if (timer.status === 'FOCUS') title = `▶ ${formatClock(timer.remainingSeconds)} ${timer.isOverdriveActive ? 'Overdrive' : 'Focus'} · ArachnoForge`;
-  else if (timer.status === 'BREAK') title = `☕ ${formatClock(timer.remainingSeconds)} Pausa · ArachnoForge`;
+  else if (timer.status === 'BREAK') title = `● ${formatClock(timer.remainingSeconds)} Pausa · ArachnoForge`;
   else if (timer.status === 'PAUSED')
     title = `⏸ ${formatClock(timer.remainingSeconds)} ${timer.blockMode === 'BREAK' ? 'Pausa sospesa' : 'In pausa'} · ArachnoForge`;
   else if (timer.awaitingDebrief) title = `✓ Sessione da salvare · ArachnoForge`;

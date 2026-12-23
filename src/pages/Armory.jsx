@@ -152,7 +152,7 @@ function SummaryTile({ icon, iconTone, label, value, hint, active, onClick }) {
         {label}
       </p>
       <p className="mt-1.5 text-xl font-bold text-white ds-num">{value}</p>
-      {hint && <p className="text-[11px] text-slate-500 mt-0.5 truncate">{hint}</p>}
+      {hint && <p className="text-[11px] text-slate-500 mt-0.5 line-clamp-2 leading-snug">{hint}</p>}
     </button>
   );
 }
@@ -349,13 +349,13 @@ export default function Armory() {
           iconTone="text-secondary"
           label="Blueprints"
           value={`${blueprintScritti} / ${blueprintNodes.length}`}
-          hint="formulari scritti sugli argomenti chiusi"
+          hint="formulari sugli argomenti chiusi"
           active={activeTab === 'blueprints'}
           onClick={() => setActiveTab('blueprints')}
         />
       </div>
 
-      <div className="flex items-center gap-1 border-b border-line overflow-x-auto af-scroll" role="tablist" aria-label="Sezioni della Suit Lab" onKeyDown={onTabsKeyDown}>
+      <div className="af-tab-strip" role="tablist" aria-label="Sezioni della Suit Lab" onKeyDown={onTabsKeyDown}>
         {ARMORY_TABS.map((tab) => {
           const active = activeTab === tab.id;
           return (
@@ -368,13 +368,14 @@ export default function Armory() {
               aria-controls={`armory-tabpanel-${tab.id}`}
               tabIndex={active ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium transition-colors border-b-2 -mb-px shrink-0 whitespace-nowrap ${
-                active ? 'text-white border-primary' : 'text-slate-400 border-transparent hover:text-slate-200'
+              className={`relative flex items-center gap-2 px-3.5 py-2.5 text-sm font-medium transition-colors shrink-0 whitespace-nowrap ${
+                active ? 'text-white' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               <Icon name={tab.icon} className={`w-4 h-4 ${active ? 'text-primary' : ''}`} />
               {tab.label}
               {tab.id === 'skilltree' && techTokens > 0 && <span className="w-1.5 h-1.5 rounded-full bg-accent" title="Hai Tech Token da spendere" />}
+              {active && <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-primary" aria-hidden="true" />}
             </button>
           );
         })}

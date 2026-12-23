@@ -43,6 +43,7 @@
   --af-radius-card: 14px;
   --af-radius-control: 10px;
 
+  accent-color: rgb(var(--af-refuel-rgb));
   color-scheme: dark;
 }
 
@@ -186,33 +187,47 @@ input[type='time'] {
 }
 
 /* ------------------------------------------------------------------ *
- * Scrollbar
+ * Scrollbar (Modern Web Guidance: standard scrollbar-color + fallback)
  * ------------------------------------------------------------------ */
-.af-scroll::-webkit-scrollbar,
-.af-viewport::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-.af-scroll::-webkit-scrollbar-track,
-.af-viewport::-webkit-scrollbar-track {
-  background: transparent;
-}
-.af-scroll::-webkit-scrollbar-thumb,
-.af-viewport::-webkit-scrollbar-thumb {
-  background: rgb(255 255 255 / 0.08);
-  border-radius: 999px;
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
-.af-scroll::-webkit-scrollbar-thumb:hover,
-.af-viewport::-webkit-scrollbar-thumb:hover {
-  background: rgb(255 255 255 / 0.16);
-  border: 3px solid transparent;
-  background-clip: content-box;
-}
 .af-scroll,
 .af-viewport {
   scrollbar-width: thin;
-  scrollbar-color: rgb(255 255 255 / 0.1) transparent;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+@supports not (scrollbar-color: auto) {
+  .af-scroll,
+  .af-viewport {
+    scrollbar-width: auto;
+  }
+  .af-scroll::-webkit-scrollbar,
+  .af-viewport::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  .af-scroll::-webkit-scrollbar-track,
+  .af-viewport::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .af-scroll::-webkit-scrollbar-thumb,
+  .af-viewport::-webkit-scrollbar-thumb {
+    background: rgb(255 255 255 / 0.1);
+    border-radius: 999px;
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+  .af-scroll::-webkit-scrollbar-thumb:hover,
+  .af-viewport::-webkit-scrollbar-thumb:hover {
+    background: rgb(255 255 255 / 0.18);
+    border: 3px solid transparent;
+    background-clip: content-box;
+  }
+}
+
+.af-scroll-hidden {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.af-scroll-hidden::-webkit-scrollbar {
+  display: none;
 }
 

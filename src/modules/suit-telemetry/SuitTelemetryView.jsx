@@ -5,6 +5,7 @@ import { formatHoursMinutes } from '../../utils/dateUtils.js';
 import { CARD, CARD_ALERT, BTN_PRIMARY, BTN_GHOST, INPUT, LABEL, BADGE } from '../../utils/designSystem.js';
 import { useKarenBrain } from '../../context/KarenBrainContext.jsx';
 import { useArachnoForge } from '../../context/ArachnoForgeContext.jsx';
+import { useAuthContext } from '../../context/AuthContext.jsx';
 import PageHeader from '../../components/PageHeader.jsx';
 import { formatInt } from '../../utils/format.js';
 
@@ -84,7 +85,7 @@ function ReadinessGauge({ score, band, pending = false, unknown = false }) {
   return (
     <div className="relative w-44 h-44 sm:w-48 sm:h-48 flex items-center justify-center shrink-0">
       <svg className="w-full h-full -rotate-90" viewBox="0 0 200 200" aria-hidden="true">
-        <circle cx="100" cy="100" r={radius} fill="none" stroke="rgb(255 255 255 / 0.08)" strokeWidth="12" />
+        <circle cx="100" cy="100" r={radius} fill="none" className="af-timer-track" strokeWidth="12" />
         <circle
           cx="100"
           cy="100"
@@ -281,6 +282,7 @@ export default function SuitTelemetryView() {
   } = useKarenBrain();
   // V42 — ogni rigenerazione porta il piano di oggi (vedi planContext.js).
   const { derived } = useArachnoForge();
+  const { signOut } = useAuthContext();
   const planContextRef = useRef(null);
   planContextRef.current = derived.karenPlanContext;
 
@@ -413,6 +415,12 @@ export default function SuitTelemetryView() {
             variant="radar"
             title="Serve un account"
             subtitle="La telemetria arriva dall'iPhone al tuo account Nexus: in Modalità Ospite tutto resta su questo browser e Karen non riceve i dati biometrici. Accedi o registrati dal Nexus Gate."
+            action={
+              <button type="button" onClick={() => signOut()} className={`${BTN_PRIMARY} mt-1`}>
+                <Icon name="arrowRight" className="w-4 h-4" />
+                Vai al Nexus Gate (Accedi)
+              </button>
+            }
           />
         </div>
       </div>

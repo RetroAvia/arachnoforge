@@ -31,31 +31,34 @@
     background-image: linear-gradient(180deg, rgb(var(--af-attack-rgb) / 0.045), transparent 55%);
   }
   .ds-card-interactive {
-    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s ease, box-shadow 0.16s ease;
+    transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease;
   }
   .ds-card-interactive:hover {
     border-color: var(--af-line-strong);
     background-color: rgb(var(--af-panel-2-rgb));
+    transform: translateY(-1px);
     box-shadow:
-      0 1px 0 0 rgb(255 255 255 / 0.06) inset,
-      0 16px 38px -20px rgb(0 0 0 / 0.9);
+      0 1px 0 0 rgb(255 255 255 / 0.07) inset,
+      0 18px 40px -20px rgb(0 0 0 / 0.92);
   }
 
-  /* Hero card Stark-Web OS V45: elevazione superiore e bordo ottico bicolore sul lato alto. */
+  /* Hero card Stark-Web OS V53: elevazione superiore, bordo ottico bicolore e transizione morbida. */
   .ds-card-hero {
     position: relative;
     overflow: hidden;
+    contain: layout style;
     padding: 1.125rem;
     background-color: rgb(var(--af-panel-rgb));
     background-image:
-      radial-gradient(480px 180px at 0% 0%, rgb(var(--af-attack-rgb) / 0.085), transparent 72%),
-      radial-gradient(420px 160px at 100% 0%, rgb(var(--af-refuel-rgb) / 0.065), transparent 72%),
-      linear-gradient(180deg, rgb(255 255 255 / 0.032) 0%, transparent 64px);
+      radial-gradient(500px 190px at 0% 0%, rgb(var(--af-attack-rgb) / 0.095), transparent 72%),
+      radial-gradient(440px 170px at 100% 0%, rgb(var(--af-refuel-rgb) / 0.075), transparent 72%),
+      linear-gradient(180deg, rgb(255 255 255 / 0.038) 0%, transparent 72px);
     border: 1px solid var(--af-line-strong);
     border-radius: var(--af-radius-card);
     box-shadow:
-      0 1px 0 0 rgb(255 255 255 / 0.075) inset,
-      0 20px 44px -24px rgb(0 0 0 / 0.92);
+      0 1px 0 0 rgb(255 255 255 / 0.085) inset,
+      0 22px 46px -24px rgb(0 0 0 / 0.92);
+    transition: border-color 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
   }
   @media (min-width: 640px) {
     .ds-card-hero {
@@ -69,24 +72,25 @@
     height: 2px;
     background: linear-gradient(
       90deg,
-      rgb(var(--af-attack-rgb) / 0.72) 0%,
-      rgb(var(--af-refuel-rgb) / 0.65) 55%,
+      rgb(var(--af-attack-rgb) / 0.82) 0%,
+      rgb(var(--af-refuel-rgb) / 0.72) 52%,
       transparent 100%
     );
     pointer-events: none;
   }
 
-  /* Mini-tile bento tattile: leggero e arioso (Calm Precision V46), niente doppio bordo pesante. */
+  /* Mini-tile bento tattile: leggero e arioso (Calm Precision V46), lift sottile in hover. */
   .ds-bento-tile {
     background-color: rgb(var(--af-surface-rgb) / 0.72);
     border: 1px solid rgb(255 255 255 / 0.055);
     border-radius: 12px;
     padding: 0.75rem 0.875rem;
-    transition: border-color 0.15s ease, background-color 0.15s ease;
+    transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
   }
   .ds-bento-tile:hover {
     border-color: var(--af-line-strong);
-    background-color: rgb(var(--af-panel-2-rgb) / 0.85);
+    background-color: rgb(var(--af-panel-2-rgb) / 0.92);
+    box-shadow: 0 1px 0 0 rgb(255 255 255 / 0.05) inset;
   }
 
   /* Pozzetto incassato dentro un pannello: leggero, pulito, senza effetto scatola pesante. */
@@ -103,6 +107,7 @@
     font-weight: 700;
     letter-spacing: -0.024em;
     color: #f4f5f8;
+    text-wrap: balance;
   }
   @media (min-width: 768px) {
     .ds-h1 {
@@ -116,6 +121,7 @@
     font-weight: 650;
     letter-spacing: -0.012em;
     color: #eef0f4;
+    text-wrap: balance;
   }
   @media (min-width: 768px) {
     .ds-h2 {
@@ -134,6 +140,7 @@
     font-size: 0.9375rem;
     line-height: 1.5rem;
     color: var(--af-fg-muted);
+    text-wrap: pretty;
   }
   .ds-num {
     font-variant-numeric: tabular-nums;
@@ -597,6 +604,52 @@
       0 1px 0 0 rgb(255 255 255 / 0.08) inset,
       0 0 0 1px rgb(var(--af-attack-rgb) / 0.22),
       0 6px 18px -10px rgb(var(--af-attack-rgb) / 0.75);
+  }
+
+  /* --- Pillole durata rapida Tactical Timer (V53) -------------------- */
+  .ds-duration-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 1.75rem;
+    padding: 0.1875rem 0.625rem;
+    border-radius: 999px;
+    border: 1px solid var(--af-line);
+    background-color: rgb(var(--af-surface-rgb) / 0.8);
+    color: var(--af-fg-muted);
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 0.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .ds-duration-pill:hover {
+    border-color: var(--af-line-strong);
+    background-color: rgb(var(--af-panel-2-rgb));
+    color: #fff;
+  }
+  .ds-duration-pill-active {
+    border-color: rgb(var(--af-refuel-rgb) / 0.58);
+    background-color: rgb(var(--af-refuel-rgb) / 0.14);
+    color: rgb(var(--af-refuel-rgb));
+    box-shadow: 0 0 0 1px rgb(var(--af-refuel-rgb) / 0.2), 0 6px 16px -10px rgb(var(--af-refuel-rgb) / 0.65);
+  }
+
+  /* --- Tab strip orizzontale pulito (zero scrollbar verticali) ------- */
+  .af-tab-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    border-bottom: 1px solid var(--af-line);
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .af-tab-strip::-webkit-scrollbar {
+    display: none;
   }
 
   /* --- Tasto (scorciatoie) ------------------------------------------- */

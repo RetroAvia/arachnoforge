@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Icon } from './Icons.jsx';
 import { FATIGUE_STAMINA_THRESHOLD, staminaReadinessFactor } from '../utils/xpEngine.js';
 
@@ -24,7 +24,7 @@ const READINESS_META = {
   CRITICO: { label: 'Critico', tone: 'text-primary', bar: 'bg-primary' }
 };
 
-export default function StaminaBar({ stamina, readinessScore = null, readinessBand = null, compact = false }) {
+function StaminaBar({ stamina, readinessScore = null, readinessBand = null, compact = false }) {
   const safeStamina = Math.max(0, Math.min(100, Number(stamina) || 0));
   const fatigued = safeStamina < FATIGUE_STAMINA_THRESHOLD;
   const barColor = fatigued ? 'bg-primary' : safeStamina > 60 ? 'bg-secondary' : 'bg-accent';
@@ -95,3 +95,5 @@ export default function StaminaBar({ stamina, readinessScore = null, readinessBa
     </div>
   );
 }
+
+export default memo(StaminaBar);

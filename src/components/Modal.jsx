@@ -19,6 +19,37 @@ const FOCUSABLE_SELECTOR =
  * ai tasti solo se è in cima.
  */
 const modalStack = [];
+let scrollLockCount = 0;
+let savedMainOverflow = '';
+let savedMainOverscroll = '';
+let savedBodyOverflow = '';
+
+function lockBackgroundScroll() {
+  if (typeof document === 'undefined') return;
+  scrollLockCount += 1;
+  if (scrollLockCount !== 1) return;
+  const main = document.querySelector('main');
+  if (main) {
+    savedMainOverflow = main.style.overflow;
+    savedMainOverscroll = main.style.overscrollBehavior;
+    main.style.overflow = 'hidden';
+    main.style.overscrollBehavior = 'contain';
+  }
+  savedBodyOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
+}
+
+function unlockBackgroundScroll() {
+  if (typeof document === 'undefined') return;
+  scrollLockCount = Math.max(0, scrollLockCount - 1);
+  if (scrollLockCount !== 0) return;
+  const main = document.querySelector('main');
+  if (main) {
+    main.style.overflow = savedMainOverflow;
+    main.style.overscrollBehavior = savedMainOverscroll;
+  }
+  document.body.style.overflow = savedBodyOverflow;
+}
 
 /** Livello in cima: priorità più alta, a parità il più recente. Il
  * dialogo di conflitto Cloud (priorità alta, z-[95]) resta in cima anche
@@ -81,9 +112,11 @@ export function useOverlayLayer({ open, onClose, panelRef, initialFocusRef, prio
     const token = { priority };
     tokenRef.current = token;
     modalStack.push(token);
+    lockBackgroundScroll();
     return () => {
       const i = modalStack.indexOf(token);
       if (i >= 0) modalStack.splice(i, 1);
+      unlockBackgroundScroll();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);

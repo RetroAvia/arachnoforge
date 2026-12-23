@@ -18,6 +18,8 @@ import CloseDayModal from '../components/mission/CloseDayModal.jsx';
 import ManualSessionModal from '../components/ManualSessionModal.jsx';
 import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
 import StreakCard from '../components/mission/StreakCard.jsx';
+import DailyPatrolCard from '../components/mission/DailyPatrolCard.jsx';
+import DailyProtocolsCard from '../components/mission/DailyProtocolsCard.jsx';
 import AppelloEsitoCard from '../components/mission/AppelloEsitoCard.jsx';
 import { WORK_MODE, WORK_MODE_META, suggestedWorkMode } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
@@ -30,7 +32,6 @@ import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { resolveLiveStudyFocus } from '../utils/studyFocusLive.js';
 import { liveTopicSecondsMap, mergeTopicSeconds, formatTopicElapsed } from '../utils/multiTopicSession.js';
 import { computeFocusStaminaCost, DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
-import { QUEST_DIFFICULTY_META } from '../utils/dailyPatrol.js';
 import { computeTodaySequence, tomorrowPlanDraft } from '../utils/nowTarget.js';
 import { evaluateLateNightGuard } from '../utils/lateNightGuard.js';
 import { ESITO_APPELLO, nextAppelloAfter } from '../utils/appelli.js';
@@ -67,6 +68,7 @@ export default function MissionControl() {
   const [topicQueueFilter, setTopicQueueFilter] = useState('');
   const [liveAddTopicOpen, setLiveAddTopicOpen] = useState(false);
   const [manualWorkModeOverride, setManualWorkModeOverride] = useState(null);
+  const [quickDurationMin, setQuickDurationMin] = useState(null);
   const [lateNightDismissed, setLateNightDismissed] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
@@ -267,6 +269,16 @@ export default function MissionControl() {
 
   const effectiveWorkMode = manualWorkModeOverride || autoWorkMode;
   const effectiveBlockMinutes = effectiveWorkMode === WORK_MODE.RIPASSO ? calibratedReviewMinutes : effectiveFocusMinutes;
+  const displayedBlockMinutes = quickDurationMin ?? effectiveBlockMinutes;
+  const quickDurationPresets = useMemo(() => {
+    const base = [15, 25, 45, 60];
+    const def = Math.round(Number(effectiveBlockMinutes) || 25);
+    if (!base.includes(def)) base.push(def);
+    return base.sort((a, b) => a - b);
+  }, [effectiveBlockMinutes]);
+  useEffect(() => {
+    setQuickDurationMin(null);
+  }, [effectiveWorkMode]);
   // V40.3 — minuti che verrebbero salvati chiudendo adesso: quelli già in
   // sospeso più i minuti interi del blocco in corso.
   // V41 — solo un blocco di FOCUS: una pausa sospesa è PAUSED anche lei.
@@ -277,7 +289,7 @@ export default function MissionControl() {
   const staminaCapacityHours = Number(derived.calibration?.hoursPerDay) > 0 ? Number(derived.calibration.hoursPerDay) : 4.5;
   const staminaReadiness = karenBriefingToday && karen.readinessKnown && Number.isFinite(Number(readinessScore)) ? Number(readinessScore) : null;
   const previewStaminaCost = computeFocusStaminaCost(
-    effectiveBlockMinutes,
+    displayedBlockMinutes,
     previewDifficulty,
     derived.skillEffects.staminaCostMultiplier,
     derived.isMaxCarnageActive,
@@ -301,7 +313,7 @@ export default function MissionControl() {
         const isFrozen = derived.karenQuotaByMateriaId.get(m.id)?.status === 'CONGELATA';
         return {
           value: m.id,
-          label: isFrozen ? `🧊 ${m.nome} (${m.cfu} CFU) · Congelata` : `${m.nome} (${m.cfu} CFU)`
+          label: isFrozen ? `${m.nome} (${m.cfu} CFU) · Congelata` : `${m.nome} (${m.cfu} CFU)`
         };
       })
     ],
@@ -376,7 +388,11 @@ export default function MissionControl() {
     partenzaInAttesaRef.current = null;
     if (extra?.pianoIeri) actions.markTomorrowPlanStarted();
     const resolvedIntent = intento || effectiveWorkMode;
-    const forcedMinutes = extra?.minuti || (resolvedIntent === WORK_MODE.RIPASSO ? calibratedReviewMinutes : null);
+    const forcedMinutes =
+      extra?.minuti ||
+      quickDurationMin ||
+      (resolvedIntent === WORK_MODE.RIPASSO ? calibratedReviewMinutes : null);
+    setQuickDurationMin(null);
     const opts = {
       ...(forcedMinutes ? { minutes: forcedMinutes } : {}),
       ...(selectedTopicQueue.length > 0 ? { topicQueue: selectedTopicQueue } : {})
@@ -388,7 +404,7 @@ export default function MissionControl() {
       resolvedIntent,
       Object.keys(opts).length > 0 ? opts : null
     );
-  }, [timer, selectedMateriaId, selectedSfidaId, selectedTopicQueue, actions, effectiveWorkMode, calibratedReviewMinutes]);
+  }, [timer, selectedMateriaId, selectedSfidaId, selectedTopicQueue, actions, effectiveWorkMode, calibratedReviewMinutes, quickDurationMin]);
 
   // V35.0 — guardia "sessione non salvata": `timer.awaitingDebrief` è ora
   // derivato direttamente dall'hook (mai una copia locale che si perde a
@@ -397,13 +413,14 @@ export default function MissionControl() {
   // Si chiede conferma esplicita invece di permetterlo senza preavviso.
   const handleStartFocus = useCallback(() => {
     intentoInAttesaRef.current = effectiveWorkMode;
-    partenzaInAttesaRef.current = effectiveWorkMode === WORK_MODE.RIPASSO ? { minuti: calibratedReviewMinutes } : null;
+    const forcedMin = quickDurationMin || (effectiveWorkMode === WORK_MODE.RIPASSO ? calibratedReviewMinutes : null);
+    partenzaInAttesaRef.current = forcedMin ? { minuti: forcedMin } : null;
     if (timer.awaitingDebrief) {
       setConfirmRestartOpen(true);
       return;
     }
     doStartFocus();
-  }, [timer.awaitingDebrief, doStartFocus, effectiveWorkMode, calibratedReviewMinutes]);
+  }, [timer.awaitingDebrief, doStartFocus, effectiveWorkMode, calibratedReviewMinutes, quickDurationMin]);
 
   const confirmRestartFocus = useCallback(() => {
     setConfirmRestartOpen(false);
@@ -742,6 +759,13 @@ export default function MissionControl() {
     actions.applyQuickQuest(questId);
   }, [actions]);
 
+  const handleOpenQuestModal = useCallback(() => setQuestModalOpen(true), []);
+  const handleSyncGcalNow = useCallback(() => gcalSync?.syncNow({ silent: false }), [gcalSync]);
+  const completedProtocolIds = useMemo(
+    () => (Array.isArray(state.profile.dailyProtocolsCompletedToday) ? state.profile.dailyProtocolsCompletedToday : []),
+    [state.profile.dailyProtocolsCompletedToday]
+  );
+
   const activeMateria = useMemo(
     () => materie.find((m) => m.id === timer.activeFocusMateriaId) || null,
     [materie, timer.activeFocusMateriaId]
@@ -904,6 +928,16 @@ export default function MissionControl() {
     if (timer.isOverdriveActive) activeSkillChips.push(`Overdrive x${eff.overdriveMultiplier.toFixed(2)}`);
   }
 
+  const todayXp = useMemo(
+    () =>
+      (Array.isArray(state.starLog) ? state.starLog : [])
+        .filter((e) => e && e.type === 'FOCUS_MINUTES' && e.dateKey === todayKey)
+        .reduce((sum, e) => sum + (Number(e.xp) || 0), 0),
+    [state.starLog, todayKey]
+  );
+  const questsDone = useMemo(() => dailyQuests.filter((q) => q.isCompleted).length, [dailyQuests]);
+  const oggiLabel = useMemo(() => new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }), []);
+
   if (sensoryZero) {
     // V39 — portal su document.body e z-[60] come le modali: la conferma
     // "Blood Pact" (anch'essa in un portal, montata dopo) compare SOPRA
@@ -934,7 +968,7 @@ export default function MissionControl() {
         </p>
         <p className={`relative text-[4rem] sm:text-[6rem] md:text-[8rem] leading-none font-mono font-semibold ds-num ${ringColor}`}>
           {timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief
-            ? formatClock(Math.round((Number(effectiveBlockMinutes) || 25) * 60))
+            ? formatClock(Math.round((Number(displayedBlockMinutes) || 25) * 60))
             : formatClock(timer.remainingSeconds)}
         </p>
         {activeMateria && timer.status !== TIMER_STATUS.IDLE && (
@@ -981,11 +1015,6 @@ export default function MissionControl() {
   }
 
   const idle = timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief;
-  const todayXp = (Array.isArray(state.starLog) ? state.starLog : [])
-    .filter((e) => e && e.type === 'FOCUS_MINUTES' && e.dateKey === getDateKey())
-    .reduce((sum, e) => sum + (Number(e.xp) || 0), 0);
-  const questsDone = dailyQuests.filter((q) => q.isCompleted).length;
-  const oggiLabel = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
 
   const timerCard = (
     <div
@@ -1072,7 +1101,7 @@ export default function MissionControl() {
         </svg>
         <div className="absolute flex flex-col items-center">
           <p className="text-[44px] sm:text-5xl font-mono font-semibold ds-num text-white leading-none">
-            {idle ? formatClock(Math.round((Number(effectiveBlockMinutes) || 25) * 60)) : formatClock(timer.remainingSeconds)}
+            {idle ? formatClock(Math.round((Number(displayedBlockMinutes) || 25) * 60)) : formatClock(timer.remainingSeconds)}
           </p>
           <p className="text-xs font-semibold text-slate-400 mt-3 uppercase tracking-[0.12em]">
             {timer.status === TIMER_STATUS.FOCUS && (timer.isOverdriveActive ? 'Overdrive' : 'Focus')}
@@ -1219,29 +1248,47 @@ export default function MissionControl() {
               );
             })}
           </div>
+          <div className="flex items-center justify-center gap-1.5 flex-wrap" role="group" aria-label="Durata rapida">
+            {quickDurationPresets.map((mins) => {
+              const isSelected = displayedBlockMinutes === mins;
+              const isDefault = Math.round(Number(effectiveBlockMinutes) || 25) === mins;
+              return (
+                <button
+                  key={mins}
+                  type="button"
+                  aria-pressed={isSelected}
+                  onClick={() => setQuickDurationMin(isDefault ? null : quickDurationMin === mins ? null : mins)}
+                  className={`ds-duration-pill ${isSelected ? 'ds-duration-pill-active' : ''}`}
+                  title={isDefault ? `Durata predefinita (${mins} min)` : `Imposta blocco rapido da ${mins} min`}
+                >
+                  {mins}′
+                </button>
+              );
+            })}
+          </div>
           <button type="button" onClick={handleStartFocus} className={`w-full ${BTN_PRIMARY}`}>
             <Icon name="play" className="w-4 h-4" />
-            {effectiveWorkMode === WORK_MODE.RIPASSO ? `Avvia Ripasso · ${effectiveBlockMinutes} min` : `Avvia Focus · ${effectiveBlockMinutes} min`}
+            {effectiveWorkMode === WORK_MODE.RIPASSO ? `Avvia Ripasso · ${displayedBlockMinutes} min` : `Avvia Focus · ${displayedBlockMinutes} min`}
             <span className="opacity-75 font-medium">· −{previewStaminaCost} Stamina</span>
           </button>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={() => setManualModalOpen(true)}
-              className="ds-btn ds-btn-ghost ds-btn-sm !text-xs justify-center"
+              className="ds-btn ds-btn-ghost ds-btn-sm !px-2 !text-[12px] !gap-1.5 justify-center whitespace-nowrap"
               title="Registra a posteriori una sessione sui libri o senza timer"
             >
               <Icon name="clock" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span className="truncate">Sessione manuale</span>
+              <span>Sessione manuale</span>
             </button>
             <button
               type="button"
               onClick={() => setBridgeModalOpen(true)}
-              className="ds-btn ds-btn-ghost ds-btn-sm !text-xs justify-center"
+              className="ds-btn ds-btn-ghost ds-btn-sm !px-2 !text-[12px] !gap-1.5 justify-center whitespace-nowrap"
               title="Esporta Dossier accademico per Claude/ChatGPT/Gemini o analizza con BYOK"
             >
               <Icon name="sparkles" className="w-3.5 h-3.5 text-secondary shrink-0" />
-              <span className="truncate">Intelligence Bridge</span>
+              <span>Bridge AI</span>
             </button>
           </div>
           {selectedSfida && (
@@ -1455,7 +1502,7 @@ export default function MissionControl() {
         tomorrowCount={(derived.googleCalendarTomorrowEvents || []).length}
         deductionHours={derived.planToday?.calendarDeductionHours || 0}
         syncing={gcalSync?.syncing}
-        onSyncNow={() => gcalSync?.syncNow({ silent: false })}
+        onSyncNow={handleSyncGcalNow}
         canSync={storageMode === 'cloud'}
       />
 
@@ -1771,69 +1818,24 @@ export default function MissionControl() {
           )}
 
           {/* Daily Patrol — sempre in vista: la gamification resta in primo piano. */}
-          <div className={CARD}>
-            <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
-              <div className="flex items-center gap-3">
-                <span className="ds-icon-tile text-secondary">
-                  <Icon name="flag" className="w-[18px] h-[18px]" />
-                </span>
-                <div>
-                  <p className="ds-eyebrow">Daily Patrol</p>
-                  <h2 className="ds-h2">Missioni di oggi</h2>
-                </div>
-              </div>
-              <span className="flex items-center gap-2">
-                <span className={questsDone === dailyQuests.length && questsDone > 0 ? BADGE.green : BADGE.slate}>
-                  {questsDone}/{dailyQuests.length} completate
-                </span>
-                {state.profile.dailyPatrolsCompleted > 0 && (
-                  <span className="hidden sm:inline text-xs text-slate-500 ds-num">{formatInt(state.profile.dailyPatrolsCompleted)} a vita</span>
-                )}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              {dailyQuests.map((q) => {
-                const diffMeta = QUEST_DIFFICULTY_META[q.difficulty] || QUEST_DIFFICULTY_META.EASY;
-                const pct = Math.min(100, Math.round((q.currentProgress / Math.max(1, q.targetAmount)) * 100));
-                const celebrating = celebratingIds.has(q.id);
-                return (
-                  <div
-                    key={q.id}
-                    className={`relative rounded-xl border p-3.5 flex flex-col gap-3 ${
-                      q.isCompleted ? 'border-emerald-400/30 bg-emerald-400/[0.05]' : 'border-line bg-surface'
-                    } ${celebrating ? 'af-quest-pop' : ''}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${q.isCompleted ? 'border-emerald-400/40 text-emerald-300' : `${diffMeta.border} ${diffMeta.color}`}`}>
-                        <Icon name={q.isCompleted ? 'check' : q.icon} className="w-4 h-4" />
-                      </span>
-                      <span className={q.isCompleted ? BADGE.green : BADGE.amber}>+{q.xpReward} XP</span>
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-100 leading-snug">{q.title}</p>
-                      <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">{q.description}</p>
-                    </div>
-                    <div className="mt-auto">
-                      <div className="ds-progress relative">
-                        <span
-                          className={`${q.isCompleted ? 'bg-emerald-400 af-quest-bar-complete relative' : diffMeta.solid || 'bg-secondary'}`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                      <p className="flex items-center justify-between text-[11px] text-slate-500 mt-1.5 ds-num">
-                        <span className={diffMeta.color}>{diffMeta.label}</span>
-                        <span>
-                          {Math.min(q.currentProgress, q.targetAmount)}/{q.targetAmount}
-                        </span>
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          <DailyPatrolCard
+            dailyQuests={dailyQuests}
+            questsDone={questsDone}
+            celebratingIds={celebratingIds}
+            dailyPatrolsCompleted={state.profile.dailyPatrolsCompleted || 0}
+          />
 
-          <DoomsdayClock nextExam={derived.nextExam} trajectory={derived.trajectory} />
+          {/* Griglia bilanciata 2 colonne: elimina il vuoto verticale sotto Doomsday Clock. */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+            <DoomsdayClock nextExam={derived.nextExam} trajectory={derived.trajectory} />
+            <StreakCard
+              streak={derived.streak}
+              profile={state.profile}
+              todayKey={todayKey}
+              carnageActive={derived.isMaxCarnageActive}
+              onActivateCarnage={actions.activateMaxCarnage}
+            />
+          </div>
         </div>
 
         <div className="xl:col-span-5 space-y-6 min-w-0">
@@ -1849,68 +1851,15 @@ export default function MissionControl() {
             />
           </div>
 
-          {/* V42 — serie di studio con i riposi, e la carica del simbionte. */}
-          <StreakCard
-            streak={derived.streak}
-            profile={state.profile}
-            todayKey={todayKey}
-            carnageActive={derived.isMaxCarnageActive}
-            onActivateCarnage={actions.activateMaxCarnage}
+          <DailyProtocolsCard
+            quickQuests={state.quickQuests}
+            completedTodayIds={completedProtocolIds}
+            onTrigger={handleQuickQuest}
+            onAddOpen={handleOpenQuestModal}
+            onDeleteTarget={setDeleteQuestTarget}
           />
 
           <WebSlingChest />
-
-          <div className={CARD}>
-            <div className="flex items-center justify-between mb-3.5">
-              <div className="flex items-center gap-3">
-                <span className="ds-icon-tile text-secondary">
-                  <Icon name="bolt" className="w-[18px] h-[18px]" />
-                </span>
-                <div>
-                  <p className="ds-eyebrow">Ricarica Stamina</p>
-                  <h2 className="ds-h2">Daily Protocols</h2>
-                </div>
-              </div>
-              <button type="button" onClick={() => setQuestModalOpen(true)} className="ds-icon-btn" aria-label="Aggiungi Daily Protocol" title="Aggiungi un protocollo">
-                <Icon name="plus" className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="space-y-2">
-              {(Array.isArray(state.quickQuests) ? state.quickQuests : []).map((q) => {
-                const usedToday = (Array.isArray(state.profile.dailyProtocolsCompletedToday) ? state.profile.dailyProtocolsCompletedToday : []).includes(q.id);
-                return (
-                  <div key={q.id} className="group flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleQuickQuest(q.id, usedToday)}
-                      disabled={usedToday}
-                      aria-disabled={usedToday}
-                      className="flex-1 min-w-0 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-line bg-surface px-3.5 py-2.5 text-sm hover:border-secondary/40 hover:bg-panel-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:border-line disabled:hover:bg-surface"
-                    >
-                      <span className="flex items-center gap-2.5 min-w-0 flex-1 basis-[150px]">
-                        <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${usedToday ? 'border-emerald-400 bg-emerald-400/20 text-emerald-300' : 'border-slate-600'}`}>
-                          {usedToday && <Icon name="check" className="w-3 h-3" strokeWidth={2.4} />}
-                        </span>
-                        <span className={`text-left min-w-0 leading-snug ${usedToday ? 'text-slate-400 line-through decoration-slate-600' : 'text-slate-200'}`}>{q.nome}</span>
-                      </span>
-                      <span className="flex items-center gap-2 shrink-0 text-xs font-semibold ds-num">
-                        <span className="text-secondary">+{q.staminaReward} Stamina</span>
-                        {q.xpReward > 0 && <span className="text-accent">+{q.xpReward} XP</span>}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteQuestTarget(q)}
-                      className="ds-icon-btn opacity-60 group-hover:opacity-100 hover:!text-primary"
-                      aria-label={`Elimina protocollo ${q.nome}`}
-                    >
-                      <Icon name="trash" className="w-4 h-4" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
       </div>
 

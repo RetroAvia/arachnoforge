@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { memo, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from './Icons.jsx';
 import { CARD, BTN_PRIMARY, BADGE } from '../utils/designSystem.js';
@@ -49,7 +49,7 @@ function useParticleBurst(active, count = 16) {
  * poi torna a mostrare il countdown per il giorno successivo — One-Day
  * Lock rigido, un solo riscatto reale al giorno (guardia lato Context).
  */
-export default function WebSlingChest() {
+function WebSlingChest() {
   const { derived, actions, audio } = useArachnoForge();
   const [phase, setPhase] = useState(PHASE.IDLE);
   const [reward, setReward] = useState(null);
@@ -212,6 +212,8 @@ export default function WebSlingChest() {
     </div>
   );
 }
+
+export default memo(WebSlingChest);
 
 /** Glifo del forziere — SVG inline puro (nessun asset esterno), a tema Spider-Man (ragnatela incisa sul coperchio). */
 function ChestGlyph({ tone = 'text-accent', open = false, locked = false }) {

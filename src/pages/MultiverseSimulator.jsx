@@ -62,7 +62,7 @@ function StatCard({ icon, iconTone, label, value, suffix, valueTone = 'text-whit
       </p>
       <p className={`mt-2 text-4xl font-bold tracking-tight ds-num ${valueTone}`}>
         {value}
-        {suffix && <span className="text-lg font-semibold text-slate-500 ml-1.5">{suffix}</span>}
+        {suffix && <span className="text-lg font-semibold text-slate-500 ml-1.5 ds-num">{suffix}</span>}
       </p>
       {hint && <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">{hint}</p>}
       {children}
@@ -124,8 +124,8 @@ function GradeHistoryChart({ history }) {
         const y = H - PAD_B - ((v - Y_MIN) / (Y_MAX - Y_MIN)) * (H - PAD_T - PAD_B);
         return (
           <g key={v}>
-            <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-            <text x={4} y={y + 4} fontSize="11" fill="rgba(148,163,184,0.75)">
+            <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--af-line)" strokeWidth="1" />
+            <text x={4} y={y + 4} fontSize="11" fill="var(--af-fg-subtle)">
               {v}
             </text>
           </g>
@@ -153,12 +153,12 @@ function GradeHistoryChart({ history }) {
         </circle>
       ))}
       {first && (
-        <text x={PAD_L} y={H - 10} fontSize="11" fill="rgba(148,163,184,0.75)">
+        <text x={PAD_L} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)">
           {first.senzaData ? 'senza data' : formatDateOnlyHuman(first.dateKey)}
         </text>
       )}
       {last && history.length > 1 && (
-        <text x={W - PAD_R} y={H - 10} fontSize="11" fill="rgba(148,163,184,0.75)" textAnchor="end">
+        <text x={W - PAD_R} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)" textAnchor="end">
           {last.senzaData ? 'oggi' : formatDateOnlyHuman(last.dateKey)}
         </text>
       )}
@@ -220,7 +220,7 @@ function GraduationForecastCard({ forecast }) {
             <div className="flex items-center gap-2 mt-1.5 flex-wrap">
               <span className={conf.badge}>{conf.label}</span>
               <span className="text-xs text-slate-500">
-                {forecast.metodo === 'CARRIERA' ? 'dal tuo ritmo di carriera' : 'dal carico di studio residuo'}
+                {forecast.metodo === 'CARRIERA' ? '· dal tuo ritmo di carriera' : '· dal carico di studio residuo'}
               </span>
             </div>
           </div>
@@ -456,6 +456,12 @@ export default function MultiverseSimulator() {
               compact
               title="Nessuno storico ancora"
               subtitle="Ogni esame superato con il voto aggiunge un punto: qui vedrai come si muove la media nel tempo."
+              action={
+                <button type="button" onClick={() => goTo(ROUTES.QUADRANT_HUB)} className="ds-btn ds-btn-ghost ds-btn-sm mt-1">
+                  <Icon name="web" className="w-3.5 h-3.5" />
+                  Apri The Web-Matrix
+                </button>
+              }
             />
           ) : (
             <div key={gradeHistory.length} className="af-chart-reveal">

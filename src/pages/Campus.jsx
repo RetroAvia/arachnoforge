@@ -199,7 +199,7 @@ function PhaseCard({ snap, onSetOverride }) {
                 <Icon name={o.icon} className={`w-4 h-4 shrink-0 ${attivo ? 'text-secondary' : 'text-slate-500'}`} />
                 <span className="min-w-0">
                   <span className={`block text-sm font-medium ${attivo ? 'text-white' : 'text-slate-300'}`}>{o.label}</span>
-                  <span className="block text-[11px] text-slate-500 truncate">{o.hint}</span>
+                  <span className="block text-[11px] text-slate-500 leading-snug">{o.hint}</span>
                 </span>
               </button>
             );

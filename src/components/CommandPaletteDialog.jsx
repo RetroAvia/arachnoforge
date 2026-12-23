@@ -15,7 +15,7 @@ function normalize(s) {
 
 const SHORTCUTS = [
   { keys: [shortcutLabel('K')], label: 'Apri la palette comandi' },
-  { keys: ['Alt', '0…9'], label: 'Vai alle sezioni della barra laterale (Alt+0: Web-Swing Route)' },
+  { keys: ['Alt', '1…0'], label: 'Vai alle sezioni della barra laterale in ordine (Alt+0: Settings)' },
   { keys: ['?'], label: 'Mostra queste scorciatoie' },
   { keys: ['Spazio'], label: 'Timer: avvia, metti in pausa, riprendi (Stark-Web Terminal)' },
   { keys: ['Esc'], label: 'Sensory Zero on/off (Stark-Web Terminal)' },

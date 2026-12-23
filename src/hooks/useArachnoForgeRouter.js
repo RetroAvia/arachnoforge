@@ -24,13 +24,49 @@ const VALID_ROUTES = new Set(Object.values(ROUTES));
 const DEFAULT_ROUTE = ROUTES.MISSION_CONTROL;
 
 /**
+ * Alias amichevoli per deep-link veloci (#/route, #/settings, #/matrix...).
+ * Gli hash sconosciuti continuano a ricadere su DEFAULT_ROUTE.
+ */
+export const ROUTE_ALIASES = {
+  home: ROUTES.MISSION_CONTROL,
+  terminal: ROUTES.MISSION_CONTROL,
+  mission: ROUTES.MISSION_CONTROL,
+  matrix: ROUTES.QUADRANT_HUB,
+  'web-matrix': ROUTES.QUADRANT_HUB,
+  materie: ROUTES.QUADRANT_HUB,
+  route: ROUTES.PIANO,
+  piano: ROUTES.PIANO,
+  plan: ROUTES.PIANO,
+  'web-swing-route': ROUTES.PIANO,
+  university: ROUTES.CAMPUS,
+  lezioni: ROUTES.CAMPUS,
+  simulator: ROUTES.BOSS_FIGHT,
+  'sinister-six': ROUTES.BOSS_FIGHT,
+  archives: ROUTES.STAR_LOG,
+  log: ROUTES.STAR_LOG,
+  storico: ROUTES.STAR_LOG,
+  trophies: ROUTES.ARMORY,
+  shop: ROUTES.ARMORY,
+  'suit-lab': ROUTES.ARMORY,
+  multiverse: ROUTES.MULTIVERSE_SIMULATOR,
+  gpa: ROUTES.MULTIVERSE_SIMULATOR,
+  telemetry: ROUTES.SUIT_TELEMETRY,
+  readiness: ROUTES.SUIT_TELEMETRY,
+  settings: ROUTES.CORE_CONFIG,
+  config: ROUTES.CORE_CONFIG,
+  impostazioni: ROUTES.CORE_CONFIG
+};
+
+/**
  * Estrae la rotta dall'hash ignorando eventuale query string (?sandbox=1, ecc.)
  * e slash finali. Esportata pura per verifica automatica.
  */
 export function parseHashRoute(hash) {
   const raw = String(hash || '').replace(/^#\/?/, '').trim();
   const route = raw.split('?')[0].replace(/\/+$/, '').trim();
-  return VALID_ROUTES.has(route) ? route : DEFAULT_ROUTE;
+  if (VALID_ROUTES.has(route)) return route;
+  const alias = ROUTE_ALIASES[route.toLowerCase()];
+  return alias || DEFAULT_ROUTE;
 }
 
 function parseHash() {

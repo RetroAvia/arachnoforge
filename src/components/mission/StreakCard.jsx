@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo } from 'react';
 import { Icon } from '../Icons.jsx';
 import { BADGE, BTN_PRIMARY, BTN_SM } from '../../utils/designSystem.js';
 import { plurale } from '../../utils/format.js';
@@ -14,7 +14,7 @@ import { STREAK_DAY_MIN_MINUTES } from '../../utils/streakEngine.js';
  * spezzerebbe. Sotto, Maximum Carnage: le azioni critiche di oggi verso
  * la prossima carica, o il pulsante per attivarla quando vuoi.
  */
-export default function StreakCard({ streak, profile, todayKey, carnageActive = false, onActivateCarnage }) {
+function StreakCard({ streak, profile, todayKey, carnageActive = false, onActivateCarnage }) {
   if (!streak) return null;
   const cariche = Number(profile?.carnageCharges) || 0;
   const azioniOggi = profile?.criticalActionDateKey === todayKey ? Math.min(CRITICAL_ACTION_THRESHOLD, Number(profile?.criticalActionStreak) || 0) : 0;
@@ -22,7 +22,7 @@ export default function StreakCard({ streak, profile, todayKey, carnageActive = 
   const dots = Array.from({ length: streak.riposiSettimana }, (_, i) => i < streak.riposiUsati);
 
   return (
-    <div className="ds-card space-y-4">
+    <div className="ds-card h-full flex flex-col justify-between space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-center gap-3">
           <span className={`ds-icon-tile ${streak.viva && streak.streak > 0 ? 'text-accent' : 'text-slate-500'}`}>
@@ -110,3 +110,5 @@ export default function StreakCard({ streak, profile, todayKey, carnageActive = 
     </div>
   );
 }
+
+export default memo(StreakCard);

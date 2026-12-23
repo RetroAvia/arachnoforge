@@ -42,6 +42,7 @@ function ToastCard({ toast, onDismiss }) {
 
   return (
     <div
+      role={toast.type === 'danger' ? 'alert' : 'status'}
       onMouseEnter={() => clearTimeout(timeoutRef.current)}
       onMouseLeave={() => scheduleDismiss(duration)}
       className="relative w-full sm:w-[360px] overflow-hidden rounded-xl border border-line-strong bg-panel/95 backdrop-blur-xl shadow-pop animate-[toastIn_0.28s_ease-out]"
@@ -89,7 +90,6 @@ export default function CyberToastStack({ toasts, onDismiss }) {
   return (
     <div
       className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-5 sm:bottom-5 z-[90] flex flex-col gap-2 items-stretch sm:items-end pointer-events-none"
-      role="status"
       aria-live="polite"
       aria-atomic="false"
     >

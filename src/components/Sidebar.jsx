@@ -22,14 +22,14 @@ const NAV_ITEMS = [
   { route: ROUTES.MISSION_CONTROL, label: 'Stark-Web Terminal', subtitle: 'Focus & Quota di oggi', icon: 'terminal', key: '1', group: 'studio' },
   { route: ROUTES.QUADRANT_HUB, label: 'The Web-Matrix', subtitle: 'Materie, appunti & FSRS', icon: 'web', key: '2', group: 'studio' },
   // V42 — il piano della sessione, giorno per giorno.
-  { route: ROUTES.PIANO, label: 'Web-Swing Route', subtitle: 'Tabella di marcia', icon: 'trendUp', key: '0', group: 'studio' },
-  { route: ROUTES.CAMPUS, label: 'Empire State University', subtitle: 'Lezioni, appelli & calendario', icon: 'calendar', key: '3', group: 'studio' },
-  { route: ROUTES.BOSS_FIGHT, label: 'Sinister Six Simulator', subtitle: 'Simulazione esame a tempo', icon: 'crosshair', key: '4', group: 'esame' },
-  { route: ROUTES.STAR_LOG, label: 'Daily Bugle Archives', subtitle: 'Storico sessioni & XP', icon: 'newspaper', key: '5', group: 'esame' },
-  { route: ROUTES.ARMORY, label: 'Suit Lab & Trophies', subtitle: 'Traguardi & badge', icon: 'flask', key: '6', group: 'esame' },
-  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Multiverse Simulator', subtitle: 'Proiezioni & what-if', icon: 'multiverse', key: '7', group: 'esame' },
-  { route: ROUTES.SUIT_TELEMETRY, label: 'Suit Telemetry', subtitle: 'Sonno, recupero & readiness', icon: 'heart', key: '8', group: 'sistema' },
-  { route: ROUTES.CORE_CONFIG, label: 'Karen OS Settings', subtitle: 'Cloud, backup & Gemini AI', icon: 'chip', key: '9', group: 'sistema' }
+  { route: ROUTES.PIANO, label: 'Web-Swing Route', subtitle: 'Tabella di marcia', icon: 'trendUp', key: '3', group: 'studio' },
+  { route: ROUTES.CAMPUS, label: 'Empire State University', subtitle: 'Lezioni, appelli & calendario', icon: 'calendar', key: '4', group: 'studio' },
+  { route: ROUTES.BOSS_FIGHT, label: 'Sinister Six Simulator', subtitle: 'Simulazione esame a tempo', icon: 'crosshair', key: '5', group: 'esame' },
+  { route: ROUTES.STAR_LOG, label: 'Daily Bugle Archives', subtitle: 'Storico sessioni & XP', icon: 'newspaper', key: '6', group: 'esame' },
+  { route: ROUTES.ARMORY, label: 'Suit Lab & Trophies', subtitle: 'Traguardi & badge', icon: 'flask', key: '7', group: 'esame' },
+  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Multiverse Simulator', subtitle: 'Proiezioni & what-if', icon: 'multiverse', key: '8', group: 'esame' },
+  { route: ROUTES.SUIT_TELEMETRY, label: 'Suit Telemetry', subtitle: 'Sonno, recupero & readiness', icon: 'heart', key: '9', group: 'sistema' },
+  { route: ROUTES.CORE_CONFIG, label: 'Karen OS Settings', subtitle: 'Cloud, backup & Gemini AI', icon: 'chip', key: '0', group: 'sistema' }
 ];
 
 const NAV_GROUPS = [
@@ -118,26 +118,48 @@ function SidebarTimerPill({ currentPage, navigate, materie, compact = false, onN
     );
   }
 
+  const canToggleRun = timer.status === 'FOCUS' || timer.status === 'BREAK' || timer.status === 'PAUSED';
+  const handleToggleRun = (e) => {
+    e.stopPropagation();
+    if (isPaused) timer.resume();
+    else timer.pause();
+  };
+
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      className={`mx-3 mt-2 w-[calc(100%-1.5rem)] rounded-xl border px-3 py-2 flex items-center gap-2.5 text-left transition-all hover:brightness-110 ${borderClass}`}
-      title="Torna al Tactical Timer"
+    <div
+      className={`mx-3 mt-2 w-[calc(100%-1.5rem)] rounded-xl border flex items-center gap-1.5 pr-1.5 transition-all ${borderClass}`}
     >
-      <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
-      <span className="min-w-0 flex-1">
-        <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] leading-none">
-          {isDone ? 'Da salvare' : isBreak ? 'Pausa' : isPaused ? 'In pausa' : timer.isOverdriveActive ? 'Overdrive' : 'Focus live'}
+      <button
+        type="button"
+        onClick={handleClick}
+        className="flex-1 min-w-0 px-3 py-2 flex items-center gap-2.5 text-left hover:brightness-110 transition-opacity"
+        title="Torna al Tactical Timer"
+      >
+        <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[11px] font-semibold uppercase tracking-[0.08em] leading-none">
+            {isDone ? 'Da salvare' : isBreak ? 'Pausa' : isPaused ? 'In pausa' : timer.isOverdriveActive ? 'Overdrive' : 'Focus live'}
+          </span>
+          <span className="block text-xs text-slate-300 truncate mt-1">
+            {activeNode?.nome || activeMat?.nome || 'Focus generico'}
+          </span>
         </span>
-        <span className="block text-xs text-slate-300 truncate mt-1">
-          {activeNode?.nome || activeMat?.nome || 'Focus generico'}
+        <span className="font-mono text-sm font-bold ds-num shrink-0">
+          {isDone ? `${timer.pendingFocusMinutes}′` : formatClock(timer.remainingSeconds)}
         </span>
-      </span>
-      <span className="font-mono text-sm font-bold ds-num shrink-0">
-        {isDone ? `${timer.pendingFocusMinutes}′` : formatClock(timer.remainingSeconds)}
-      </span>
-    </button>
+      </button>
+      {canToggleRun && (
+        <button
+          type="button"
+          onClick={handleToggleRun}
+          className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-200 hover:bg-white/10 transition-colors"
+          aria-label={isPaused ? 'Riprendi timer' : 'Metti in pausa timer'}
+          title={isPaused ? 'Riprendi' : 'Pausa'}
+        >
+          <Icon name={isPaused ? 'play' : 'pause'} className="w-3.5 h-3.5" />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -374,7 +396,7 @@ export default function Sidebar({ currentPage, navigate }) {
         aria-hidden={!docked && !mobileOpen ? true : undefined}
       >
         {/* 1. Marchio */}
-        <div className="flex items-center justify-between gap-2 px-5 pt-5 pb-4">
+        <div className="flex items-center justify-between gap-2 px-5 pt-4 pb-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-[rgb(var(--af-attack-solid-rgb))] flex items-center justify-center text-white shadow-primary-glow shrink-0">
               <Icon name="web" className="w-[18px] h-[18px]" strokeWidth={1.9} />
@@ -395,7 +417,7 @@ export default function Sidebar({ currentPage, navigate }) {
         </div>
 
         {/* Ricerca rapida / palette comandi */}
-        <div className="px-3 pb-3">
+        <div className="px-3 pb-2.5">
           <button
             type="button"
             onClick={() => {
@@ -440,7 +462,7 @@ export default function Sidebar({ currentPage, navigate }) {
         )}
 
         {/* 3. Navigazione raggruppata */}
-        <nav className="flex-1 min-h-0 overflow-y-auto af-scroll px-3 pt-3 pb-3 space-y-3.5" aria-label="Sezioni">
+        <nav className="flex-1 min-h-0 overflow-y-auto af-scroll px-3 pt-2.5 pb-2 space-y-2.5" aria-label="Sezioni">
           {NAV_GROUPS.map((grp) => {
             const items = NAV_ITEMS.filter((it) => it.group === grp.id);
             return (

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { memo, useState, useEffect } from 'react';
 import { Icon } from './Icons.jsx';
 import { formatCountdown, formatDateOnlyHuman, msUntilDateOnlyMidnight } from '../utils/dateUtils.js';
 import { CARD, CARD_ALERT } from '../utils/designSystem.js';
@@ -15,7 +15,7 @@ const TRAJECTORY_META = {
   RED: { label: 'Collisione imminente', badge: 'ds-badge ds-badge-red', num: 'text-primary' }
 };
 
-export default function DoomsdayClock({ nextExam, trajectory }) {
+function DoomsdayClock({ nextExam, trajectory }) {
   const [, forceTick] = useState(0);
 
   useEffect(() => {
@@ -28,7 +28,7 @@ export default function DoomsdayClock({ nextExam, trajectory }) {
 
   if (!nextExam) {
     return (
-      <div className={`${CARD} flex items-center gap-3`}>
+      <div className={`${CARD} h-full flex items-center gap-3`}>
         <span className="ds-icon-tile text-slate-400">
           <Icon name="target" className="w-[18px] h-[18px]" />
         </span>
@@ -45,7 +45,7 @@ export default function DoomsdayClock({ nextExam, trajectory }) {
   const wrapperClass = trajectory === 'RED' ? CARD_ALERT : CARD;
 
   return (
-    <div className={wrapperClass}>
+    <div className={`${wrapperClass} h-full flex flex-col justify-between`}>
       <div className="flex items-start justify-between gap-3 mb-4 flex-wrap">
         <div className="flex items-center gap-3 min-w-0">
           <span className={`ds-icon-tile ${trajectory === 'RED' ? 'text-primary' : 'text-slate-300'}`}>
@@ -80,3 +80,5 @@ export default function DoomsdayClock({ nextExam, trajectory }) {
     </div>
   );
 }
+
+export default memo(DoomsdayClock);

@@ -215,9 +215,6 @@ export default function SessionPlan() {
         subtitle="Il percorso fino agli esami, giorno per giorno: quando iniziare, quando chiudere gli appunti, quando ripassare."
         actions={
           <>
-            <HeaderStat icon="clock" label="in media al giorno" value={formatHoursMinutes(Number(derived.calibration?.hoursPerDay) || 0)} tone="text-secondary" />
-            <HeaderStat icon="layers" label="di lavoro" value={formatHoursMinutes(oreTotali)} tone="text-slate-100" />
-            <HeaderStat icon="flag" label="esami" value={String(conData.length)} tone="text-accent" />
             <button
               type="button"
               aria-pressed={derived.recoveryDayActive}
@@ -253,11 +250,35 @@ export default function SessionPlan() {
             )}
           </>
         }
+        stats={
+          <>
+            <HeaderStat icon="clock" label="in media al giorno" value={formatHoursMinutes(Number(derived.calibration?.hoursPerDay) || 0)} tone="text-secondary" />
+            <HeaderStat icon="layers" label="di lavoro" value={formatHoursMinutes(oreTotali)} tone="text-slate-100" />
+            <HeaderStat icon="flag" label="esami" value={String(conData.length)} tone="text-accent" />
+          </>
+        }
       />
 
       {quotas.length === 0 ? (
         <div className={CARD}>
-          <EmptyState variant="radar" title="Nessuna materia in piano" subtitle="Aggiungi le materie nel Web-Matrix, con i loro appelli: il percorso si costruisce da solo." />
+          <EmptyState
+            variant="radar"
+            title="Nessuna materia in piano"
+            subtitle="Aggiungi le materie nel Web-Matrix, con i loro appelli: il percorso si costruisce da solo."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  goTo(ROUTES.QUADRANT_HUB);
+                  requestIntent(INTENT.WEBMATRIX_NEW_MATERIA);
+                }}
+                className="ds-btn ds-btn-primary mt-1"
+              >
+                <Icon name="plus" className="w-4 h-4" />
+                Aggiungi una materia nel Web-Matrix
+              </button>
+            }
+          />
         </div>
       ) : (
         <>

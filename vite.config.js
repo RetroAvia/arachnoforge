@@ -44,9 +44,35 @@ export default defineConfig({
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom'],
-          'vendor-supabase': ['@supabase/supabase-js']
+        manualChunks(id) {
+          const normalized = id.replace(/\\/g, '/');
+          if (normalized.includes('/node_modules/')) {
+            if (
+              normalized.includes('/node_modules/react/') ||
+              normalized.includes('/node_modules/react-dom/') ||
+              normalized.includes('/node_modules/scheduler/')
+            ) {
+              return 'vendor-react';
+            }
+            if (normalized.includes('/node_modules/@supabase/')) {
+              return 'vendor-supabase';
+            }
+          }
+          if (
+            normalized.includes('/src/utils/studyPlanner.js') ||
+            normalized.includes('/src/utils/sintesiEngine.js') ||
+            normalized.includes('/src/utils/campusEngine.js') ||
+            normalized.includes('/src/utils/calibration.js') ||
+            normalized.includes('/src/utils/ankiBridge.js') ||
+            normalized.includes('/src/utils/googleCalendar.js') ||
+            normalized.includes('/src/utils/dossierPatch.js') ||
+            normalized.includes('/src/data/vanvitelliCourseMap.js') ||
+            normalized.includes('/src/data/trophies.js') ||
+            normalized.includes('/src/data/defaultSchema.js')
+          ) {
+            return 'af-engines';
+          }
+          return undefined;
         }
       }
     }
