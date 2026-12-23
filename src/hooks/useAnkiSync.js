@@ -9,7 +9,8 @@ import {
   pingAnkiConnect,
   fetchAnkiLiveSnapshot,
   pushAnkiSnapshotToCloud,
-  fetchAnkiSnapshotFromCloud
+  fetchAnkiSnapshotFromCloud,
+  syncAnkiWeb
 } from '../services/ankiClient.js';
 import {
   aggregateAnkiReviewsForImport,
@@ -28,6 +29,7 @@ export function useAnkiSync({
   pushToast
 }) {
   const [syncing, setSyncing] = useState(false);
+  const [syncingWeb, setSyncingWeb] = useState(false);
   const [connectionMode, setConnectionMode] = useState('offline'); // 'live' | 'cloud' | 'offline'
   const [ankiVersion, setAnkiVersion] = useState(null);
   const [lastError, setLastError] = useState(null);
@@ -101,7 +103,10 @@ export function useAnkiSync({
           setAnkiVersion(ping.version);
           setConnectionMode('live');
           setLastError(null);
-          const snap = await fetchAnkiLiveSnapshot(cfg.ankiconnectUrl, { daysDaily: 14 });
+          const snap = await fetchAnkiLiveSnapshot(cfg.ankiconnectUrl, {
+            daysDaily: 14,
+            prevDeckTelemetry: s?.anki?.deckTelemetry || []
+          });
           const syncedAt = new Date().toISOString();
           actionsRef.current.saveAnkiTelemetry({
             deckTelemetry: snap.deckTelemetry,
@@ -207,12 +212,32 @@ export function useAnkiSync({
     };
   }, [cloudReady, syncNow]);
 
+  const syncAnkiWebNow = useCallback(async () => {
+    const cfg = stateRef.current?.settings?.anki || DEFAULT_ANKI_SETTINGS;
+    if (!cfg.enabled || syncingWeb) return { ok: false, skipped: true };
+    setSyncingWeb(true);
+    try {
+      await syncAnkiWeb(cfg.ankiconnectUrl);
+      await syncNow({ interactive: false });
+      pushToast('AnkiWeb sincronizzato con Anki Desktop.', 'success');
+      return { ok: true };
+    } catch (err) {
+      const msg = err?.message || 'Impossibile avviare il sync AnkiWeb.';
+      pushToast(`Sync AnkiWeb non riuscito: ${msg}`, 'danger');
+      return { ok: false, error: msg };
+    } finally {
+      setSyncingWeb(false);
+    }
+  }, [syncingWeb, syncNow, pushToast]);
+
   return {
     syncing,
+    syncingWeb,
     connectionMode,
     ankiVersion,
     lastError,
     syncNow,
+    syncAnkiWebNow,
     testConnection
   };
 }

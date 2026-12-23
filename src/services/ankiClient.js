@@ -7,7 +7,8 @@ import { supabase, SUPABASE_CONFIGURED } from '../utils/supabaseClient.js';
 import {
   DEFAULT_ANKI_CONNECT_URL,
   normalizeDeckTelemetryRow,
-  normalizeDailyReviewRow
+  normalizeDailyReviewRow,
+  convertLatexToAnkiMathJax
 } from '../utils/ankiBridge.js';
 
 const DEFAULT_TIMEOUT_MS = 2500;
@@ -63,7 +64,10 @@ function toLocalDateKey(ms) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
-export async function fetchAnkiLiveSnapshot(url = DEFAULT_ANKI_CONNECT_URL, { daysDaily = 14 } = {}) {
+export async function fetchAnkiLiveSnapshot(
+  url = DEFAULT_ANKI_CONNECT_URL,
+  { daysDaily = 14, prevDeckTelemetry = [] } = {}
+) {
   const names = await invokeAnki(url, 'deckNames', {}, 3500);
   const deckNames = Array.isArray(names) ? names.filter((n) => n && n !== 'Default') : [];
   if (deckNames.length === 0) {
@@ -75,6 +79,14 @@ export async function fetchAnkiLiveSnapshot(url = DEFAULT_ANKI_CONNECT_URL, { da
   for (const val of Object.values(statsMap)) {
     if (val && typeof val === 'object' && val.name) statsByName.set(val.name, val);
   }
+
+  const todayKey = toLocalDateKey(Date.now());
+  const prevEarliestByDeck = new Map();
+  (Array.isArray(prevDeckTelemetry) ? prevDeckTelemetry : []).forEach((row) => {
+    if (row?.deckName && row?.earliestDueDate && row.earliestDueDate >= todayKey) {
+      prevEarliestByDeck.set(row.deckName, row.earliestDueDate);
+    }
+  });
 
   const cutoffMs = Date.now() - daysDaily * 86400 * 1000;
   const deckTelemetry = [];
@@ -109,13 +121,25 @@ export async function fetchAnkiLiveSnapshot(url = DEFAULT_ANKI_CONNECT_URL, { da
     }
   }
 
-  // `cardReviews` restituisce tuple [id, usn, ease, ivl, lastIvl, factor, time, type]
-  for (const deckName of deckNames) {
-    let rev14 = 0;
-    let ms14 = 0;
-    let ok14 = 0;
-    try {
-      const revs = (await invokeAnki(url, 'cardReviews', { deck: deckName, startID: cutoffMs }, 3500)) || [];
+  // `cardReviews` parallelizzato in batch da 8 per ridurre latenza su 40+ mazzi
+  const batchSize = 8;
+  for (let i = 0; i < deckNames.length; i += batchSize) {
+    const batch = deckNames.slice(i, i + batchSize);
+    const batchResults = await Promise.all(
+      batch.map(async (deckName) => {
+        try {
+          const revs = (await invokeAnki(url, 'cardReviews', { deck: deckName, startID: cutoffMs }, 3500)) || [];
+          return { deckName, revs };
+        } catch {
+          return { deckName, revs: [] };
+        }
+      })
+    );
+
+    for (const { deckName, revs } of batchResults) {
+      let rev14 = 0;
+      let ms14 = 0;
+      let ok14 = 0;
       for (const r of revs) {
         if (!Array.isArray(r) || r.length < 7) continue;
         const rid = Number(r[0]) || 0;
@@ -139,27 +163,29 @@ export async function fetchAnkiLiveSnapshot(url = DEFAULT_ANKI_CONNECT_URL, { da
         else if (ease >= 3) bucket.goodOrEasyCount += 1;
         if (rid > bucket.maxRevlogId) bucket.maxRevlogId = rid;
       }
-    } catch {
-      /* AnkiConnect può non supportare cardReviews su versioni molto vecchie */
-    }
 
-    const st = statsByName.get(deckName) || {};
-    const fsrs = fsrsByDeck.get(deckName) || { total: 0, hard: 0, sSum: 0, sCnt: 0, dSum: 0, dCnt: 0 };
-    const row = normalizeDeckTelemetryRow({
-      deckName,
-      totalCards: st.total_in_deck ?? fsrs.total,
-      dueToday: st.review_count ?? 0,
-      learningCards: st.learn_count ?? 0,
-      newCards: st.new_count ?? 0,
-      reviewCards: st.review_count ?? 0,
-      hardCards: fsrs.hard,
-      avgStability: fsrs.sCnt > 0 ? Math.round((fsrs.sSum / fsrs.sCnt) * 100) / 100 : null,
-      avgDifficulty: fsrs.dCnt > 0 ? Math.round((fsrs.dSum / fsrs.dCnt) * 100) / 100 : null,
-      retention14d: rev14 > 0 ? Math.round((ok14 / rev14) * 10000) / 100 : null,
-      reviews14d: rev14,
-      minutes14d: Math.round((ms14 / 60000) * 10) / 10
-    });
-    if (row) deckTelemetry.push(row);
+      const st = statsByName.get(deckName) || {};
+      const fsrs = fsrsByDeck.get(deckName) || { total: 0, hard: 0, sSum: 0, sCnt: 0, dSum: 0, dCnt: 0 };
+      const dueCount = st.review_count ?? 0;
+      const learnCount = st.learn_count ?? 0;
+      const earliestDueDate = dueCount > 0 || learnCount > 0 ? todayKey : prevEarliestByDeck.get(deckName) || null;
+      const row = normalizeDeckTelemetryRow({
+        deckName,
+        totalCards: st.total_in_deck ?? fsrs.total,
+        dueToday: dueCount,
+        learningCards: learnCount,
+        newCards: st.new_count ?? 0,
+        reviewCards: dueCount,
+        hardCards: fsrs.hard,
+        avgStability: fsrs.sCnt > 0 ? Math.round((fsrs.sSum / fsrs.sCnt) * 100) / 100 : null,
+        avgDifficulty: fsrs.dCnt > 0 ? Math.round((fsrs.dSum / fsrs.dCnt) * 100) / 100 : null,
+        retention14d: rev14 > 0 ? Math.round((ok14 / rev14) * 10000) / 100 : null,
+        reviews14d: rev14,
+        minutes14d: Math.round((ms14 / 60000) * 10) / 10,
+        earliestDueDate
+      });
+      if (row) deckTelemetry.push(row);
+    }
   }
 
   const dailyReviews = Array.from(dailyAcc.values()).map((b) =>
@@ -201,6 +227,61 @@ export async function answerAnkiCard(url, ease) {
 
 export async function syncAnkiWeb(url) {
   return invokeAnki(url, 'sync', {}, 15000);
+}
+
+/**
+ * Crea una nuova nota direttamente su Anki Desktop (rileva automaticamente
+ * i nomi campo localizzati IT/EN, es. Fronte/Retro oppure Front/Back).
+ */
+export async function addAnkiNote(
+  url = DEFAULT_ANKI_CONNECT_URL,
+  { deckName, front, back, tags = ['arachnoforge'] } = {}
+) {
+  const cleanDeck = String(deckName || '').trim();
+  const cleanFront = String(front || '').trim();
+  const cleanBack = String(back || '').trim();
+  if (!cleanDeck) throw new Error('Seleziona un mazzo Anki.');
+  if (!cleanFront || !cleanBack) throw new Error('Compila sia il Fronte sia il Retro.');
+
+  const models = (await invokeAnki(url, 'modelNames', {}, 3000)) || [];
+  const preferred = ['Base', 'Basic', 'Basic (and reversed card)', 'Base (e carta inversa)'];
+  const modelName = preferred.find((m) => models.includes(m)) || models[0];
+  if (!modelName) throw new Error('Nessun tipo di nota disponibile su Anki.');
+
+  const fieldNames = (await invokeAnki(url, 'modelFieldNames', { modelName }, 3000)) || [];
+  if (!Array.isArray(fieldNames) || fieldNames.length < 2) {
+    throw new Error(`Il modello "${modelName}" non ha almeno 2 campi (Fronte/Retro).`);
+  }
+
+  const cleanTags = Array.from(
+    new Set(
+      (Array.isArray(tags) ? tags : [])
+        .map((t) => String(t || '').trim().replace(/\s+/g, '_'))
+        .filter(Boolean)
+    )
+  ).slice(0, 10);
+
+  const noteId = await invokeAnki(
+    url,
+    'addNote',
+    {
+      note: {
+        deckName: cleanDeck,
+        modelName,
+        fields: {
+          [fieldNames[0]]: convertLatexToAnkiMathJax(cleanFront),
+          [fieldNames[1]]: convertLatexToAnkiMathJax(cleanBack)
+        },
+        options: {
+          allowDuplicate: false,
+          duplicateScope: 'deck'
+        },
+        tags: cleanTags
+      }
+    },
+    5000
+  );
+  return { ok: true, noteId, modelName, deckName: cleanDeck };
 }
 
 function guessImageMime(filename) {

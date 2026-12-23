@@ -32,6 +32,7 @@ import { nodeWorkBreakdown } from './sintesiEngine.js';
 import { parentIdsSet, isContainerBoss } from './skillTree.js';
 import { nodeRetrievability, retrievabilityAt } from './spiderSense.js';
 import { haProvaScritta, formatoMeta } from './appelli.js';
+import { computeMateriaAnkiMemory } from './ankiBridge.js';
 
 export const WEIGHTS = {
   coverage: 0.4,
@@ -144,9 +145,14 @@ export function computePractice(materia, todayKey = todayDateOnlyKey()) {
  * @param {object} materia una voce di `state.materie` (con la data di pianificazione)
  * @param {object|null} _radar (non più usato: la memoria si calcola dai nodi)
  * @param {object|null} calibration pacchetto di utils/calibration.js
- * @param {{planQuota?:object|null, todayKey?:string}} [opts] la "quota" del planner globale
+ * @param {{planQuota?:object|null, todayKey?:string, ankiTelemetry?:Array|null}} [opts] la "quota" del planner globale
  */
-export function computeExamReadiness(materia, _radar = null, calibration = null, { planQuota = null, todayKey = todayDateOnlyKey() } = {}) {
+export function computeExamReadiness(
+  materia,
+  _radar = null,
+  calibration = null,
+  { planQuota = null, todayKey = todayDateOnlyKey(), ankiTelemetry = null } = {}
+) {
   const sfide = Array.isArray(materia?.sfide) ? materia.sfide.filter(Boolean) : [];
   // Stesso `todayKey` di memoria e pratica: un solo "oggi" per tutto il verdetto.
   const rawDays = materia?.examDate ? daysBetweenDateKeys(todayKey, materia.examDate) : null;
@@ -201,9 +207,23 @@ export function computeExamReadiness(materia, _radar = null, calibration = null,
     memEsameSomma += w * (re ?? r);
     if (r < 0.7) deboli += 1;
   });
-  const hasMemory = memPeso > 0;
-  const memory = hasMemory ? clamp01(memSomma / memPeso) : null;
-  const memoryAtExam = hasMemory ? clamp01(memEsameSomma / memPeso) : null;
+  let hasMemory = memPeso > 0;
+  let memory = hasMemory ? clamp01(memSomma / memPeso) : null;
+  let memoryAtExam = hasMemory ? clamp01(memEsameSomma / memPeso) : null;
+
+  // V52 — Blend onesto con la telemetria FSRS reale di Anki se disponibile
+  const ankiMem =
+    Array.isArray(ankiTelemetry) && ankiTelemetry.length > 0
+      ? computeMateriaAnkiMemory(materia, ankiTelemetry)
+      : null;
+  if (hasMemory && ankiMem?.ankiMemoryScore != null && ankiMem.reviews14d > 0) {
+    const wAnki = ankiMem.reviews14d >= 15 ? 0.45 : 0.3;
+    memory = clamp01((1 - wAnki) * memory + wAnki * ankiMem.ankiMemoryScore);
+  } else if (!hasMemory && ankiMem?.ankiMemoryScore != null && ankiMem.reviews14d >= 5) {
+    hasMemory = true;
+    memory = ankiMem.ankiMemoryScore;
+    memoryAtExam = ankiMem.ankiMemoryScore;
+  }
 
   // --- Pratica -------------------------------------------------------------
   const practiceData = computePractice(materia, todayKey);
@@ -308,6 +328,7 @@ export function computeExamReadiness(materia, _radar = null, calibration = null,
     },
     gates,
     memoryAtExam,
+    ankiMemory: ankiMem && ankiMem.hasData ? ankiMem : null,
     practiceData,
     dataScaduta,
     remainingHours: oreDaStudiare,

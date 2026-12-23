@@ -572,3 +572,304 @@ export function sanitizeAnkiCardHtml(rawHtml) {
   html = html.replace(/\[sound:[^\]]+\]/gi, '');
   return html.trim();
 }
+
+function clamp01(v) {
+  return Math.max(0, Math.min(1, v));
+}
+
+function escapeHtmlLite(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+/**
+ * Converte formule LaTeX standard ($...$ / $$...$$) nella sintassi MathJax
+ * nativa di Anki (\(...\) / \[...\]), lasciando intatti \ (...\) e valute ($5).
+ */
+export function convertLatexToAnkiMathJax(text) {
+  if (!text || typeof text !== 'string') return '';
+  let out = escapeHtmlLite(text.replace(/\r\n/g, '\n'));
+  const tokens = [];
+  const stash = (value) => {
+    const idx = tokens.length;
+    tokens.push(value);
+    return `@@AF_MATH_${idx}@@`;
+  };
+
+  // Preserva \[...\] e \(...\) già presenti
+  out = out.replace(/\\\[([\s\S]+?)\\\]/g, (m) => stash(m));
+  out = out.replace(/\\\(([\s\S]+?)\\\)/g, (m) => stash(m));
+
+  // Converte $$...$$ -> \[...\]
+  out = out.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => stash(`\\[${expr.trim()}\\]`));
+
+  // Converte $...$ inline (evita \$ escaped e semplici valute tipo $5 o $10.50)
+  out = out.replace(/(?<!\\)\$(?!\s)([^$\n]+?)(?<!\s)(?<!\\)\$/g, (match, expr) => {
+    const trimmed = expr.trim();
+    if (!trimmed) return match;
+    if (/^\d+(?:[.,]\d+)?$/.test(trimmed)) return match;
+    return stash(`\\(${trimmed}\\)`);
+  });
+
+  out = out.replace(/\\\$/g, '$');
+  out = out.replace(/\n/g, '<br>');
+  // Ripristina i blocchi MathJax (dentro le formule i \n diventano spazi singoli se necessario)
+  out = out.replace(/@@AF_MATH_(\d+)@@/g, (_, idx) => tokens[Number(idx)] ?? '');
+  return out.trim();
+}
+
+function collectDecksForMateria(materia, deckTelemetry, { autoMatchFallback = true } = {}) {
+  const rows = Array.isArray(deckTelemetry) ? deckTelemetry : [];
+  if (!materia || rows.length === 0) return { deckNames: [], bySfida: new Map() };
+  const allDeckNames = rows.map((r) => r?.deckName).filter(Boolean);
+  const byName = new Map(rows.filter((r) => r?.deckName).map((r) => [r.deckName, r]));
+  const sfide = Array.isArray(materia.sfide) ? materia.sfide.filter(Boolean) : [];
+  const parentIds = new Set(sfide.map((s) => s.parentId).filter(Boolean));
+  const used = new Set();
+  const bySfida = new Map();
+
+  for (const s of sfide) {
+    const isContainer = parentIds.has(s.id);
+    const explicit = sanitizeSfidaAnkiDecks(s.ankiDecks).filter((d) => byName.has(d));
+    let matched = explicit;
+    if (matched.length === 0 && !isContainer && autoMatchFallback) {
+      matched = suggestAnkiDecksForSfida(materia, s, allDeckNames, { minScore: 0.72, limit: 3 }).filter((d) =>
+        byName.has(d)
+      );
+    }
+    if (matched.length > 0) {
+      bySfida.set(s.id, matched);
+      matched.forEach((d) => used.add(d));
+    }
+  }
+  return { deckNames: Array.from(used), bySfida };
+}
+
+/**
+ * Calcola il carico di ripassi Anki dovuti oggi (in carte, minuti e ore)
+ * stimando i secondi medi per carta dai revlog degli ultimi 14 giorni.
+ */
+export function computeAnkiDueLoad(
+  materie,
+  deckTelemetry,
+  { maxMinutes = 75, defaultSecPerCard = 30, autoMatchFallback = true } = {}
+) {
+  const rows = (Array.isArray(deckTelemetry) ? deckTelemetry : []).map(normalizeDeckTelemetryRow).filter(Boolean);
+  const empty = {
+    dueCards: 0,
+    learningCards: 0,
+    hardCards: 0,
+    estimatedMinutes: 0,
+    estimatedHours: 0,
+    secPerCard: defaultSecPerCard,
+    perMateria: new Map()
+  };
+  if (rows.length === 0) return empty;
+
+  let totalRev14 = 0;
+  let totalMin14 = 0;
+  rows.forEach((r) => {
+    totalRev14 += r.reviews14d || 0;
+    totalMin14 += r.minutes14d || 0;
+  });
+  const secPerCard =
+    totalRev14 >= 10 && totalMin14 > 0
+      ? Math.max(12, Math.min(90, Math.round((totalMin14 * 60) / totalRev14)))
+      : defaultSecPerCard;
+
+  const byName = new Map(rows.map((r) => [r.deckName, r]));
+  const globalSeen = new Set();
+  const perMateria = new Map();
+  let dueCards = 0;
+  let learningCards = 0;
+  let hardCards = 0;
+
+  const activeMaterie = (Array.isArray(materie) ? materie : []).filter((m) => m && !m.examPassed);
+  for (const m of activeMaterie) {
+    const { deckNames } = collectDecksForMateria(m, rows, { autoMatchFallback });
+    if (deckNames.length === 0) continue;
+    let mDue = 0;
+    let mLearn = 0;
+    let mHard = 0;
+    for (const dName of deckNames) {
+      const r = byName.get(dName);
+      if (!r) continue;
+      mDue += r.dueToday || 0;
+      mLearn += r.learningCards || 0;
+      mHard += r.hardCards || 0;
+      if (!globalSeen.has(dName)) {
+        globalSeen.add(dName);
+        dueCards += r.dueToday || 0;
+        learningCards += r.learningCards || 0;
+        hardCards += r.hardCards || 0;
+      }
+    }
+    const mEstMin =
+      mDue + mLearn > 0 ? Math.min(maxMinutes, Math.round(((mDue + mLearn * 0.6) * secPerCard) / 60)) : 0;
+    perMateria.set(m.id, {
+      dueCards: mDue,
+      learningCards: mLearn,
+      hardCards: mHard,
+      estimatedMinutes: mEstMin,
+      deckCount: deckNames.length
+    });
+  }
+
+  // Fallback se nessuna materia ha match ma ci sono comunque carte in scadenza
+  if (globalSeen.size === 0) {
+    for (const r of rows) {
+      dueCards += r.dueToday || 0;
+      learningCards += r.learningCards || 0;
+      hardCards += r.hardCards || 0;
+    }
+  }
+
+  const estimatedMinutes =
+    dueCards + learningCards > 0
+      ? Math.min(maxMinutes, Math.round(((dueCards + learningCards * 0.6) * secPerCard) / 60))
+      : 0;
+  const estimatedHours = Math.round((estimatedMinutes / 60) * 100) / 100;
+
+  return {
+    dueCards,
+    learningCards,
+    hardCards,
+    estimatedMinutes,
+    estimatedHours,
+    secPerCard,
+    perMateria
+  };
+}
+
+/**
+ * Aggrega la memoria FSRS reale di Anki per una singola materia ed evidenzia
+ * eventuali nodi segnati COMPLETED su ArachnoForge ma deboli su Anki.
+ */
+export function computeMateriaAnkiMemory(materia, deckTelemetry, { autoMatchFallback = true } = {}) {
+  const rows = (Array.isArray(deckTelemetry) ? deckTelemetry : []).map(normalizeDeckTelemetryRow).filter(Boolean);
+  const empty = {
+    hasData: false,
+    linkedDeckCount: 0,
+    totalCards: 0,
+    dueToday: 0,
+    learningCards: 0,
+    hardCards: 0,
+    reviews14d: 0,
+    retention14d: null,
+    avgStability: null,
+    avgDifficulty: null,
+    ankiMemoryScore: null,
+    weakNodes: []
+  };
+  if (!materia || rows.length === 0) return empty;
+
+  const byName = new Map(rows.map((r) => [r.deckName, r]));
+  const { deckNames, bySfida } = collectDecksForMateria(materia, rows, { autoMatchFallback });
+  if (deckNames.length === 0) return empty;
+
+  let totalCards = 0;
+  let dueToday = 0;
+  let learningCards = 0;
+  let hardCards = 0;
+  let reviews14d = 0;
+  let retWeighted = 0;
+  let retWeight = 0;
+  let stabWeighted = 0;
+  let stabWeight = 0;
+  let diffWeighted = 0;
+  let diffWeight = 0;
+
+  for (const dName of deckNames) {
+    const r = byName.get(dName);
+    if (!r) continue;
+    const w = Math.max(1, r.totalCards || 1);
+    totalCards += r.totalCards || 0;
+    dueToday += r.dueToday || 0;
+    learningCards += r.learningCards || 0;
+    hardCards += r.hardCards || 0;
+    if (r.reviews14d > 0 && r.retention14d != null) {
+      reviews14d += r.reviews14d;
+      retWeighted += r.retention14d * r.reviews14d;
+      retWeight += r.reviews14d;
+    }
+    if (r.avgStability != null && r.avgStability > 0) {
+      stabWeighted += r.avgStability * w;
+      stabWeight += w;
+    }
+    if (r.avgDifficulty != null && r.avgDifficulty > 0) {
+      diffWeighted += r.avgDifficulty * w;
+      diffWeight += w;
+    }
+  }
+
+  const retention14d = retWeight > 0 ? Math.round((retWeighted / retWeight) * 10) / 10 : null;
+  const avgStability = stabWeight > 0 ? Math.round((stabWeighted / stabWeight) * 100) / 100 : null;
+  const avgDifficulty = diffWeight > 0 ? Math.round((diffWeighted / diffWeight) * 100) / 100 : null;
+
+  const retNorm = retention14d != null ? clamp01(retention14d / 100) : null;
+  const stabNorm = avgStability != null && avgStability > 0 ? clamp01(1 - Math.exp(-avgStability / 14)) : null;
+
+  let base = null;
+  if (retNorm != null && stabNorm != null) base = 0.7 * retNorm + 0.3 * stabNorm;
+  else if (retNorm != null) base = retNorm;
+  else if (stabNorm != null && totalCards > 0) base = stabNorm;
+
+  if (base != null && totalCards > 0) {
+    const hardRatio = hardCards / totalCards;
+    if (hardRatio > 0.15) {
+      base = clamp01(base - Math.min(0.1, (hardRatio - 0.15) * 0.4));
+    }
+  }
+  const ankiMemoryScore = base != null ? Math.round(base * 1000) / 1000 : null;
+
+  const sfide = Array.isArray(materia.sfide) ? materia.sfide.filter(Boolean) : [];
+  const parentIds = new Set(sfide.map((s) => s.parentId).filter(Boolean));
+  const weakNodes = [];
+  for (const s of sfide) {
+    if (parentIds.has(s.id) || s.status !== 'COMPLETED') continue;
+    const matched = bySfida.get(s.id);
+    if (!matched || matched.length === 0) continue;
+    let nDue = 0;
+    let nHard = 0;
+    let nRev = 0;
+    let nRetWeighted = 0;
+    for (const dName of matched) {
+      const r = byName.get(dName);
+      if (!r) continue;
+      nDue += r.dueToday || 0;
+      nHard += r.hardCards || 0;
+      if (r.reviews14d > 0 && r.retention14d != null) {
+        nRev += r.reviews14d;
+        nRetWeighted += r.retention14d * r.reviews14d;
+      }
+    }
+    const nRet = nRev > 0 ? Math.round((nRetWeighted / nRev) * 10) / 10 : null;
+    if ((nRet != null && nRev >= 5 && nRet < 75) || nHard >= 3 || nDue >= 10) {
+      weakNodes.push({
+        sfidaId: s.id,
+        sfidaNome: s.nome,
+        retention14d: nRet,
+        hardCards: nHard,
+        dueToday: nDue,
+        reviews14d: nRev
+      });
+    }
+  }
+
+  return {
+    hasData: deckNames.length > 0 && (reviews14d > 0 || avgStability != null || dueToday > 0 || learningCards > 0),
+    linkedDeckCount: deckNames.length,
+    totalCards,
+    dueToday,
+    learningCards,
+    hardCards,
+    reviews14d,
+    retention14d,
+    avgStability,
+    avgDifficulty,
+    ankiMemoryScore,
+    weakNodes
+  };
+}

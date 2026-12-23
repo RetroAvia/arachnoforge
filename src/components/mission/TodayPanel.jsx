@@ -313,29 +313,41 @@ export default function TodayPanel({ plan, quotas = [], calibration, monotask = 
             )}
           </div>
 
-          {((rev.total || 0) > 0 || (lessons.riservateOre || 0) > 0) && (
+          {((rev.total || 0) > 0 || (rev.anki?.dueCards || 0) > 0 || (rev.anki?.learningCards || 0) > 0 || (lessons.riservateOre || 0) > 0) && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {(rev.total || 0) > 0 && (
+              {((rev.total || 0) > 0 || (rev.anki?.dueCards || 0) > 0 || (rev.anki?.learningCards || 0) > 0) && (
                 <div className="rounded-xl border border-line bg-surface px-3.5 py-3">
                   <p className="text-sm font-semibold text-emerald-300 flex items-center gap-1.5">
                     <Icon name="radar" className="w-4 h-4" />
                     Ripassi
                   </p>
-                  <div className="mt-2 flex items-center gap-3">
-                    <div className="flex-1">
-                      <ProgressBar done={rev.done || 0} target={Math.max(1, rev.targetCount || 0)} tone="bg-emerald-400/70" />
-                    </div>
-                    <span className="text-xs font-semibold ds-num text-slate-200">
-                      {rev.done || 0}
-                      <span className="text-slate-500 font-normal">/{rev.targetCount || 0}</span>
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 mt-1.5">
-                    circa {formatHoursMinutes(rev.targetHours || 0)}
-                    {rev.rinviati > 0
-                      ? ` · ${plurale(rev.rinviati, 'rinviato', 'rinviati')} ${(rev.rinviatiPerGiorno?.length || 0) > 1 ? `nei prossimi ${rev.rinviatiPerGiorno.length} giorni` : 'a domani'} (giornata piena)`
-                      : ''}
-                  </p>
+                  {(rev.total || 0) > 0 && (
+                    <>
+                      <div className="mt-2 flex items-center gap-3">
+                        <div className="flex-1">
+                          <ProgressBar done={rev.done || 0} target={Math.max(1, rev.targetCount || 0)} tone="bg-emerald-400/70" />
+                        </div>
+                        <span className="text-xs font-semibold ds-num text-slate-200">
+                          {rev.done || 0}
+                          <span className="text-slate-500 font-normal">/{rev.targetCount || 0}</span>
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1.5">
+                        Spider-Sense: circa {formatHoursMinutes(rev.targetHours || 0)}
+                        {rev.rinviati > 0
+                          ? ` · ${plurale(rev.rinviati, 'rinviato', 'rinviati')} ${(rev.rinviatiPerGiorno?.length || 0) > 1 ? `nei prossimi ${rev.rinviatiPerGiorno.length} giorni` : 'a domani'} (giornata piena)`
+                          : ''}
+                      </p>
+                    </>
+                  )}
+                  {rev.anki && (rev.anki.dueCards > 0 || rev.anki.learningCards > 0) && (
+                    <p className="text-[11px] text-secondary mt-1.5 ds-num">
+                      Anki FSRS: {rev.anki.dueCards} da ripassare
+                      {rev.anki.learningCards > 0 ? ` (+${rev.anki.learningCards} learning)` : ''}
+                      {rev.anki.allocatedHours > 0 ? ` · ~${Math.round(rev.anki.allocatedHours * 60)}m nel budget` : ''}
+                      {rev.anki.hardCards > 0 ? ` · ${rev.anki.hardCards} difficili` : ''}
+                    </p>
+                  )}
                 </div>
               )}
               {(lessons.riservateOre || 0) > 0 && (

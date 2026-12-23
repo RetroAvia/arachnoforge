@@ -44,6 +44,8 @@ export function useKarenAutoRouter(materie, options = {}) {
     calendar = null,
     calendarBusyOf = null,
     calendarBusyKey = '',
+    ankiTelemetry = null,
+    ankiTelemetryKey = '',
     doneToday = null,
     doneKey = ''
   } = options;
@@ -67,11 +69,23 @@ export function useKarenAutoRouter(materie, options = {}) {
     : '';
 
   return useMemo(
-    () => computeDailyPlan(materie, { calibration, loadAdjustmentPct, recoveryDay, sintesiLezioni, lessonPhase, calendar, calendarBusyOf, doneToday, todayKey: dayKey }),
+    () =>
+      computeDailyPlan(materie, {
+        calibration,
+        loadAdjustmentPct,
+        recoveryDay,
+        sintesiLezioni,
+        lessonPhase,
+        calendar,
+        calendarBusyOf,
+        ankiTelemetry,
+        doneToday,
+        todayKey: dayKey
+      }),
     // `doneKey`: il fatto di oggi per contenuto (cambia solo quando chiudi
     // una sessione), non per identità della Map ricreata a ogni render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [materie, calibration, loadAdjustmentPct, recoveryDay, sintesiKey, dayKey, lessonPhase, calendar, calendarBusyKey, doneKey]
+    [materie, calibration, loadAdjustmentPct, recoveryDay, sintesiKey, dayKey, lessonPhase, calendar, calendarBusyKey, ankiTelemetryKey, doneKey]
   );
 }
 

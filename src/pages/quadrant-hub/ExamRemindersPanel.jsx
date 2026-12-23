@@ -18,7 +18,8 @@ export default function ExamRemindersPanel({
   onAddReminder,
   onTogglePin,
   onToggleDone,
-  onDeleteReminder
+  onDeleteReminder,
+  onCreateAnkiCard = null
 }) {
   const sfide = useMemo(() => (Array.isArray(materia?.sfide) ? materia.sfide : []), [materia]);
   const checklist = useMemo(() => buildPreExamChecklist(materia), [materia]);
@@ -237,6 +238,17 @@ export default function ExamRemindersPanel({
                     </div>
                   </div>
                   <div className="flex items-center gap-1 shrink-0">
+                    {onCreateAnkiCard && (
+                      <button
+                        type="button"
+                        onClick={() => onCreateAnkiCard(rem, targetNode)}
+                        title="Invia come carta Anki"
+                        aria-label="Invia come carta Anki"
+                        className="ds-icon-btn hover:!text-secondary"
+                      >
+                        <Icon name="layers" className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onTogglePin(rem.sfidaId, rem.id)}

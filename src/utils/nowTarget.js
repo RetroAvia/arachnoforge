@@ -212,6 +212,7 @@ export function computeTodaySequence({
   campus = null,
   karen = null,
   tomorrowPlan = null,
+  recentExerciseMinutesByMateria = null,
   reviewMinutes = 10,
   todayKey = todayDateOnlyKey()
 } = {}) {
@@ -377,12 +378,46 @@ export function computeTodaySequence({
   const restDay = !!t && (t.capacityHours || 0) <= EPS_H && dedup.length === 0;
   const haPiano = !!t && ((t.subjects || []).length > 0 || (rev?.total || 0) > 0);
   const doneForToday = dedup.length === 0 && haPiano && (t.targetHours || 0) > 0;
+
+  // V52 — Nudge pratico per esami scritti vicini con pochi esercizi recenti (< 30 min in 7gg)
+  let practiceNudge = null;
+  if (recentExerciseMinutesByMateria && typeof recentExerciseMinutesByMateria.get === 'function') {
+    for (const p of t?.subjects || []) {
+      const m = byId.get(p.materiaId);
+      if (!m || m.examPassed || !haProvaScritta(m)) continue;
+      if (p.daysRemaining == null || p.daysRemaining > 45) continue;
+      const sfide = Array.isArray(m.sfide) ? m.sfide : [];
+      const hasProgress = sfide.some(
+        (s) => s && (s.status === 'COMPLETED' || (Number(s.focusMinutes) || 0) > 0 || (Number(s.pagineStudiate) || 0) > 0)
+      );
+      if (!hasProgress) continue;
+      const recentMin =
+        Math.round(Number(recentExerciseMinutesByMateria.get(m.id)) || 0) +
+        Math.round((Number(p.doneTodayEserciziHours) || 0) * 60);
+      if (recentMin < 30) {
+        const exNode = pickNode(m, WORK_MODE.ESERCIZI, todayKey) || sfide.find((s) => s && s.status === 'COMPLETED') || null;
+        practiceNudge = {
+          materiaId: m.id,
+          materiaNome: m.nome,
+          sfidaId: exNode?.id || null,
+          sfidaNome: exNode?.nome || null,
+          daysRemaining: p.daysRemaining,
+          recentMinutes7d: recentMin,
+          suggestedMinutes: 30,
+          message: `${m.nome} ha uno scritto fra ${p.daysRemaining} gg ma hai fatto solo ${recentMin} min di esercizi negli ultimi 7 giorni: inserisci un blocco pratico oggi.`
+        };
+        break;
+      }
+    }
+  }
+
   return {
     current: dedup[0] || null,
     next: dedup[1] || null,
     items: dedup,
     doneForToday,
-    restDay
+    restDay,
+    practiceNudge
   };
 }
 

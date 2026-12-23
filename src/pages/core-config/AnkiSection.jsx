@@ -123,6 +123,16 @@ export default function AnkiSection({
               >
                 Testa PC
               </button>
+              <button
+                type="button"
+                onClick={() => ankiSync?.syncAnkiWebNow?.()}
+                disabled={mode !== 'live' || ankiSync?.syncingWeb || !cfg.enabled}
+                title={mode === 'live' ? 'Sincronizza Anki Desktop con AnkiWeb (smartphone/tablet)' : 'Apri Anki Desktop per sincronizzare AnkiWeb'}
+                className={`${BTN_GHOST} ${BTN_SM}`}
+              >
+                <Icon name="cloud" className={`w-3.5 h-3.5 ${ankiSync?.syncingWeb ? 'animate-spin' : ''}`} />
+                {ankiSync?.syncingWeb ? 'AnkiWeb…' : 'Sync AnkiWeb'}
+              </button>
             </div>
           </div>
         </div>

@@ -85,6 +85,7 @@ export default function NodeDetailPanel({
   ankiConnectionMode = 'offline',
   onLinkAnkiDecks = null,
   onOpenAnkiReview = null,
+  onOpenAnkiAddCard = null,
   showCloseButton = true
 }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -514,7 +515,7 @@ export default function NodeDetailPanel({
                     )}
                     {isLive && <span className={BADGE.green}>Live</span>}
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {firstDeck && onOpenAnkiReview && (
                       <button
                         type="button"
@@ -525,6 +526,25 @@ export default function NodeDetailPanel({
                       >
                         <Icon name="play" className="w-3 h-3" />
                         Studia Anki qui
+                      </button>
+                    )}
+                    {onOpenAnkiAddCard && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenAnkiAddCard({
+                            deckName: firstDeck || subjectDecks[0] || '',
+                            front: '',
+                            back: '',
+                            sfidaNome: node.nome,
+                            materiaNome: materia.nome
+                          })
+                        }
+                        title="Crea una nuova carta Anki nel mazzo collegato"
+                        className={`${BTN_GHOST} ${BTN_SM} !text-[11px] !py-1 !px-2`}
+                      >
+                        <Icon name="plus" className="w-3 h-3" />
+                        Carta
                       </button>
                     )}
                     {onLinkAnkiDecks && subjectDecks.length > 0 && (
@@ -918,6 +938,28 @@ export default function NodeDetailPanel({
                       <MathText text={rem.text} />
                     </span>
                     <div className="flex items-center gap-0.5 shrink-0">
+                      {onOpenAnkiAddCard && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const deckList = Array.isArray(ankiState?.deckTelemetry) ? ankiState.deckTelemetry.map((d) => d.deckName) : [];
+                            const linked = sanitizeSfidaAnkiDecks(node.ankiDecks);
+                            const sug = suggestAnkiDecksForSfida(materia, node, deckList);
+                            const subj = listSubjectAnkiDecks(materia, deckList);
+                            onOpenAnkiAddCard({
+                              deckName: linked[0] || sug[0] || subj[0] || '',
+                              front: `${node.nome} — cosa ricordare?`,
+                              back: rem.text,
+                              sfidaNome: node.nome,
+                              materiaNome: materia.nome
+                            });
+                          }}
+                          className="ds-icon-btn !w-7 !h-7 hover:!text-secondary"
+                          title="Crea carta Anki da questo promemoria"
+                        >
+                          <Icon name="layers" className="w-3 h-3" />
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onToggleReminderPin(rem.id)}

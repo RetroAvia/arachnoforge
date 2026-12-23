@@ -32,6 +32,7 @@ import { liveTopicSecondsMap, mergeTopicSeconds, formatTopicElapsed } from '../u
 import { computeFocusStaminaCost, DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
 import { QUEST_DIFFICULTY_META } from '../utils/dailyPatrol.js';
 import { computeTodaySequence, tomorrowPlanDraft } from '../utils/nowTarget.js';
+import { evaluateLateNightGuard } from '../utils/lateNightGuard.js';
 import { ESITO_APPELLO, nextAppelloAfter } from '../utils/appelli.js';
 import { PROTOCOL_MAX_STAMINA, PROTOCOL_MAX_XP, PROTOCOL_STAMINA_DAY_CAP, PROTOCOL_XP_DAY_CAP } from '../state/reducer.js';
 import { formatInt, minutiLabel } from '../utils/format.js';
@@ -66,6 +67,7 @@ export default function MissionControl() {
   const [topicQueueFilter, setTopicQueueFilter] = useState('');
   const [liveAddTopicOpen, setLiveAddTopicOpen] = useState(false);
   const [manualWorkModeOverride, setManualWorkModeOverride] = useState(null);
+  const [lateNightDismissed, setLateNightDismissed] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
@@ -425,12 +427,28 @@ export default function MissionControl() {
         campus: derived.campus,
         karen: liveStudyFocus,
         tomorrowPlan: derived.tomorrowPlanToday,
+        recentExerciseMinutesByMateria: derived.recentExerciseMinutesByMateria,
         reviewMinutes: derived.calibration?.reviewMinutes,
         todayKey
       }),
-    [derived.materiePiano, derived.planToday, derived.upcomingReviews, derived.campus, liveStudyFocus, derived.tomorrowPlanToday, derived.calibration, todayKey]
+    [
+      derived.materiePiano,
+      derived.planToday,
+      derived.upcomingReviews,
+      derived.campus,
+      liveStudyFocus,
+      derived.tomorrowPlanToday,
+      derived.recentExerciseMinutesByMateria,
+      derived.calibration,
+      todayKey
+    ]
   );
   const nowTarget = sequenza.current;
+  const lateNightGuard = useMemo(
+    () => evaluateLateNightGuard({ studyWindowEnd: state.settings?.googleCalendar?.studyWindowEnd || '23:00' }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state.settings?.googleCalendar?.studyWindowEnd, todayKey]
+  );
 
   // La bozza di domani: serve a "Chiudi la giornata" e ad "Anticipa".
   const bozzaDomani = useMemo(
@@ -1507,6 +1525,59 @@ export default function MissionControl() {
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-7 space-y-6 min-w-0">
+          {idle && lateNightGuard.active && !lateNightDismissed && (
+            <div
+              className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                lateNightGuard.severity === 'hard'
+                  ? 'border-primary/50 bg-primary/10'
+                  : 'border-accent/40 bg-accent/10'
+              }`}
+            >
+              <div className="space-y-0.5 min-w-0">
+                <p className={`text-xs font-semibold flex items-center gap-1.5 ${lateNightGuard.severity === 'hard' ? 'text-primary' : 'text-accent'}`}>
+                  <Icon name="moon" className="w-3.5 h-3.5 shrink-0" />
+                  {lateNightGuard.title}
+                </p>
+                <p className="text-xs text-slate-300 leading-relaxed">{lateNightGuard.message}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                <button type="button" onClick={() => setCloseDayOpen(true)} className={`${BTN_SECONDARY} ${BTN_SM}`}>
+                  Chiudi la giornata
+                </button>
+                <button type="button" onClick={() => setLateNightDismissed(true)} className={`${BTN_GHOST} ${BTN_SM}`}>
+                  Continua comunque
+                </button>
+              </div>
+            </div>
+          )}
+
+          {idle && sequenza.practiceNudge && (
+            <div className="rounded-xl border border-secondary/35 bg-secondary/[0.07] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-xs font-semibold text-secondary flex items-center gap-1.5">
+                  <Icon name="target" className="w-3.5 h-3.5 shrink-0" />
+                  Richiamo Esercizi · {sequenza.practiceNudge.materiaNome}
+                </p>
+                <p className="text-xs text-slate-300 leading-relaxed">{sequenza.practiceNudge.message}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const nudge = sequenza.practiceNudge;
+                  setSelectedMateriaId(nudge.materiaId);
+                  setSelectedSfidaId(nudge.sfidaId || '');
+                  setManualWorkModeOverride(WORK_MODE.ESERCIZI);
+                  setDetailsOpen(true);
+                  pushToast(`Pronto per 30m di esercizi su ${nudge.materiaNome}.`, 'info');
+                }}
+                className={`${BTN_SECONDARY} ${BTN_SM} shrink-0`}
+              >
+                <Icon name="play" className="w-3 h-3" />
+                Avvia 30m Esercizi
+              </button>
+            </div>
+          )}
+
           {idle ? (
             <NowCard
               seq={sequenza}

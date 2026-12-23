@@ -187,6 +187,42 @@ export function useArachnoDerived({
     return campusSnapshot.coda.map((l) => ({ materiaId: l.materiaId, ore: (l.sintesiMancanteMin || 0) / 60 }));
   }, [campusSnapshot]);
 
+  const ankiTelemetry = useMemo(
+    () => (Array.isArray(state.anki?.deckTelemetry) ? state.anki.deckTelemetry : []),
+    [state.anki?.deckTelemetry]
+  );
+
+  const ankiTelemetryKey = useMemo(
+    () =>
+      ankiTelemetry
+        .map((d) => `${d.deckName}:${d.dueToday || 0}:${d.learningCards || 0}:${d.reviews14d || 0}`)
+        .join('|'),
+    [ankiTelemetry]
+  );
+
+  const recentExerciseMinutesByMateria = useMemo(() => {
+    const map = new Map();
+    const cutoffKey = addDaysToDateOnly(dayKey, -6);
+    state.starLog.forEach((e) => {
+      if (!e || e.type !== 'FOCUS_SESSION' || !e.dateKey || e.dateKey < cutoffKey || e.dateKey > dayKey) return;
+      if (!e.simulazione && Array.isArray(e.allocations) && e.allocations.length > 0) {
+        e.allocations.forEach((a) => {
+          if (!a || !a.materiaId && !e.materiaId) return;
+          const mId = a.materiaId || e.materiaId;
+          if ((a.workMode || e.workMode) === 'ESERCIZI') {
+            map.set(mId, (map.get(mId) || 0) + (Number(a.minutes) || 0));
+          }
+        });
+        return;
+      }
+      if (!e.materiaId) return;
+      if (e.simulazione || e.workMode === 'ESERCIZI') {
+        map.set(e.materiaId, (map.get(e.materiaId) || 0) + (Number(e.minutes) || 0));
+      }
+    });
+    return map;
+  }, [state.starLog, dayKey]);
+
   const karenAutoRouter = useKarenAutoRouter(materiePiano, {
     calibration,
     loadAdjustmentPct: effectiveLoadAdjustmentPct,
@@ -196,6 +232,8 @@ export function useArachnoDerived({
     calendar,
     calendarBusyOf: calendarBusyProvider?.busyOf || null,
     calendarBusyKey,
+    ankiTelemetry,
+    ankiTelemetryKey,
     doneToday,
     doneKey
   });
@@ -246,7 +284,8 @@ export function useArachnoDerived({
           m.id,
           computeExamReadiness(m, radarByMateriaId.get(m.id) || null, calibration, {
             planQuota: karenAutoRouter.byMateriaId.get(m.id) || null,
-            todayKey: dayKey
+            todayKey: dayKey,
+            ankiTelemetry
           })
         ])
     );
@@ -274,7 +313,7 @@ export function useArachnoDerived({
       sintesiPlanByMateriaId,
       appelliDaChiudere
     };
-  }, [materiePiano, spiderSense.memoryRadar, calibration, karenAutoRouter.byMateriaId, state.materie, dayKey]);
+  }, [materiePiano, spiderSense.memoryRadar, calibration, karenAutoRouter.byMateriaId, state.materie, dayKey, ankiTelemetry]);
 
   const activityAndGamification = useMemo(() => {
     const fatigued = state.profile.stamina < FATIGUE_STAMINA_THRESHOLD;
@@ -481,7 +520,8 @@ export function useArachnoDerived({
       campus: campusSnapshot,
       karenPlanContext,
       planInputs,
-      googleCalendarEventsByDate: calendarVisibleByDate
+      googleCalendarEventsByDate: calendarVisibleByDate,
+      recentExerciseMinutesByMateria
     }),
     [
       examAndPlanMeta,
@@ -502,7 +542,8 @@ export function useArachnoDerived({
       campusSnapshot,
       karenPlanContext,
       planInputs,
-      calendarVisibleByDate
+      calendarVisibleByDate,
+      recentExerciseMinutesByMateria
     ]
   );
 

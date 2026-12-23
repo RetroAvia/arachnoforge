@@ -159,6 +159,33 @@ export default function ExamReadinessCard({ readiness, materia, quota = null }) 
 
         {pratica.length > 0 && <p className="text-xs text-slate-500">Pratica recente: {pratica.join(' · ')}.</p>}
 
+        {readiness.ankiMemory && (
+          <p className="text-xs text-secondary/90 ds-num">
+            Anki FSRS ({readiness.ankiMemory.linkedDeckCount} {readiness.ankiMemory.linkedDeckCount === 1 ? 'mazzo' : 'mazzi'}):{' '}
+            {readiness.ankiMemory.retention14d != null ? `retention 14gg ${Math.round(readiness.ankiMemory.retention14d)}%` : 'retention n/d'}
+            {readiness.ankiMemory.avgStability != null ? ` · stabilità media ${readiness.ankiMemory.avgStability.toFixed(1)}g` : ''}
+            {` · ${readiness.ankiMemory.dueToday} da ripassare`}
+            {readiness.ankiMemory.hardCards > 0 ? ` · ${readiness.ankiMemory.hardCards} difficili` : ''}
+          </p>
+        )}
+
+        {readiness.ankiMemory?.weakNodes?.length > 0 && (
+          <div className="rounded-lg border border-accent/35 bg-accent/[0.07] px-3 py-2 text-xs text-accent leading-relaxed">
+            <strong>Allerta Anki FSRS:</strong>{' '}
+            {readiness.ankiMemory.weakNodes
+              .slice(0, 3)
+              .map((w) => {
+                const details = [];
+                if (w.retention14d != null && w.retention14d < 75) details.push(`${Math.round(w.retention14d)}% rit.`);
+                if (w.hardCards >= 3) details.push(`${w.hardCards} difficili`);
+                if (w.dueToday >= 10) details.push(`${w.dueToday} in coda`);
+                return `${w.sfidaNome}${details.length ? ` (${details.join(', ')})` : ''}`;
+              })
+              .join(' · ')}
+            {readiness.ankiMemory.weakNodes.length > 3 ? ` + altri ${readiness.ankiMemory.weakNodes.length - 3}` : ''}
+          </div>
+        )}
+
         {readiness.gates?.length > 0 && readiness.verdict !== 'UNKNOWN' && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-xs text-slate-500">Per il “Sostieni” manca:</span>

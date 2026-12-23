@@ -59,6 +59,7 @@ import { capacityForDate, DEFAULT_REVIEW_MINUTES } from './calibration.js';
 import { CHECKPOINT_WINDOWS } from './spiderSense.js';
 import { getPrerequisiteStatus } from '../data/vanvitelliCourseMap.js';
 import { HOURS_PER_CFU, HOURS_PER_NODE_DAY } from './planningConstants.js';
+import { computeAnkiDueLoad } from './ankiBridge.js';
 
 export const PLAN_RATIO_OK = 0.9;
 export const PLAN_RATIO_LIMITE = 1.15;
@@ -589,6 +590,7 @@ export function computeStudyPlan(
     recoveryDay = false,
     lessonQueue = null,
     lessonPhase = false,
+    ankiTelemetry = null,
     maxSubjects = MAX_SUBJECTS_PER_DAY,
     timelineDays = 120
   } = {}
@@ -634,13 +636,19 @@ export function computeStudyPlan(
 
   // --- ripassi dovuti oggi ---------------------------------------------
   const rev = reviewsToday(materie, todayKey, reviewMinutes);
+  const ankiLoad =
+    Array.isArray(ankiTelemetry) && ankiTelemetry.length > 0 ? computeAnkiDueLoad(materie, ankiTelemetry) : null;
+  const ankiEstimatedHours = ankiLoad ? ankiLoad.estimatedHours : 0;
   // Un arretrato di ripassi (dopo una pausa) non si mangia la giornata:
   // al massimo metà della capacità di oggi, il resto scivola ai prossimi giorni.
   const reviewCapHours = capToday * REVIEW_SHARE_MAX;
   const reviewTargetHours = round2(Math.min((rev.total * reviewMinutes) / 60, Math.max(reviewCapHours, (rev.done * reviewMinutes) / 60)));
   const reviewTargetCount = Math.min(rev.total, Math.max(rev.done, Math.floor((reviewTargetHours * 60) / reviewMinutes + 1e-9)));
   const reviewDoneHours = round2((rev.done * reviewMinutes) / 60);
-  avail[0] = Math.max(0, capToday - reviewTargetHours);
+  const ankiAllocatedHours = round2(
+    Math.max(0, Math.min(ankiEstimatedHours, Math.max(0, reviewCapHours - reviewTargetHours)))
+  );
+  avail[0] = Math.max(0, capToday - reviewTargetHours - ankiAllocatedHours);
 
   // V43 — L'ARRETRATO RINVIATO OCCUPA DAVVERO I GIORNI DOPO. Fino alla
   // V42 i ripassi oltre la metà di oggi "scivolavano ai prossimi giorni"
@@ -874,7 +882,24 @@ export function computeStudyPlan(
       calendarDeductionHours: calendarDeductionToday,
       calendarBusyHours: calendarBusyToday,
       loadAdjustmentPct: safePct,
-      reviews: { ...rev, targetHours: reviewTargetHours, doneHours: reviewDoneHours, targetCount: reviewTargetCount, rinviati: reviewBacklogCount, rinviatiPerGiorno: backlogByDay },
+      reviews: {
+        ...rev,
+        targetHours: reviewTargetHours,
+        doneHours: reviewDoneHours,
+        targetCount: reviewTargetCount,
+        rinviati: reviewBacklogCount,
+        rinviatiPerGiorno: backlogByDay,
+        anki: ankiLoad
+          ? {
+              dueCards: ankiLoad.dueCards,
+              learningCards: ankiLoad.learningCards,
+              hardCards: ankiLoad.hardCards,
+              estimatedHours: ankiEstimatedHours,
+              allocatedHours: ankiAllocatedHours,
+              secPerCard: ankiLoad.secPerCard
+            }
+          : null
+      },
       lessons: {
         voci,
         richiestaOre: round2(richiestaOre),
@@ -886,9 +911,9 @@ export function computeStudyPlan(
       subjects: oggiMaterie,
       mandatoryHours: round2(totalMandatory),
       studyTargetHours: round2(studyTarget),
-      targetHours: round2(studyTarget + reviewTargetHours),
+      targetHours: round2(studyTarget + reviewTargetHours + ankiAllocatedHours),
       doneHours: round2(doneTotal),
-      remainingHours: round2(Math.max(0, studyTarget + reviewTargetHours - doneTotal)),
+      remainingHours: round2(Math.max(0, studyTarget + reviewTargetHours + ankiAllocatedHours - doneTotal)),
       freeHours: round2(Math.max(0, libero)),
       overCapacity,
       deficitHours: round2(Math.max(0, totalMandatory - avail[0])),

@@ -29,6 +29,8 @@ import Drawer from '../components/Drawer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import AnkiReviewModal from '../components/AnkiReviewModal.jsx';
+import AnkiAddCardModal from '../components/AnkiAddCardModal.jsx';
+import { listSubjectAnkiDecks, suggestAnkiDecksForSfida, sanitizeSfidaAnkiDecks } from '../utils/ankiBridge.js';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
@@ -191,6 +193,7 @@ export default function QuadrantHub() {
   const [searchQuery, setSearchQuery] = useState('');
   const [nodeFilter, setNodeFilter] = useState('ALL');
   const [ankiModal, setAnkiModal] = useState(null);
+  const [ankiAddModal, setAnkiAddModal] = useState(null);
   const [expandSignal, setExpandSignal] = useState(null);
   const searchInputRef = useRef(null);
 
@@ -981,6 +984,7 @@ export default function QuadrantHub() {
         ankiConnectionMode={ankiSync?.connectionMode || 'offline'}
         onLinkAnkiDecks={(decks) => actions.linkSfidaAnkiDecks(selectedMateria.id, liveNodeDetail.id, decks)}
         onOpenAnkiReview={(deckName, sfidaNome) => setAnkiModal({ deckName, sfidaNome })}
+        onOpenAnkiAddCard={(payload) => setAnkiAddModal(payload)}
         onTransferBossResources={(plan, direction) => {
           if (!plan?.changed) {
             pushToast(plan?.summary || 'Nessuna risorsa da trasferire.', 'info');
@@ -1206,6 +1210,19 @@ export default function QuadrantHub() {
                   onTogglePin={(sfidaId, remId) => actions.toggleExamReminderPin(selectedMateria.id, sfidaId, remId)}
                   onToggleDone={(sfidaId, remId) => actions.toggleExamReminderDone(selectedMateria.id, sfidaId, remId)}
                   onDeleteReminder={(sfidaId, remId) => actions.deleteExamReminder(selectedMateria.id, sfidaId, remId)}
+                  onCreateAnkiCard={(rem, node) => {
+                    const allNames = (state.anki?.deckTelemetry || []).map((d) => d.deckName);
+                    const linked = node ? sanitizeSfidaAnkiDecks(node.ankiDecks) : [];
+                    const sug = node ? suggestAnkiDecksForSfida(selectedMateria, node, allNames) : [];
+                    const subj = listSubjectAnkiDecks(selectedMateria, allNames);
+                    setAnkiAddModal({
+                      deckName: linked[0] || sug[0] || subj[0] || '',
+                      front: `${rem.sfidaNome || selectedMateria.nome} — cosa ricordare?`,
+                      back: rem.text,
+                      sfidaNome: rem.sfidaNome || '',
+                      materiaNome: selectedMateria.nome
+                    });
+                  }}
                 />
               ) : (
                 <section aria-label="Skill Tree" className="space-y-3">
@@ -1608,6 +1625,25 @@ export default function QuadrantHub() {
         sfidaNome={ankiModal?.sfidaNome || ''}
         ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
         onSessionClosed={() => ankiSync?.syncNow({ interactive: false })}
+      />
+
+      <AnkiAddCardModal
+        open={!!ankiAddModal}
+        onClose={() => setAnkiAddModal(null)}
+        defaultDeckName={ankiAddModal?.deckName || ''}
+        availableDecks={(() => {
+          const allNames = (state.anki?.deckTelemetry || []).map((d) => d.deckName);
+          const subj = selectedMateria ? listSubjectAnkiDecks(selectedMateria, allNames) : [];
+          return subj.length > 0 ? subj : allNames;
+        })()}
+        defaultFront={ankiAddModal?.front || ''}
+        defaultBack={ankiAddModal?.back || ''}
+        sfidaNome={ankiAddModal?.sfidaNome || ''}
+        materiaNome={ankiAddModal?.materiaNome || selectedMateria?.nome || ''}
+        ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
+        isLive={ankiSync?.connectionMode === 'live'}
+        onCreated={() => ankiSync?.syncNow({ interactive: false })}
+        pushToast={pushToast}
       />
 
       <ConfirmDialog
