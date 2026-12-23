@@ -22,6 +22,7 @@ import { SCHEMA_VERSION } from '../data/defaultSchema.js';
 import { Panel, Section, SettingRow, Switch } from './core-config/CorePrimitives.jsx';
 import AppearanceSection from './core-config/AppearanceSection.jsx';
 import GoogleCalendarSection from './core-config/GoogleCalendarSection.jsx';
+import AnkiSection from './core-config/AnkiSection.jsx';
 import { validateAdminPassphrase, isAdminPassphraseConfigured } from '../utils/adminOverride.js';
 import { validateImportedProfile } from '../utils/storage.js';
 import { oldestDetailedMonth } from '../utils/starLogMaintenance.js';
@@ -46,6 +47,7 @@ const SECTIONS = [
   { id: 'cfg-timer', label: 'Timer', icon: 'clock' },
   { id: 'cfg-piano', label: 'Piano di studio', icon: 'calendar' },
   { id: 'cfg-gcal', label: 'Google Calendar', icon: 'calendar' },
+  { id: 'cfg-anki', label: 'Anki · Flashcard', icon: 'layers' },
   { id: 'cfg-avvisi', label: 'Suoni e notifiche', icon: 'speaker' },
   { id: 'cfg-calibrazione', label: 'Calibrazione', icon: 'gauge' },
   { id: 'cfg-bridge', label: 'Intelligence Bridge', icon: 'sparkles' },
@@ -415,7 +417,7 @@ function RestorePoints({ actions, pushToast }) {
 }
 
 export default function CoreConfig() {
-  const { state, actions, gcalSync, storageMode, pushToast, derived } = useArachnoForge();
+  const { state, actions, gcalSync, ankiSync, storageMode, pushToast, derived } = useArachnoForge();
   const { user, isGuest } = useAuthContext();
 
   // V36.0 — il permesso notifiche si legge dal browser (unica fonte di
@@ -844,6 +846,17 @@ export default function CoreConfig() {
             storageMode={storageMode}
             onUpdateGoogleCalendar={actions.updateGoogleCalendarSettings}
             onClearCache={actions.clearGoogleCalendarCache}
+            pushToast={pushToast}
+          />
+
+          {/* ------------------------------------------------ ANKI */}
+          <AnkiSection
+            settings={state.settings}
+            ankiState={state.anki}
+            materie={state.materie}
+            ankiSync={ankiSync}
+            onUpdateAnkiSettings={actions.updateAnkiSettings}
+            onAutoLink={actions.autoLinkAnkiDecks}
             pushToast={pushToast}
           />
 

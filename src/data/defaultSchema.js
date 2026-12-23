@@ -16,6 +16,13 @@ import {
   sanitizeGoogleCalendarSettings,
   normalizeGoogleCalendarState
 } from '../utils/googleCalendar.js';
+import {
+  DEFAULT_ANKI_SETTINGS,
+  createDefaultAnkiState,
+  sanitizeAnkiSettings,
+  normalizeAnkiState,
+  sanitizeSfidaAnkiDecks
+} from '../utils/ankiBridge.js';
 
 /**
  * Schema di default ArachnoForge — versione dati 10.0.0 "Piano Reale"
@@ -219,7 +226,9 @@ export function createDefaultState() {
       // V46 — "Giornata No / Ricalibra" (Autopilot Anti-Burnout): data attiva
       recoveryDayKey: null,
       // V47 — Google Calendar bidirezionale (Bridge Apps Script + Edge Function)
-      googleCalendar: { ...DEFAULT_GCAL_SETTINGS }
+      googleCalendar: { ...DEFAULT_GCAL_SETTINGS },
+      // V51 — Integrazione Anki FSRS (AnkiConnect locale + Supabase Cloud Mirror)
+      anki: { ...DEFAULT_ANKI_SETTINGS }
     },
     materie: [],
     starLog: [],
@@ -275,7 +284,9 @@ export function createDefaultState() {
     // V42 — ultimo bilancio settimanale di K.A.R.E.N. (copia locale).
     karenWeekly: null,
     // V47 — Cache eventi, calendari e stato sync Google Calendar.
-    googleCalendar: createDefaultGoogleCalendarState()
+    googleCalendar: createDefaultGoogleCalendarState(),
+    // V51 — Telemetria mazzi FSRS & diario review Anki (idempotente).
+    anki: createDefaultAnkiState()
   };
 }
 
@@ -592,6 +603,8 @@ function migrateSfida(raw, index, arr, { isPreV14 = false } = {}) {
     bossCountOwnStudio: raw.bossCountOwnStudio === true,
     relatedNodes: normalizeRelatedNodes(raw.relatedNodes, raw.id),
     examReminders: normalizeExamReminders(raw.examReminders),
+    // V51 — Mazzi Anki collegati a questo argomento (supporta scritto + orale).
+    ankiDecks: sanitizeSfidaAnkiDecks(raw.ankiDecks),
     // V42 — XP del completamento: `null` su un nodo completato prima della
     // V42 (importo non noto: riaprirlo non ritira niente).
     xpAwarded: Number.isFinite(Number(raw.xpAwarded)) && raw.xpAwarded !== null ? Math.max(0, Number(raw.xpAwarded)) : status === PERSISTED_STATUS.COMPLETED ? null : 0,
@@ -888,7 +901,8 @@ export function hydrateState(rawState) {
     tomorrowPlan: normalizeTomorrowPlan(rawState.tomorrowPlan),
     dayClosures: normalizeDayClosures(rawState.dayClosures),
     karenWeekly: rawState.karenWeekly && typeof rawState.karenWeekly === 'object' && typeof rawState.karenWeekly.weekKey === 'string' ? rawState.karenWeekly : null,
-    googleCalendar: normalizeGoogleCalendarState(rawState.googleCalendar)
+    googleCalendar: normalizeGoogleCalendarState(rawState.googleCalendar),
+    anki: normalizeAnkiState(rawState.anki)
   };
 }
 
@@ -913,6 +927,7 @@ export function sanitizeSettings(settings) {
     erasmus: settings.erasmus === true,
     chiusuraOra: Number.isInteger(ora) && ora >= 15 && ora <= 23 ? ora : 19,
     recoveryDayKey: isValidDateKey(settings.recoveryDayKey) ? settings.recoveryDayKey : null,
-    googleCalendar: sanitizeGoogleCalendarSettings(settings.googleCalendar)
+    googleCalendar: sanitizeGoogleCalendarSettings(settings.googleCalendar),
+    anki: sanitizeAnkiSettings(settings.anki)
   };
 }

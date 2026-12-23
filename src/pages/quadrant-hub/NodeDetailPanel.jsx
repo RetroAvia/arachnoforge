@@ -20,6 +20,12 @@ import { STATUS_META, ReviewButtons } from './SkillTreeNodes.jsx';
 import NodeDossierCard from './NodeDossierCard.jsx';
 import NoteViewer from './NoteViewer.jsx';
 import { NodeQuizPanel, EserciziLogger } from './StudyTools.jsx';
+import {
+  computeSfidaAnkiSummary,
+  listSubjectAnkiDecks,
+  suggestAnkiDecksForSfida,
+  sanitizeSfidaAnkiDecks
+} from '../../utils/ankiBridge.js';
 
 const TABS = [
   { id: 'overview', label: 'Panoramica' },
@@ -75,6 +81,10 @@ export default function NodeDetailPanel({
   onToggleReminderPin,
   onToggleReminderDone,
   onDeleteReminder,
+  ankiState = null,
+  ankiConnectionMode = 'offline',
+  onLinkAnkiDecks = null,
+  onOpenAnkiReview = null,
   showCloseButton = true
 }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -82,6 +92,7 @@ export default function NodeDetailPanel({
   const [linkMateriaId, setLinkMateriaId] = useState(materia?.id || '');
   const [linkSfidaId, setLinkSfidaId] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
+  const [ankiPickerOpen, setAnkiPickerOpen] = useState(false);
 
   useEffect(() => {
     setRemText('');
@@ -471,6 +482,154 @@ export default function NodeDetailPanel({
           {node.obiettivo && <p className="text-sm text-slate-200 leading-relaxed">{node.obiettivo}</p>}
 
           <NodeDossierCard sfida={node} materia={materia} calibration={calibration} sessionStats={sessionStats} />
+
+          {/* V51 — Scheda Anki FSRS collegata all'argomento */}
+          {(() => {
+            const deckTelemetry = Array.isArray(ankiState?.deckTelemetry) ? ankiState.deckTelemetry : [];
+            const allDeckNames = deckTelemetry.map((d) => d.deckName);
+            const linkedDecks = sanitizeSfidaAnkiDecks(node.ankiDecks);
+            const suggestedDecks = suggestAnkiDecksForSfida(materia, node, allDeckNames);
+            const subjectDecks = listSubjectAnkiDecks(materia, allDeckNames);
+            const summary = computeSfidaAnkiSummary(node, deckTelemetry);
+            if (linkedDecks.length === 0 && suggestedDecks.length === 0 && subjectDecks.length === 0) return null;
+            const toggleDeck = (deckName) => {
+              if (!onLinkAnkiDecks) return;
+              const next = linkedDecks.includes(deckName)
+                ? linkedDecks.filter((d) => d !== deckName)
+                : [...linkedDecks, deckName];
+              onLinkAnkiDecks(next);
+            };
+            const firstDeck = linkedDecks[0] || suggestedDecks[0] || null;
+            const isLive = ankiConnectionMode === 'live';
+            return (
+              <div className="ds-well px-3.5 py-3 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Icon name="layers" className="w-3.5 h-3.5 text-secondary shrink-0" />
+                    <span className="ds-eyebrow">Anki FSRS</span>
+                    {linkedDecks.length > 0 && (
+                      <span className={BADGE.blue}>
+                        {linkedDecks.length} {linkedDecks.length === 1 ? 'mazzo' : 'mazzi'}
+                      </span>
+                    )}
+                    {isLive && <span className={BADGE.green}>Live</span>}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {firstDeck && onOpenAnkiReview && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAnkiReview(firstDeck, node.nome)}
+                        disabled={!isLive}
+                        title={isLive ? `Studia "${firstDeck}" direttamente qui dentro` : 'Apri Anki Desktop con AnkiConnect sul PC per studiare in-app'}
+                        className={`${BTN_SECONDARY} ${BTN_SM} !text-[11px] !py-1 !px-2.5`}
+                      >
+                        <Icon name="play" className="w-3 h-3" />
+                        Studia Anki qui
+                      </button>
+                    )}
+                    {onLinkAnkiDecks && subjectDecks.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setAnkiPickerOpen((v) => !v)}
+                        className={`${BTN_GHOST} ${BTN_SM} !text-[11px] !py-1 !px-2`}
+                      >
+                        {ankiPickerOpen ? 'Chiudi' : 'Mazzi'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {summary && (
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    <div className="rounded-lg bg-surface/80 border border-line py-1.5 px-1">
+                      <span className={`block text-sm font-bold ds-num ${summary.dueToday > 0 ? 'text-accent' : 'text-slate-200'}`}>
+                        {summary.dueToday}
+                      </span>
+                      <span className="block text-[10px] text-slate-500">Oggi</span>
+                    </div>
+                    <div className="rounded-lg bg-surface/80 border border-line py-1.5 px-1">
+                      <span className="block text-sm font-bold text-secondary ds-num">{summary.learningCards}</span>
+                      <span className="block text-[10px] text-slate-500">Learning</span>
+                    </div>
+                    <div className="rounded-lg bg-surface/80 border border-line py-1.5 px-1">
+                      <span className="block text-sm font-bold text-emerald-300 ds-num">
+                        {summary.retention14d != null ? `${Math.round(summary.retention14d)}%` : '—'}
+                      </span>
+                      <span className="block text-[10px] text-slate-500">Rit. 14gg</span>
+                    </div>
+                    <div className="rounded-lg bg-surface/80 border border-line py-1.5 px-1">
+                      <span className="block text-sm font-bold text-slate-200 ds-num">
+                        {summary.avgStability != null ? `${summary.avgStability.toFixed(1)}g` : '—'}
+                      </span>
+                      <span className="block text-[10px] text-slate-500">Stab. S</span>
+                    </div>
+                  </div>
+                )}
+
+                {linkedDecks.length === 0 && suggestedDecks.length > 0 && onLinkAnkiDecks && (
+                  <div className="flex items-center justify-between gap-2 flex-wrap text-xs text-slate-400">
+                    <span className="truncate">
+                      Trovati <strong className="text-slate-200">{suggestedDecks.length}</strong> mazzi compatibili
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onLinkAnkiDecks(suggestedDecks)}
+                      className={`${BTN_GHOST} ${BTN_SM} !text-[11px] text-secondary`}
+                    >
+                      <Icon name="link" className="w-3 h-3" />
+                      Collega suggeriti
+                    </button>
+                  </div>
+                )}
+
+                {linkedDecks.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {linkedDecks.map((d) => (
+                      <span key={d} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-2 py-0.5 text-[10px] text-slate-300">
+                        <span className="truncate max-w-[200px]">{d.split('::').slice(-2).join(' · ')}</span>
+                        {isLive && onOpenAnkiReview && linkedDecks.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenAnkiReview(d, node.nome)}
+                            className="text-secondary hover:text-white"
+                            title={`Avvia ${d}`}
+                          >
+                            <Icon name="play" className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {ankiPickerOpen && onLinkAnkiDecks && (
+                  <div className="max-h-40 overflow-y-auto af-scroll space-y-1 border-t border-line pt-2">
+                    {subjectDecks.map((d) => {
+                      const active = linkedDecks.includes(d);
+                      const isSug = suggestedDecks.includes(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => toggleDeck(d)}
+                          className={`w-full flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-[11px] transition-colors ${
+                            active
+                              ? 'border-secondary/60 bg-secondary/15 text-white'
+                              : 'border-line bg-surface text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <span className="truncate">{d.split('::').slice(-2).join(' · ')}</span>
+                          <span className="shrink-0 text-[10px] opacity-80">
+                            {active ? 'Collegato' : isSug ? 'Suggerito' : 'Collega'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {isBoss && ownChildren.length > 0 && (
             <div className="ds-well px-3.5 py-2.5 space-y-2">

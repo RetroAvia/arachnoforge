@@ -30,6 +30,7 @@ import { useArachnoDerived } from './useArachnoDerived.js';
 import { useArachnoActions } from './useArachnoActions.js';
 import { useCloudSync } from './useCloudSync.js';
 import { useGoogleCalendarSync } from '../hooks/useGoogleCalendarSync.js';
+import { useAnkiSync } from '../hooks/useAnkiSync.js';
 
 const ArachnoForgeContext = createContext(null);
 
@@ -462,11 +463,21 @@ export function ArachnoForgeProvider({ children }) {
     pushToast
   });
 
+  const ankiSync = useAnkiSync({
+    state,
+    actions,
+    userId: user?.id || null,
+    storageMode,
+    cloudReady: dataReady,
+    pushToast
+  });
+
   const value = useMemo(
     () => ({
       state,
       actions,
       gcalSync,
+      ankiSync,
       audio,
       sensoryZero,
       setSensoryZero,
@@ -481,7 +492,7 @@ export function ArachnoForgeProvider({ children }) {
       storageMode,
       spiderSenseSurgeAt
     }),
-    [state, actions, gcalSync, audio, sensoryZero, derived, toasts, pushToast, dismissToast, syncStatus, storageMode, spiderSenseSurgeAt]
+    [state, actions, gcalSync, ankiSync, audio, sensoryZero, derived, toasts, pushToast, dismissToast, syncStatus, storageMode, spiderSenseSurgeAt]
   );
 
   if (syncStatus === 'loading') {

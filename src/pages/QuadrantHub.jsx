@@ -28,6 +28,7 @@ import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Drawer from '../components/Drawer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
+import AnkiReviewModal from '../components/AnkiReviewModal.jsx';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
@@ -127,7 +128,7 @@ function StartFocusButton({ materiaId, sfidaId, onStart, label = 'Avvia Focus', 
  * ================================================================== */
 
 export default function QuadrantHub() {
-  const { state, actions, derived, pushToast } = useArachnoForge();
+  const { state, actions, derived, ankiSync, pushToast } = useArachnoForge();
   // Guardia difensiva: stato corrotto o non ancora idratato non deve mai
   // far arrivare un non-array ai .map() del render. Memoizzata: un `[]`
   // nuovo a ogni render rompeva tutte le useMemo che ne dipendono.
@@ -189,6 +190,7 @@ export default function QuadrantHub() {
   const [workspaceTab, setWorkspaceTab] = useState('tree');
   const [searchQuery, setSearchQuery] = useState('');
   const [nodeFilter, setNodeFilter] = useState('ALL');
+  const [ankiModal, setAnkiModal] = useState(null);
   const [expandSignal, setExpandSignal] = useState(null);
   const searchInputRef = useRef(null);
 
@@ -975,6 +977,10 @@ export default function QuadrantHub() {
         onUpdateStudyPages={(sfidaId, nextPages) =>
           actions.updateSfida(selectedMateria.id, sfidaId, { pagineStudiate: nextPages })
         }
+        ankiState={state.anki}
+        ankiConnectionMode={ankiSync?.connectionMode || 'offline'}
+        onLinkAnkiDecks={(decks) => actions.linkSfidaAnkiDecks(selectedMateria.id, liveNodeDetail.id, decks)}
+        onOpenAnkiReview={(deckName, sfidaNome) => setAnkiModal({ deckName, sfidaNome })}
         onTransferBossResources={(plan, direction) => {
           if (!plan?.changed) {
             pushToast(plan?.summary || 'Nessuna risorsa da trasferire.', 'info');
@@ -1593,6 +1599,15 @@ export default function QuadrantHub() {
         formLode={formLode}
         setFormLode={setFormLode}
         submitMateria={submitMateria}
+      />
+
+      <AnkiReviewModal
+        open={!!ankiModal}
+        onClose={() => setAnkiModal(null)}
+        deckName={ankiModal?.deckName || ''}
+        sfidaNome={ankiModal?.sfidaNome || ''}
+        ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
+        onSessionClosed={() => ankiSync?.syncNow({ interactive: false })}
       />
 
       <ConfirmDialog

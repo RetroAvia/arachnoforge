@@ -114,6 +114,13 @@ import {
   handleSaveGoogleCalendarSync,
   handleClearGoogleCalendarCache
 } from './v47Handlers.js';
+import {
+  handleUpdateAnkiSettings,
+  handleSaveAnkiTelemetry,
+  handleLinkSfidaAnkiDecks,
+  handleAutoLinkAnkiDecks,
+  handleImportAnkiReviews
+} from './v51AnkiHandlers.js';
 
 export {
   MAX_COMBAT_LOG,
@@ -319,6 +326,22 @@ export function reducer(state, action) {
       return handleSaveGoogleCalendarSync(state, action);
     case 'CLEAR_GCAL_CACHE':
       return handleClearGoogleCalendarCache(state);
+
+    case 'UPDATE_ANKI_SETTINGS':
+      return handleUpdateAnkiSettings(state, action);
+    case 'SAVE_ANKI_TELEMETRY':
+      return handleSaveAnkiTelemetry(state, action);
+    case 'LINK_SFIDA_ANKI_DECKS':
+      return handleLinkSfidaAnkiDecks(state, action, { updateMateriaSfide, pushLog });
+    case 'AUTO_LINK_ANKI_DECKS':
+      return handleAutoLinkAnkiDecks(state, action, { pushLog });
+    case 'IMPORT_ANKI_REVIEWS':
+      return handleImportAnkiReviews(state, action, {
+        pushLog,
+        appendCapped,
+        todayFocusMinutes,
+        applyStudyDayStreak
+      });
 
     default:
       return state;

@@ -119,6 +119,14 @@ export function useArachnoActions({
       updateGoogleCalendarSettings: (patch) => dispatch({ type: 'UPDATE_GCAL_SETTINGS', payload: patch }),
       saveGoogleCalendarSync: (payload) => dispatch({ type: 'SAVE_GCAL_SYNC', payload }),
       clearGoogleCalendarCache: () => dispatch({ type: 'CLEAR_GCAL_CACHE' }),
+      updateAnkiSettings: (patch) => dispatch({ type: 'UPDATE_ANKI_SETTINGS', payload: patch }),
+      saveAnkiTelemetry: (payload) => dispatch({ type: 'SAVE_ANKI_TELEMETRY', payload }),
+      linkSfidaAnkiDecks: (materiaId, sfidaId, decks, silent = false) =>
+        dispatch({ type: 'LINK_SFIDA_ANKI_DECKS', payload: { materiaId, sfidaId, decks, silent } }),
+      autoLinkAnkiDecks: (deckNames) =>
+        dispatch({ type: 'AUTO_LINK_ANKI_DECKS', payload: { deckNames } }),
+      importAnkiReviews: (deltas) =>
+        dispatch({ type: 'IMPORT_ANKI_REVIEWS', payload: { deltas } }),
       quizResult: (materiaId, sfidaId, esito) => {
         dispatch({ type: 'QUIZ_RESULT', payload: { materiaId, sfidaId, ...esito } });
         audio.playSuccessChime();
