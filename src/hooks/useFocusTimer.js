@@ -641,6 +641,18 @@ export function useFocusTimer({
     });
   }, [rawTimer.runId, rawTimer.status, rawTimer.totalSeconds, userId, timerSnapshot]);
 
+  // V40.3 — lo stato del blocco in corso, leggibile dentro le callback
+  // senza doverle ricreare ad ogni tick del countdown.
+  const bloccoRef = useRef({ status: TIMER_STATUS.IDLE, remainingSeconds: 0, totalSeconds: 0, overdrive: false });
+  useEffect(() => {
+    bloccoRef.current = {
+      status: rawTimer.status,
+      remainingSeconds: rawTimer.remainingSeconds,
+      totalSeconds: rawTimer.totalSeconds,
+      overdrive: rawTimer.isOverdriveActive
+    };
+  }, [rawTimer.status, rawTimer.remainingSeconds, rawTimer.totalSeconds, rawTimer.isOverdriveActive]);
+
   // V50 — Salvataggio immediato del blocco corrente quando cambia coda o argomento attivo.
   const persistRunningTopicSnapshot = useCallback(() => {
     if (!recoveryDoneRef.current) return;
@@ -660,18 +672,6 @@ export function useFocusTimer({
       topicTiming: topicTimingRef.current
     });
   }, [timerSnapshot, userId]);
-
-  // V40.3 — lo stato del blocco in corso, leggibile dentro le callback
-  // senza doverle ricreare ad ogni tick del countdown.
-  const bloccoRef = useRef({ status: TIMER_STATUS.IDLE, remainingSeconds: 0, totalSeconds: 0, overdrive: false });
-  useEffect(() => {
-    bloccoRef.current = {
-      status: rawTimer.status,
-      remainingSeconds: rawTimer.remainingSeconds,
-      totalSeconds: rawTimer.totalSeconds,
-      overdrive: rawTimer.isOverdriveActive
-    };
-  }, [rawTimer.status, rawTimer.remainingSeconds, rawTimer.totalSeconds, rawTimer.isOverdriveActive]);
 
   /**
    * V40.3 — Ferma il blocco di Focus in corso e mette i suoi minuti interi

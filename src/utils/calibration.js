@@ -59,6 +59,55 @@ export const REVIEW_MINUTES_MIN = 5;
 export const REVIEW_MINUTES_MAX = 60;
 export const REVIEW_MIN_SAMPLES = 3;
 
+/** Valori neutri, identici al comportamento pre-V36.0 — usati come
+ * default da ogni funzione che accetta una calibrazione opzionale, così
+ * ogni chiamante non aggiornato continua a funzionare esattamente come
+ * prima invece di ricevere `undefined`. */
+export const NEUTRAL_CALIBRATION = {
+  hoursPerDay: HOURS_PER_NODE_DAY,
+  capacityConfident: false,
+  capacitySource: 'DEFAULT',
+  capacityWeight: 0,
+  measuredHoursPerDay: null,
+  observedDays: 0,
+  weekdayFactors: [null, 1, 1, 1, 1, 1, 1, 1],
+  weekdayConfident: false,
+  phaseHours: {},
+  manualHours: null,
+  restDays: [],
+  biasFactor: 1,
+  biasConfident: false,
+  biasSampleSize: 0,
+  // `null` e non il default: senza abbastanza campioni le pagine NON
+  // devono guidare la stima, altrimenti si sostituirebbe un numero
+  // inventato (le ore) con un altro numero inventato (6 pagine/ora).
+  pagesPerHour: null,
+  pagesPerHourRaw: DEFAULT_PAGES_PER_HOUR,
+  pagesConfident: false,
+  pagesSampleSize: 0,
+  pagesPerHourByMateria: {},
+  pagesTrendPct: null,
+  sintesiPagesPerHour: null,
+  sintesiPagesPerHourRaw: DEFAULT_SINTESI_PAGES_PER_HOUR,
+  sintesiConfident: false,
+  sintesiSampleSize: 0,
+  sintesiRitmoPerTipo: {},
+  resaSintesi: null,
+  resaSintesiRaw: DEFAULT_RESA_SINTESI,
+  resaConfident: false,
+  resaSampleSize: 0,
+  resaPerTipo: {},
+  reviewMinutes: DEFAULT_REVIEW_MINUTES,
+  reviewMinutesConfident: false,
+  reviewSampleSize: 0,
+  reviewMinutesByMateria: {},
+  exerciseMinutes: DEFAULT_EXERCISE_MINUTES,
+  exerciseConfident: false,
+  exerciseSampleSize: 0,
+  exerciseMinutesByMateria: {},
+  multiTopicSessionsCount: 0
+};
+
 /** V45 — Ritmo di risoluzione esercizi (minuti medi per esercizio), finché non è misurato. */
 export { DEFAULT_EXERCISE_MINUTES };
 export const EXERCISE_MINUTES_MIN = 2;
@@ -692,52 +741,3 @@ export function computeCalibration(state, { todayKey = todayDateOnlyKey() } = {}
     multiTopicSessionsCount
   };
 }
-
-/** Valori neutri, identici al comportamento pre-V36.0 — usati come
- * default da ogni funzione che accetta una calibrazione opzionale, così
- * ogni chiamante non aggiornato continua a funzionare esattamente come
- * prima invece di ricevere `undefined`. */
-export const NEUTRAL_CALIBRATION = {
-  hoursPerDay: HOURS_PER_NODE_DAY,
-  capacityConfident: false,
-  capacitySource: 'DEFAULT',
-  capacityWeight: 0,
-  measuredHoursPerDay: null,
-  observedDays: 0,
-  weekdayFactors: [null, 1, 1, 1, 1, 1, 1, 1],
-  weekdayConfident: false,
-  phaseHours: {},
-  manualHours: null,
-  restDays: [],
-  biasFactor: 1,
-  biasConfident: false,
-  biasSampleSize: 0,
-  // `null` e non il default: senza abbastanza campioni le pagine NON
-  // devono guidare la stima, altrimenti si sostituirebbe un numero
-  // inventato (le ore) con un altro numero inventato (6 pagine/ora).
-  pagesPerHour: null,
-  pagesPerHourRaw: DEFAULT_PAGES_PER_HOUR,
-  pagesConfident: false,
-  pagesSampleSize: 0,
-  pagesPerHourByMateria: {},
-  pagesTrendPct: null,
-  sintesiPagesPerHour: null,
-  sintesiPagesPerHourRaw: DEFAULT_SINTESI_PAGES_PER_HOUR,
-  sintesiConfident: false,
-  sintesiSampleSize: 0,
-  sintesiRitmoPerTipo: {},
-  resaSintesi: null,
-  resaSintesiRaw: DEFAULT_RESA_SINTESI,
-  resaConfident: false,
-  resaSampleSize: 0,
-  resaPerTipo: {},
-  reviewMinutes: DEFAULT_REVIEW_MINUTES,
-  reviewMinutesConfident: false,
-  reviewSampleSize: 0,
-  reviewMinutesByMateria: {},
-  exerciseMinutes: DEFAULT_EXERCISE_MINUTES,
-  exerciseConfident: false,
-  exerciseSampleSize: 0,
-  exerciseMinutesByMateria: {},
-  multiTopicSessionsCount: 0
-};

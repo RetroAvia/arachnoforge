@@ -89,6 +89,7 @@ export default [
       // --- Le regole che contano davvero per questo progetto ---------
       // `no-undef` è quella che avrebbe trovato setAwaitingPostFocus.
       'no-undef': 'error',
+      'no-use-before-define': ['error', { functions: false, classes: true, variables: true }],
       'no-unused-vars': [
         'warn',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^(React|_)', ignoreRestSiblings: true }

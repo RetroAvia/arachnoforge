@@ -94,6 +94,14 @@ export default function ManualSessionModal({
     [activeMaterie]
   );
 
+  const { pendingNodes, completedNodes } = useMemo(() => {
+    const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];
+    return {
+      pendingNodes: all.filter((s) => s && s.status !== 'COMPLETED'),
+      completedNodes: all.filter((s) => s && s.status === 'COMPLETED')
+    };
+  }, [selectedMateria]);
+
   const sfidaOptions = useMemo(() => {
     if (!selectedMateria) {
       return [{ value: '', label: 'Seleziona prima una materia' }];
@@ -104,14 +112,6 @@ export default function ManualSessionModal({
       ...completedNodes.map((s) => ({ value: s.id, label: s.nome, hint: 'Completato · Ripasso' }))
     ];
   }, [selectedMateria, pendingNodes, completedNodes]);
-
-  const { pendingNodes, completedNodes } = useMemo(() => {
-    const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];
-    return {
-      pendingNodes: all.filter((s) => s && s.status !== 'COMPLETED'),
-      completedNodes: all.filter((s) => s && s.status === 'COMPLETED')
-    };
-  }, [selectedMateria]);
 
   const selectedNode = useMemo(() => {
     const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];

@@ -34,6 +34,8 @@ export const GRADUATION_MULTIPLIER = 11 / 3;
 export const WHAT_IF_SLOT_COUNT = 2;
 export const DEFAULT_WHAT_IF_VOTO = 27;
 
+const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 /**
  * Una Materia "conta" per la media solo se l'esame è superato E ha un voto
  * valido registrato. V42 — e se è un esame DEL CURRICULUM con voto: le
@@ -167,8 +169,6 @@ export function computeWhatIfProjection(materie, simulatedEntries) {
     projection: computeGraduationProjection(average)
   };
 }
-
-const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * V39.0 — Data "effettiva" in cui un esame è stato superato.
