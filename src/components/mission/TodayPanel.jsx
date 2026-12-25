@@ -3,7 +3,7 @@ import { Icon } from '../Icons.jsx';
 import EmptyState from '../EmptyState.jsx';
 import { QUOTA_STATUS_META } from '../../hooks/useKarenAutoRouter.js';
 import { formatHoursMinutes, formatDateShort, formatDateRelative, todayDateOnlyKey } from '../../utils/dateUtils.js';
-import { plurale } from '../../utils/format.js';
+import { plurale, minutiLabel } from '../../utils/format.js';
 import { BADGE, BTN_GHOST, BTN_SM } from '../../utils/designSystem.js';
 import { goTo, ROUTES } from '../../hooks/useArachnoForgeRouter.js';
 
@@ -195,7 +195,7 @@ export function QuotaRow({ q, todayKey }) {
  * @param {Function} props.onCloseDay
  * @param {boolean} props.dayClosed
  */
-export default function TodayPanel({ plan, quotas = [], calibration, monotask = false, onCloseDay, dayClosed = false, todayKey = todayDateOnlyKey() }) {
+export default function TodayPanel({ plan, quotas = [], calibration, monotask = false, todayMinutesByMode = null, onCloseDay, dayClosed = false, todayKey = todayDateOnlyKey() }) {
   const [showAll, setShowAll] = useState(false);
   if (!plan) return null;
   const oggiIds = new Set((plan.subjects || []).map((p) => p.materiaId));
@@ -276,6 +276,36 @@ export default function TodayPanel({ plan, quotas = [], calibration, monotask = 
                 </div>
               </div>
             )}
+            {todayMinutesByMode && (() => {
+              const items = [
+                { k: 'SINTESI', l: 'Sintesi', bar: 'bg-accent', t: 'text-accent' },
+                { k: 'STUDIO', l: 'Studio', bar: 'bg-secondary', t: 'text-secondary' },
+                { k: 'ESERCIZI', l: 'Esercizi', bar: 'bg-cyan-400', t: 'text-cyan-300' },
+                { k: 'RIPASSO', l: 'Ripasso', bar: 'bg-emerald-400', t: 'text-emerald-300' }
+              ]
+                .map((x) => ({ ...x, min: Math.max(0, Math.round(Number(todayMinutesByMode[x.k]) || 0)) }))
+                .filter((x) => x.min > 0);
+              const tot = items.reduce((a, b) => a + b.min, 0);
+              if (tot <= 0) return null;
+              return (
+                <div className="mt-2.5 space-y-1.5">
+                  <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-[var(--af-track)] gap-px" aria-hidden="true">
+                    {items.map((s) => (
+                      <span key={s.k} className={`h-full ${s.bar}`} style={{ width: `${(s.min / tot) * 100}%` }} />
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] ds-num text-slate-400">
+                    {items.map((s) => (
+                      <span key={s.k} className="inline-flex items-center gap-1">
+                        <span className={`w-1.5 h-1.5 rounded-full ${s.bar}`} aria-hidden="true" />
+                        <span>{s.l}</span>
+                        <span className={`font-semibold ${s.t}`}>{minutiLabel(s.min)}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
             {strutturale ? (
               <p className="text-xs text-primary mt-2.5 leading-relaxed">
                 Il piano non sta nei tempi: al tuo ritmo reale circa {formatHoursMinutes(plan.lateHours)} di lavoro restano scoperte agli esami. Oggi il tempo va alle

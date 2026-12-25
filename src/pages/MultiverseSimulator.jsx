@@ -78,6 +78,7 @@ function StatCard({ icon, iconTone, label, value, suffix, valueTone = 'text-whit
  * fine sotto l'asse; il punto degli esami senza data è un cerchio vuoto.
  */
 function GradeHistoryChart({ history }) {
+  const [activeIdx, setActiveIdx] = useState(null);
   const W = 600;
   const H = 220;
   const PAD_L = 36;
@@ -100,8 +101,13 @@ function GradeHistoryChart({ history }) {
     else x = PAD_L + (i / (history.length - 1)) * (W - PAD_L - PAD_R);
     const clamped = Math.min(Y_MAX, Math.max(Y_MIN, entry.average));
     const y = H - PAD_B - ((clamped - Y_MIN) / (Y_MAX - Y_MIN)) * (H - PAD_T - PAD_B);
-    return { x, y, entry };
+    return { x, y, entry, i };
   });
+
+  const resolvedIdx = activeIdx != null && activeIdx < points.length ? activeIdx : points.length - 1;
+  const activePoint = points[resolvedIdx] || null;
+  const prevPoint = resolvedIdx > 0 ? points[resolvedIdx - 1] : null;
+  const deltaAvg = activePoint && prevPoint ? activePoint.entry.average - prevPoint.entry.average : null;
 
   const path = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
   const area =
@@ -113,56 +119,109 @@ function GradeHistoryChart({ history }) {
   const last = history[history.length - 1];
 
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto" role="img" aria-label="Storico Media Ponderata">
-      <defs>
-        <linearGradient id="af-grade-area" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="rgb(var(--af-refuel-rgb))" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="rgb(var(--af-refuel-rgb))" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {gridLines.map((v) => {
-        const y = H - PAD_B - ((v - Y_MIN) / (Y_MAX - Y_MIN)) * (H - PAD_T - PAD_B);
-        return (
-          <g key={v}>
-            <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--af-line)" strokeWidth="1" />
-            <text x={4} y={y + 4} fontSize="11" fill="var(--af-fg-subtle)">
-              {v}
-            </text>
-          </g>
-        );
-      })}
-      {area && <path d={area} fill="url(#af-grade-area)" />}
-      {points.length > 1 && (
-        <path d={path} fill="none" stroke="rgb(var(--af-refuel-rgb))" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    <div className="space-y-2.5">
+      {activePoint && (
+        <div className="ds-well px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0 flex items-center gap-2 flex-wrap">
+            <span className="font-semibold text-white">
+              {activePoint.entry.senzaData ? 'Esami senza data' : formatDateOnlyHuman(activePoint.entry.dateKey)}
+            </span>
+            {Array.isArray(activePoint.entry.esami) && activePoint.entry.esami.length > 0 && (
+              <span className="text-slate-400 truncate max-w-[260px]">{activePoint.entry.esami.join(', ')}</span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 ds-num shrink-0">
+            <span className="font-bold text-secondary">{formatDecimal(activePoint.entry.average, 2)} / 30</span>
+            {deltaAvg != null && Math.abs(deltaAvg) >= 0.005 && (
+              <span className={`font-semibold ${deltaAvg > 0 ? 'text-emerald-300' : 'text-primary'}`}>
+                {deltaAvg > 0 ? '+' : ''}
+                {formatDecimal(deltaAvg, 2)}
+              </span>
+            )}
+          </div>
+        </div>
       )}
-      {points.map((p, i) => (
-        <circle
-          key={i}
-          cx={p.x}
-          cy={p.y}
-          r="4"
-          fill={p.entry.senzaData ? 'rgb(var(--af-panel-rgb))' : 'rgb(var(--af-refuel-rgb))'}
-          stroke={p.entry.senzaData ? 'rgb(var(--af-refuel-rgb))' : 'rgb(var(--af-panel-rgb))'}
-          strokeWidth={p.entry.senzaData ? 2 : 1.5}
-        >
-          <title>
-            {`${p.entry.senzaData ? 'Esami senza data' : formatDateOnlyHuman(p.entry.dateKey)} — media ${formatDecimal(p.entry.average, 2)}${
-              Array.isArray(p.entry.esami) && p.entry.esami.length ? ` · ${p.entry.esami.join(', ')}` : ''
-            }`}
-          </title>
-        </circle>
-      ))}
-      {first && (
-        <text x={PAD_L} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)">
-          {first.senzaData ? 'senza data' : formatDateOnlyHuman(first.dateKey)}
-        </text>
-      )}
-      {last && history.length > 1 && (
-        <text x={W - PAD_R} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)" textAnchor="end">
-          {last.senzaData ? 'oggi' : formatDateOnlyHuman(last.dateKey)}
-        </text>
-      )}
-    </svg>
+      <svg
+        viewBox={`0 0 ${W} ${H}`}
+        className="w-full h-auto"
+        role="img"
+        aria-label="Storico Media Ponderata"
+        onMouseLeave={() => setActiveIdx(null)}
+      >
+        <defs>
+          <linearGradient id="af-grade-area" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="rgb(var(--af-refuel-rgb))" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="rgb(var(--af-refuel-rgb))" stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {gridLines.map((v) => {
+          const y = H - PAD_B - ((v - Y_MIN) / (Y_MAX - Y_MIN)) * (H - PAD_T - PAD_B);
+          return (
+            <g key={v}>
+              <line x1={PAD_L} y1={y} x2={W - PAD_R} y2={y} stroke="var(--af-line)" strokeWidth="1" />
+              <text x={4} y={y + 4} fontSize="11" fill="var(--af-fg-subtle)">
+                {v}
+              </text>
+            </g>
+          );
+        })}
+        {area && <path d={area} fill="url(#af-grade-area)" />}
+        {points.length > 1 && (
+          <path d={path} fill="none" stroke="rgb(var(--af-refuel-rgb))" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        )}
+        {activePoint && (
+          <circle
+            cx={activePoint.x}
+            cy={activePoint.y}
+            r="9"
+            fill="rgb(var(--af-refuel-rgb))"
+            fillOpacity="0.18"
+            stroke="rgb(var(--af-refuel-rgb))"
+            strokeOpacity="0.55"
+            strokeWidth="1.5"
+            pointerEvents="none"
+          />
+        )}
+        {points.map((p) => {
+          const isSelected = p.i === resolvedIdx;
+          return (
+            <g key={p.i}>
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r={isSelected ? '5' : '4'}
+                fill={p.entry.senzaData ? 'rgb(var(--af-panel-rgb))' : 'rgb(var(--af-refuel-rgb))'}
+                stroke={p.entry.senzaData ? 'rgb(var(--af-refuel-rgb))' : 'rgb(var(--af-panel-rgb))'}
+                strokeWidth={p.entry.senzaData ? 2 : 1.5}
+              />
+              <circle
+                cx={p.x}
+                cy={p.y}
+                r="14"
+                fill="transparent"
+                className="cursor-pointer focus:outline-none"
+                tabIndex={0}
+                role="button"
+                aria-label={`${p.entry.senzaData ? 'Esami senza data' : formatDateOnlyHuman(p.entry.dateKey)}: media ${formatDecimal(p.entry.average, 2)}`}
+                onMouseEnter={() => setActiveIdx(p.i)}
+                onClick={() => setActiveIdx(p.i)}
+                onFocus={() => setActiveIdx(p.i)}
+              />
+            </g>
+          );
+        })}
+        {first && (
+          <text x={PAD_L} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)">
+            {first.senzaData ? 'senza data' : formatDateOnlyHuman(first.dateKey)}
+          </text>
+        )}
+        {last && history.length > 1 && (
+          <text x={W - PAD_R} y={H - 10} fontSize="11" fill="var(--af-fg-subtle)" textAnchor="end">
+            {last.senzaData ? 'oggi' : formatDateOnlyHuman(last.dateKey)}
+          </text>
+        )}
+      </svg>
+    </div>
   );
 }
 

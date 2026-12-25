@@ -259,7 +259,12 @@ function Shell() {
   // cominciare dall'alto, non scorrervi davanti.
   const mainScrollRef = useRef(null);
   useEffect(() => {
-    mainScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' });
+    const mainEl = mainScrollRef.current;
+    mainEl?.scrollTo({ top: 0, behavior: 'auto' });
+    const active = document.activeElement;
+    if (mainEl && (active === document.body || active === document.documentElement || mainEl.contains(active))) {
+      mainEl.focus({ preventScroll: true });
+    }
   }, [currentPage]);
 
   return (
@@ -286,11 +291,12 @@ function Shell() {
       <Sidebar currentPage={currentPage} navigate={navigate} />
       <main
         ref={mainScrollRef}
+        tabIndex={-1}
         // V37.0 — il padding orizzontale e inferiore vive ora TUTTO in
         // `.af-viewport` (index.css) con `max(…, env(safe-area-*))`: due
         // fonti in conflitto azzeravano il gutter su ogni dispositivo
         // senza notch. Qui resta solo il padding superiore.
-        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport pt-4 lg:pt-8 transition-shadow duration-500 relative ${
+        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport pt-4 lg:pt-8 transition-shadow duration-500 relative outline-none ${
           // V36.0 — vedi .af-fatigued in index.css: il segnale di fatica
           // resta (vignette + bordo interno) ma smette di desaturare e
           // scurire l'INTERA pagina, cioè di rendere più difficile leggere
@@ -303,7 +309,7 @@ function Shell() {
           <MaxCarnageBanner />
           <PageErrorBoundary key={currentPage} onRecover={() => navigate(ROUTES.MISSION_CONTROL)}>
             <Suspense fallback={<PageLoadingFallback />}>
-              <div key={currentPage} className="af-page-enter">
+              <div id="af-stage" key={currentPage} className="af-page-enter">
                 <PageSwitch currentPage={currentPage} />
               </div>
             </Suspense>

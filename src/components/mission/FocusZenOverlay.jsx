@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icons.jsx';
+import { useOverlayLayer } from '../Modal.jsx';
 import MathText from '../MathText.jsx';
 import { formatClock } from '../../utils/dateUtils.js';
 import { formatTopicElapsed } from '../../utils/multiTopicSession.js';
@@ -57,6 +58,9 @@ export default function FocusZenOverlay({
   const [noteText, setNoteText] = useState('');
   const [pulseFeedback, setPulseFeedback] = useState('');
   const [wakeLockActive, setWakeLockActive] = useState(false);
+  const panelRef = useRef(null);
+
+  useOverlayLayer({ open, onClose, panelRef, priority: 20 });
 
   // Ciclo Sospiro Fisiologico (2.5s + 1s + 6.5s = 10s)
   const BREATH_PHASES = [
@@ -117,11 +121,6 @@ export default function FocusZenOverlay({
   useEffect(() => {
     if (!open) return undefined;
     const onKey = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-        return;
-      }
       if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const tag = e.target?.tagName || '';
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) return;
@@ -147,7 +146,7 @@ export default function FocusZenOverlay({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, isPaused, onClose, onPause, onResume, onParkThought, onSwitchTopic, topicQueue, sfida?.id]);
+  }, [open, isPaused, onPause, onResume, onParkThought, onSwitchTopic, topicQueue, sfida?.id]);
 
   const effectiveSrc = useMemo(
     () => (sfida && materia ? resolveEffectiveSources(sfida, materia.sfide || []) : null),
@@ -193,6 +192,7 @@ export default function FocusZenOverlay({
 
   return createPortal(
     <div
+      ref={panelRef}
       role="dialog"
       aria-modal="true"
       aria-label="Modalità Focus Zen"

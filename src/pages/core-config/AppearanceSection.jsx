@@ -5,10 +5,10 @@ import { BADGE } from '../../utils/designSystem.js';
 import { Panel, Section, SettingRow, Switch } from './CorePrimitives.jsx';
 
 export const SUIT_OPTIONS = [
-  { id: SUITS.CLASSIC, nome: 'Classic Suit', descrizione: 'Rosso cremisi e blu elettrico', swatch: ['#E23636', '#1D83F0'] },
-  { id: SUITS.SYMBIOTE, nome: 'Symbiote Suit', descrizione: 'Nero e argento, bagliore viola', swatch: ['#cbd5e1', '#8b5cf6'] },
-  { id: SUITS.Y2099, nome: '2099 Suit', descrizione: 'Ciano e magenta futuristici', swatch: ['#d946ef', '#22d3ee'] },
-  { id: SUITS.PAPER, nome: 'Paper Lab (Chiaro)', descrizione: 'Sfondo chiaro riposante per iPad e biblioteca', swatch: ['#f8fafc', '#2563eb'] }
+  { id: SUITS.CLASSIC, nome: 'Classic Suit', descrizione: 'Rosso cremisi e blu elettrico', swatch: ['#ec4848', '#3890f5'], surface: '#0a0b0f', card: '#12141a' },
+  { id: SUITS.SYMBIOTE, nome: 'Symbiote Suit', descrizione: 'Nero e argento, bagliore viola', swatch: ['#9d74fa', '#cbd5e1'], surface: '#060608', card: '#0e0e12' },
+  { id: SUITS.Y2099, nome: '2099 Suit', descrizione: 'Ciano e magenta futuristici', swatch: ['#e25cf4', '#22d3ee'], surface: '#0a0711', card: '#130e1e' },
+  { id: SUITS.PAPER, nome: 'Paper Lab (Chiaro)', descrizione: 'Sfondo chiaro riposante per iPad e biblioteca', swatch: ['#dc2626', '#2563eb'], surface: '#f4f6fa', card: '#ffffff' }
 ];
 
 export default function AppearanceSection({
@@ -50,24 +50,47 @@ export default function AppearanceSection({
                 active ? 'border-secondary/60 bg-secondary/[0.07]' : locked ? 'border-line bg-panel opacity-60' : 'border-line bg-panel hover:border-line-strong'
               }`}
             >
-              <div className="flex items-center justify-between mb-3">
-                <div className="flex -space-x-1.5">
-                  {suit.swatch.map((color, i) => (
-                    <span
-                      key={i}
-                      className="w-6 h-6 rounded-full border-2 border-panel"
-                      style={{ backgroundColor: color, filter: locked ? 'grayscale(0.7)' : 'none' }}
-                    />
-                  ))}
+              <div
+                className="relative rounded-lg border p-2 mb-3 overflow-hidden"
+                style={{
+                  backgroundColor: suit.surface,
+                  borderColor: suit.id === SUITS.PAPER ? 'rgb(15 23 42 / 0.14)' : 'rgb(255 255 255 / 0.08)',
+                  filter: locked ? 'grayscale(0.7)' : 'none'
+                }}
+                aria-hidden="true"
+              >
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <span className="h-1.5 w-10 rounded-full" style={{ backgroundColor: suit.swatch[0] }} />
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: suit.swatch[1] }} />
                 </div>
-                {active ? (
-                  <span className={BADGE.blue}>
-                    <Icon name="check" className="w-3 h-3" />
-                    In uso
-                  </span>
-                ) : locked ? (
-                  <Icon name="lock" className="w-4 h-4 text-slate-500" />
-                ) : null}
+                <div
+                  className="rounded-md p-1.5 space-y-1 border"
+                  style={{
+                    backgroundColor: suit.card,
+                    borderColor: suit.id === SUITS.PAPER ? 'rgb(15 23 42 / 0.1)' : 'rgb(255 255 255 / 0.06)'
+                  }}
+                >
+                  <span
+                    className="block h-1 w-3/4 rounded-full"
+                    style={{ backgroundColor: suit.id === SUITS.PAPER ? 'rgb(15 23 42 / 0.65)' : 'rgb(241 245 249 / 0.7)' }}
+                  />
+                  <div className="flex items-center gap-1">
+                    <span className="h-1 flex-1 rounded-full" style={{ backgroundColor: suit.swatch[1], opacity: 0.85 }} />
+                    <span className="h-1 w-4 rounded-full" style={{ backgroundColor: suit.swatch[0], opacity: 0.6 }} />
+                  </div>
+                </div>
+                <div className="absolute top-1.5 right-1.5">
+                  {active ? (
+                    <span className={`${BADGE.blue} !text-[10px] !py-0 !px-1.5 shadow-sm`}>
+                      <Icon name="check" className="w-2.5 h-2.5" />
+                      In uso
+                    </span>
+                  ) : locked ? (
+                    <span className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-black/50 text-slate-300">
+                      <Icon name="lock" className="w-3 h-3" />
+                    </span>
+                  ) : null}
+                </div>
               </div>
               <p className="text-sm font-semibold text-slate-100">{suit.nome}</p>
               <p className="text-xs text-slate-500 mt-0.5">{locked ? lockReason : suit.descrizione}</p>

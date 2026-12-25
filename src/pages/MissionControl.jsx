@@ -638,6 +638,11 @@ export default function MissionControl() {
     setBridgeModalOpen(true);
   });
 
+  // V54 — Apre "Chiudi la giornata" dalla palette comandi.
+  useIntent(INTENT.OPEN_CLOSE_DAY, () => {
+    setCloseDayOpen(true);
+  });
+
   // V41 — "Avvia Focus" dalla palette comandi (Ctrl K).
   useIntent(INTENT.TIMER_START_NOW, () => {
     if (timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief) handleStartNow();
@@ -1630,6 +1635,7 @@ export default function MissionControl() {
               seq={sequenza}
               minutes={effectiveFocusMinutes}
               plan={derived.planToday}
+              todayMinutesByMode={derived.todayMinutesByMode}
               onStart={handleStartNow}
               onStartShort={handleStartShort}
               onOpenDetails={() => setDetailsOpen((v) => !v)}
@@ -1793,6 +1799,7 @@ export default function MissionControl() {
                 quotas={derived.karenQuotas}
                 calibration={derived.calibration}
                 monotask={derived.karenMonotaskActive}
+                todayMinutesByMode={derived.todayMinutesByMode}
                 onCloseDay={() => setCloseDayOpen(true)}
                 dayClosed={derived.dayClosedToday}
                 todayKey={todayKey}

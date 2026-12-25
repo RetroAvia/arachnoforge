@@ -45,7 +45,7 @@ function ScoreRing({ score, className = '' }) {
   return (
     <div className={`relative w-16 h-16 shrink-0 ${className}`}>
       <svg viewBox="0 0 56 56" className="w-16 h-16 -rotate-90" aria-hidden="true">
-        <circle cx="28" cy="28" r={r} fill="none" stroke="rgb(255 255 255 / 0.08)" strokeWidth="5" />
+        <circle cx="28" cy="28" r={r} fill="none" stroke="var(--af-track)" strokeWidth="5" />
         <circle
           cx="28"
           cy="28"

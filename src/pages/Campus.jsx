@@ -72,7 +72,7 @@ function quandoProssima(p) {
 
 /** Disposizione delle lezioni sovrapposte dello stesso giorno, affiancate. */
 function layoutDay(lezioni) {
-  const sorted = [...lezioni].sort((a, b) => timeToMinutes(a.inizio) - timeToMinutes(b.inizio));
+  const sorted = lezioni.toSorted((a, b) => timeToMinutes(a.inizio) - timeToMinutes(b.inizio));
   const out = [];
   let cluster = [];
   let clusterEnd = -1;
@@ -495,7 +495,7 @@ function LessonBlock({ l, onClick, style }) {
       type="button"
       onClick={onClick}
       style={style}
-      className={`absolute rounded-md border text-left px-2 py-1.5 overflow-hidden transition-colors duration-150 ${c.block}`}
+      className={`af-lesson-block absolute rounded-md border text-left px-2 py-1.5 overflow-hidden transition-colors duration-150 ${c.block}`}
       title={`${l.materia?.nome ?? ''} · ${l.inizio}–${l.fine}${l.aula ? ` · ${l.aula}` : ''}`}
     >
       <span className={`block text-xs font-semibold leading-tight line-clamp-2 ${c.text}`}>{l.materia?.nome}</span>

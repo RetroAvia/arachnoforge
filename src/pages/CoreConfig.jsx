@@ -170,7 +170,10 @@ function PianoSettings({ settings, calibration, onChange }) {
             value={capInput}
             onChange={(e) => setCapInput(e.target.value)}
             onBlur={commitCap}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onKeyDown={(e) => {
+              if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
             placeholder="auto"
             aria-label="Ore di studio al giorno (vuoto = misurate)"
             className={`${INPUT} ds-input-sm ds-num !w-24`}
@@ -233,7 +236,10 @@ function PianoSettings({ settings, calibration, onChange }) {
             value={chiusuraInput}
             onChange={(e) => setChiusuraInput(e.target.value)}
             onBlur={commitChiusura}
-            onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+            onKeyDown={(e) => {
+              if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
             aria-label="Ora da cui proporre la chiusura della giornata"
             className={`${INPUT} ds-input-sm ds-num !w-20`}
           />
@@ -682,6 +688,29 @@ export default function CoreConfig() {
         actions={<span className={BADGE.slate}>Schema v{SCHEMA_VERSION}</span>}
       />
 
+      {/* V54 — Barra rapida orizzontale su mobile e tablet (< 1200 px). */}
+      <nav
+        className="min-[1200px]:hidden sticky top-14 lg:top-0 z-20 -mx-4 px-4 py-2 bg-app/90 backdrop-blur-md border-b border-line af-tab-strip"
+        aria-label="Indice rapido impostazioni"
+      >
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => scrollTo(s.id)}
+            aria-current={activeSection === s.id ? 'true' : undefined}
+            className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+              activeSection === s.id
+                ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
+                : 'border-line bg-panel text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Icon name={s.icon} className="w-3.5 h-3.5 shrink-0" />
+            {s.label}
+          </button>
+        ))}
+      </nav>
+
       {/* V41 — l'indice laterale compare da 1200 px: sotto, con la barra
           laterale dell'app già aperta, toglieva troppo spazio alle righe. */}
       <div className="grid grid-cols-1 min-[1200px]:grid-cols-[210px_minmax(0,1fr)] gap-8 items-start">
@@ -722,7 +751,10 @@ export default function CoreConfig() {
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   onBlur={commitUsername}
-                  onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                  onKeyDown={(e) => {
+              if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
                   className={`${INPUT} sm:!w-64`}
                   aria-label="Nome"
                 />
@@ -800,7 +832,10 @@ export default function CoreConfig() {
                         value={f.value}
                         onChange={(e) => f.set(e.target.value)}
                         onBlur={commitSettings}
-                        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+                        onKeyDown={(e) => {
+              if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
                         className={`${INPUT} ds-num !pr-12`}
                       />
                       <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 pointer-events-none">min</span>
@@ -1340,7 +1375,10 @@ export default function CoreConfig() {
                             setAdminPassword(e.target.value);
                             if (adminError) setAdminError(null);
                           }}
-                          onKeyDown={(e) => e.key === 'Enter' && handleActivateSandbox()}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+                            if (e.key === 'Enter') handleActivateSandbox();
+                          }}
                           placeholder={passphraseConfigured ? 'Passphrase di override' : 'Nessuna passphrase richiesta'}
                           disabled={!passphraseConfigured}
                           autoComplete="off"

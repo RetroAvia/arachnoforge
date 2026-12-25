@@ -36,6 +36,7 @@ import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
 import { reviewLoadByDate, nodeRetrievability } from '../utils/spiderSense.js';
 import { isGoblinProtocol, computeEstimatedCompletion } from '../utils/materiaMeta.js';
+import { recommendMateriaNextStep } from '../utils/nowTarget.js';
 import {
   CUSTOM_COURSE_ID,
   getCourseDropdownOptions,
@@ -298,7 +299,7 @@ export default function QuadrantHub() {
   const sessionStatsBySfidaId = useMemo(() => indexStarLogBySfida(state.starLog), [state.starLog]);
 
   const sortedMaterie = useMemo(
-    () => [...materie].sort((a, b) => (spiderScoreById.get(b.id) || 0) - (spiderScoreById.get(a.id) || 0)),
+    () => materie.toSorted((a, b) => (spiderScoreById.get(b.id) || 0) - (spiderScoreById.get(a.id) || 0)),
     [materie, spiderScoreById]
   );
 
@@ -400,8 +401,9 @@ export default function QuadrantHub() {
     [selectedMateria]
   );
   const hasActiveFilter = searchQuery.trim().length > 0 || nodeFilter !== 'ALL';
-  const filteredRootNodes = useMemo(() => {
-    if (!hasActiveFilter) return rootNodes;
+  const recommendedStep = useMemo(() => recommendMateriaNextStep(selectedMateria), [selectedMateria]);
+  const { filteredRootNodes, filteredMatchCount } = useMemo(() => {
+    if (!hasActiveFilter) return { filteredRootNodes: rootNodes, filteredMatchCount: selectedSfide.length };
     const q = searchQuery.trim().toLowerCase();
     const childrenMap = new Map();
     selectedSfide.forEach((s) => {
@@ -419,6 +421,8 @@ export default function QuadrantHub() {
       const st = deriveNodeStatus(s, selectedSfide);
       if (nodeFilter === 'TODO') return st === NODE_STATUS.AVAILABLE || st === NODE_STATUS.LOCKED;
       if (nodeFilter === 'IN_PROGRESS') return st === NODE_STATUS.IN_PROGRESS || st === NODE_STATUS.NEEDS_REVIEW;
+      if (nodeFilter === 'REVIEW') return st === NODE_STATUS.NEEDS_REVIEW;
+      if (nodeFilter === 'NOTES') return Boolean(s.note && String(s.note).trim());
       if (nodeFilter === 'HARD') return s.difficulty === DIFFICULTY.HARD;
       if (nodeFilter === 'NO_EX') {
         const tot = (Array.isArray(s.esercizi) ? s.esercizi : []).reduce((a, e) => a + (Number(e?.fatti) || 0), 0);
@@ -431,7 +435,8 @@ export default function QuadrantHub() {
       const ch = childrenMap.get(s.id) || [];
       return ch.some(matchesSubtree);
     };
-    return rootNodes.filter(matchesSubtree);
+    const matchCount = selectedSfide.filter(matchesSelf).length;
+    return { filteredRootNodes: rootNodes.filter(matchesSubtree), filteredMatchCount: matchCount };
   }, [hasActiveFilter, rootNodes, selectedSfide, searchQuery, nodeFilter]);
 
   const effectiveExpandSignal = useMemo(() => {
@@ -1212,6 +1217,14 @@ export default function QuadrantHub() {
                   if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }}
                 onEnrichNodes={() => setAiEnrichOpen(true)}
+                recommendedStep={recommendedStep}
+                onOpenRecommendedNode={(node) => {
+                  setWorkspaceTab('tree');
+                  openNodeDetail(node);
+                }}
+                onFocusRecommendedStep={(step) =>
+                  startFocusFromNode({ materiaId: selectedMateria.id, sfidaId: step.node.id, intent: step.mode })
+                }
               />
 
               {/* V46 — Workspace tabs: Skill Tree vs Da ricordare & Errori */}
@@ -1364,6 +1377,8 @@ export default function QuadrantHub() {
                           { id: 'ALL', label: 'Tutti' },
                           { id: 'TODO', label: 'Da studiare' },
                           { id: 'IN_PROGRESS', label: 'In corso' },
+                          { id: 'REVIEW', label: 'Da ripassare' },
+                          { id: 'NOTES', label: 'Con appunti' },
                           { id: 'HARD', label: 'Ostici' },
                           { id: 'NO_EX', label: 'Senza es.' }
                         ].map((f) => (
@@ -1381,6 +1396,11 @@ export default function QuadrantHub() {
                             {f.label}
                           </button>
                         ))}
+                        {hasActiveFilter && (
+                          <span className={`${BADGE.blue} !text-[10px] !py-0.5 ds-num ml-1`} title="Argomenti corrispondenti">
+                            {filteredMatchCount}/{selectedSfide.length}
+                          </span>
+                        )}
                       </div>
                       <div className="flex items-center gap-1 ml-auto">
                         <button
@@ -1478,21 +1498,31 @@ export default function QuadrantHub() {
                             </button>
                           </div>
                         ) : (
-                          filteredRootNodes.map((node) => (
-                            <ParentModuleCard
-                              key={node.id}
-                              node={node}
-                              materia={selectedMateria}
-                              onSelect={openNodeDetail}
-                              bountyIds={bountySfidaIds}
-                              sessionStatsBySfidaId={sessionStatsBySfidaId}
-                              selectionMode={selectionMode}
-                              selectedIds={selectedNodeIds}
-                              onToggleSelect={toggleNodeSelection}
-                              activeNodeId={liveNodeDetail?.id || null}
-                              expandSignal={effectiveExpandSignal}
-                            />
-                          ))
+                          filteredRootNodes.map((node, idx) => {
+                            const card = (
+                              <ParentModuleCard
+                                key={node.id}
+                                node={node}
+                                materia={selectedMateria}
+                                onSelect={openNodeDetail}
+                                bountyIds={bountySfidaIds}
+                                sessionStatsBySfidaId={sessionStatsBySfidaId}
+                                selectionMode={selectionMode}
+                                selectedIds={selectedNodeIds}
+                                onToggleSelect={toggleNodeSelection}
+                                activeNodeId={liveNodeDetail?.id || null}
+                                expandSignal={effectiveExpandSignal}
+                              />
+                            );
+                            if (idx >= 6) {
+                              return (
+                                <div key={node.id} className="af-cv-card">
+                                  {card}
+                                </div>
+                              );
+                            }
+                            return card;
+                          })
                         )}
                       </div>
 

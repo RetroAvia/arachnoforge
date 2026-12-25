@@ -6,9 +6,10 @@ import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import WeeklyReviewCard from '../components/WeeklyReviewCard.jsx';
 import ManualSessionModal from '../components/ManualSessionModal.jsx';
+import { ReviewButtons } from './quadrant-hub/SkillTreeNodes.jsx';
 import { getDateKey, formatHoursMinutes, daysUntilDateOnly, formatDateOnlyHuman, monthKeyFromDateKey, currentMonthKey, formatMonthYearHuman } from '../utils/dateUtils.js';
 import { DIFFICULTY_META, FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
-import { REVIEW_RATING, REVIEW_RATING_META } from '../utils/spiderSense.js';
+import { reviewLoadByDate } from '../utils/spiderSense.js';
 import { CARD, CARD_NOPAD, BADGE } from '../utils/designSystem.js';
 import { computeGradeHistory, computeWeightedAverage } from '../utils/gpaEngine.js';
 import { formatInt, formatDecimal, minutiLabel } from '../utils/format.js';
@@ -80,7 +81,7 @@ function Ring({ pct, size = 96, stroke = 8, tone = 'text-secondary', label }) {
   return (
     <div className={`relative shrink-0 ${tone}`} style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="-rotate-90" aria-hidden="true">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgb(255 255 255 / 0.08)" strokeWidth={stroke} />
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--af-track)" strokeWidth={stroke} />
         {pct != null && (
           <circle
             cx={size / 2}
@@ -362,7 +363,9 @@ export default function StarLog() {
     };
   }, [dayStatsByDay]);
   const [hoverDay, setHoverDay] = useState(null);
+  const [selectedDayKey, setSelectedDayKey] = useState(null);
   const heatmapScrollRef = useRef(null);
+  const historyRef = useRef(null);
   // Su schermi stretti la heatmap scorre di lato: si parte dalla settimana di oggi.
   useEffect(() => {
     const el = heatmapScrollRef.current;
@@ -554,15 +557,13 @@ export default function StarLog() {
   }, [dayStatsByDay, derived.nextExam, derived.karenQuotaByMateriaId, state.starLog, state.settings.focusTime]);
 
   const sortedReviews = useMemo(() => {
-    const rows = [...derived.upcomingReviews];
-    rows.sort((a, b) => {
+    return derived.upcomingReviews.toSorted((a, b) => {
       if (sortKey === 'materia') return a.materiaNome.localeCompare(b.materiaNome);
       // V39 — ordine per difficoltà reale (Difficile → Facile), non
       // alfabetico ('EASY' < 'HARD' < 'MEDIUM').
       if (sortKey === 'difficolta') return (DIFFICULTY_RANK[b.difficulty] ?? 1) - (DIFFICULTY_RANK[a.difficulty] ?? 1);
       return (a.nextReviewDate || '').localeCompare(b.nextReviewDate || '');
     });
-    return rows;
   }, [derived.upcomingReviews, sortKey]);
 
   // V16.0 (Pillar 5) — Cronologia Sessioni raggruppata per Mese/Anno,
@@ -583,7 +584,7 @@ export default function StarLog() {
     return Array.from(byMonth.entries())
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([monthKey, entries]) => {
-        const sorted = [...entries].sort((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
+        const sorted = entries.toSorted((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''));
         const focusEntries = entries.filter((e) => e.type === 'FOCUS_SESSION');
         const totalMinutesMonth = focusEntries.reduce((sum, e) => sum + (e.minutes || 0), 0);
         const totalXpMonth = entries.reduce((sum, e) => sum + (e.xp || 0), 0);
@@ -597,6 +598,34 @@ export default function StarLog() {
     focusQualityStats.ratedTotal > 0 ? Math.round((focusQualityStats.counts.FLOW / focusQualityStats.ratedTotal) * 100) : null;
   const delta = weeklyBugle.previousWeek.minutesDeltaPct;
   const [manualModalOpen, setManualModalOpen] = useState(false);
+
+  const selectedDayInfo = useMemo(() => {
+    if (!selectedDayKey) return null;
+    const stats = dayStatsByDay.get(selectedDayKey) || { minutes: 0, xp: 0 };
+    const entries = state.starLog.filter(
+      (e) =>
+        e &&
+        e.dateKey === selectedDayKey &&
+        (e.type === 'FOCUS_SESSION' || e.type === 'BOSS_WIN' || e.type === 'BOSS_LOSS')
+    );
+    return { key: selectedDayKey, minutes: stats.minutes, xp: stats.xp, entries };
+  }, [selectedDayKey, dayStatsByDay, state.starLog]);
+
+  const sfidaNameById = useMemo(
+    () =>
+      new Map(
+        (Array.isArray(state.materie) ? state.materie : [])
+          .flatMap((m) => (Array.isArray(m?.sfide) ? m.sfide : []))
+          .filter((s) => s && s.id)
+          .map((s) => [s.id, s.nome || s.id])
+      ),
+    [state.materie]
+  );
+
+  const materiePianoById = useMemo(
+    () => new Map((Array.isArray(derived.materiePiano) ? derived.materiePiano : []).map((m) => [m.id, m])),
+    [derived.materiePiano]
+  );
 
   return (
     <div className="space-y-6">
@@ -816,7 +845,9 @@ export default function StarLog() {
           subtitle={
             hoverDay
               ? `${formatDateOnlyHuman(hoverDay.key)} · ${hoverDay.minutes > 0 ? `${minutiLabel(hoverDay.minutes)} di Focus · ${formatInt(hoverDay.xp)} XP` : 'nessuna sessione'}`
-              : 'Ultime 53 settimane. Passa sopra un giorno per i dettagli.'
+              : selectedDayInfo
+              ? `Selezionato: ${formatDateOnlyHuman(selectedDayInfo.key)} · ${selectedDayInfo.minutes > 0 ? `${minutiLabel(selectedDayInfo.minutes)} · ${formatInt(selectedDayInfo.xp)} XP` : 'nessuna sessione'}`
+              : 'Ultime 53 settimane. Tocca un giorno per filtrare la cronologia.'
           }
         >
           <div className="flex items-center gap-1.5 text-xs text-slate-500" aria-hidden="true">
@@ -846,14 +877,22 @@ export default function StarLog() {
                 <span className="text-[10px] text-slate-500 leading-none self-center">{d === 0 ? 'Lun' : d === 2 ? 'Mer' : d === 4 ? 'Ven' : ''}</span>
                 {heatmap.cols.map((col, wi) => {
                   const day = col[d];
+                  if (day.future) {
+                    return <span key={day.key} className="aspect-square rounded-[3px] bg-transparent" data-week={wi} aria-hidden="true" />;
+                  }
+                  const isHighlighted = hoverDay?.key === day.key || selectedDayKey === day.key;
                   return (
-                    <span
+                    <button
                       key={day.key}
-                      onMouseEnter={() => setHoverDay(day.future ? null : day)}
-                      className={`aspect-square rounded-[3px] ${day.future ? 'bg-transparent' : LEVEL_CLASSES[intensityLevel(day.minutes)]} ${
-                        hoverDay?.key === day.key ? 'ring-1 ring-white/70' : ''
+                      type="button"
+                      onMouseEnter={() => setHoverDay(day)}
+                      onClick={() => setSelectedDayKey((prev) => (prev === day.key ? null : day.key))}
+                      aria-pressed={selectedDayKey === day.key}
+                      aria-label={`${formatDateOnlyHuman(day.key)}: ${day.minutes > 0 ? minutiLabel(day.minutes) : 'nessuna sessione'}`}
+                      className={`aspect-square rounded-[3px] transition-transform hover:scale-110 focus:outline-none ${LEVEL_CLASSES[intensityLevel(day.minutes)]} ${
+                        isHighlighted ? 'ring-1 ring-white/75 af-heatmap-ring relative z-10' : ''
                       }`}
-                      title={day.future ? undefined : `${formatDateOnlyHuman(day.key)}: ${day.minutes > 0 ? minutiLabel(day.minutes) : 'nessuna sessione'}`}
+                      title={`${formatDateOnlyHuman(day.key)}: ${day.minutes > 0 ? minutiLabel(day.minutes) : 'nessuna sessione'}`}
                       data-week={wi}
                     />
                   );
@@ -862,6 +901,33 @@ export default function StarLog() {
             ))}
           </div>
         </div>
+
+        {selectedDayInfo && (
+          <div className="ds-well px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="text-xs text-slate-300 ds-num">
+              <strong className="text-white">{formatDateOnlyHuman(selectedDayInfo.key)}</strong>
+              {' · '}
+              {selectedDayInfo.minutes > 0 ? `${minutiLabel(selectedDayInfo.minutes)} di Focus` : 'Nessun minuto di Focus'}
+              {selectedDayInfo.xp > 0 ? ` · +${formatInt(selectedDayInfo.xp)} XP` : ''}
+              {' · '}
+              {selectedDayInfo.entries.length === 1 ? '1 evento' : `${selectedDayInfo.entries.length} eventi`}
+            </div>
+            <div className="flex items-center gap-2">
+              {selectedDayInfo.entries.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => historyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                  className="ds-btn ds-btn-ghost ds-btn-sm"
+                >
+                  Mostra eventi
+                </button>
+              )}
+              <button type="button" onClick={() => setSelectedDayKey(null)} className="ds-btn ds-btn-quiet ds-btn-sm">
+                Azzera filtro
+              </button>
+            </div>
+          </div>
+        )}
 
         <dl className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-line">
           <div>
@@ -1001,6 +1067,8 @@ export default function StarLog() {
           <ul className="divide-y divide-white/[0.06] rounded-xl border border-line overflow-hidden">
             {sortedReviews.map((row) => {
               const diffMeta = DIFFICULTY_META[row.difficulty] || DIFFICULTY_META.MEDIUM;
+              const m = materiePianoById.get(row.materiaId) || null;
+              const nodo = m && Array.isArray(m.sfide) ? m.sfide.find((x) => x && x.id === row.sfidaId) || null : null;
               return (
                 <li key={row.sfidaId} className="flex flex-col md:flex-row md:items-center gap-3 px-3.5 py-3 bg-surface/50 hover:bg-surface transition-colors">
                   <div className="min-w-0 flex-1">
@@ -1009,17 +1077,14 @@ export default function StarLog() {
                       {row.materiaNome} · {diffMeta.label} · ripasso dal {row.nextReviewDate ? formatDateOnlyHuman(row.nextReviewDate) : '—'}
                     </p>
                   </div>
-                  <div className="grid grid-cols-3 gap-1.5 md:w-[300px] shrink-0">
-                    {Object.values(REVIEW_RATING).map((rating) => (
-                      <button
-                        key={rating}
-                        type="button"
-                        onClick={() => actions.reviewSfida(row.materiaId, row.sfidaId, rating)}
-                        className="ds-btn ds-btn-ghost ds-btn-sm"
-                      >
-                        <span className={REVIEW_RATING_META[rating].color}>{REVIEW_RATING_META[rating].label}</span>
-                      </button>
-                    ))}
+                  <div className="w-full md:w-[360px] shrink-0">
+                    <ReviewButtons
+                      size="small"
+                      sfida={nodo || row}
+                      examDate={m?.examDate || null}
+                      load={m ? reviewLoadByDate(m.sfide, row.sfidaId) : null}
+                      onReview={(rating) => actions.reviewSfida(row.materiaId, row.sfidaId, rating)}
+                    />
                   </div>
                 </li>
               );
@@ -1030,10 +1095,23 @@ export default function StarLog() {
 
       {/* V16.0 (Pillar 5) — Cronologia per mese: il mese corrente aperto, i
           passati chiusi. Scala a centinaia di sessioni. */}
-      <section className="space-y-3" aria-label="Cronologia sessioni">
-        <div className="flex items-center justify-between gap-3 px-1">
-          <h2 className="ds-h2">Cronologia</h2>
-          {monthGroups.length > 1 && (
+      <section ref={historyRef} className="space-y-3 scroll-mt-16 lg:scroll-mt-4" aria-label="Cronologia sessioni">
+        <div className="flex items-center justify-between gap-3 px-1 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <h2 className="ds-h2">Cronologia</h2>
+            {selectedDayInfo && (
+              <button
+                type="button"
+                onClick={() => setSelectedDayKey(null)}
+                className={`${BADGE.blue} hover:brightness-110`}
+                title="Rimuovi il filtro per giorno"
+              >
+                {formatDateOnlyHuman(selectedDayInfo.key)}
+                <Icon name="close" className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+          {!selectedDayInfo && monthGroups.length > 1 && (
             <button
               type="button"
               onClick={() =>
@@ -1045,7 +1123,29 @@ export default function StarLog() {
             </button>
           )}
         </div>
-        {monthGroups.length === 0 ? (
+        {selectedDayInfo ? (
+          <div className={`${CARD} space-y-2`}>
+            {selectedDayInfo.entries.length === 0 ? (
+              <EmptyState
+                variant="log"
+                compact
+                title="Nessun evento in questa data"
+                subtitle={`Non ci sono sessioni o simulazioni registrate il ${formatDateOnlyHuman(selectedDayInfo.key)}.`}
+              />
+            ) : (
+              selectedDayInfo.entries
+                .toSorted((a, b) => (b.timestamp || '').localeCompare(a.timestamp || ''))
+                .map((entry, i) => (
+                  <TimelineEntry
+                    key={`${entry.type}-${entry.timestamp || entry.dateKey}-${i}`}
+                    entry={entry}
+                    onDeleteManual={actions.deleteManualSession}
+                    sfidaNameById={sfidaNameById}
+                  />
+                ))
+            )}
+          </div>
+        ) : monthGroups.length === 0 ? (
           <div className={CARD}>
             <EmptyState
               variant="log"
@@ -1089,14 +1189,7 @@ export default function StarLog() {
                         key={`${entry.type}-${entry.timestamp || entry.dateKey}-${i}`}
                         entry={entry}
                         onDeleteManual={actions.deleteManualSession}
-                        sfidaNameById={
-                          new Map(
-                            (Array.isArray(state.materie) ? state.materie : [])
-                              .flatMap((m) => (Array.isArray(m?.sfide) ? m.sfide : []))
-                              .filter((s) => s && s.id)
-                              .map((s) => [s.id, s.nome || s.id])
-                          )
-                        }
+                        sfidaNameById={sfidaNameById}
                       />
                     ))}
                   </div>

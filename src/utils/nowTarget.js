@@ -474,3 +474,64 @@ export function tomorrowPlanDraft({ timeline = [], materie = [], allTrackedRevie
     giornoLibero: items.length === 0
   };
 }
+
+/**
+ * V54 — Consiglia il singolo prossimo passo dentro una materia del Web-Matrix
+ * (pensato per alberi grandi da 70–140+ nodi):
+ *   1. Ripasso dovuto (Spider-Sense NEEDS_REVIEW);
+ *   2. Sintesi fonti in sospeso o avviata;
+ *   3. Studio teorico sul nodo avviato / primo libero con appunti pronti;
+ *   4. Gap esercizi su prove scritte;
+ *   5. Consolidamento (ripasso sul nodo con ritenzione più bassa).
+ */
+export function recommendMateriaNextStep(materia, todayKey = todayDateOnlyKey()) {
+  if (!materia || materia.examPassed) return null;
+  const sfide = Array.isArray(materia.sfide) ? materia.sfide.filter(Boolean) : [];
+  if (sfide.length === 0) return null;
+
+  const treeNodes = nodesInTreeOrder(materia);
+
+  const dueReview = treeNodes.find((s) => deriveNodeStatus(s, sfide) === NODE_STATUS.NEEDS_REVIEW);
+  if (dueReview) {
+    return { node: dueReview, mode: WORK_MODE.RIPASSO, badge: 'Ripasso dovuto', tone: 'amber' };
+  }
+
+  const sintesiNode = nodoInSintesi(materia);
+  if (sintesiNode) {
+    const src = nodeSources(sintesiNode);
+    if (src.residue > 0 && !src.conclusa) {
+      return { node: sintesiNode, mode: WORK_MODE.SINTESI, badge: 'Sintesi fonti', tone: 'amber' };
+    }
+  }
+
+  const studioNode = pickNode(materia, WORK_MODE.STUDIO, todayKey);
+  if (studioNode) {
+    const started = Number(studioNode.pagineStudiate) > 0 || Number(studioNode.focusMinutes) > 0;
+    return {
+      node: studioNode,
+      mode: WORK_MODE.STUDIO,
+      badge: started ? 'Continua studio' : 'Prossimo argomento',
+      tone: 'blue'
+    };
+  }
+
+  if (haProvaScritta(materia)) {
+    const exNode = treeNodes
+      .map((s) => {
+        const done = (Array.isArray(s.esercizi) ? s.esercizi : []).reduce((acc, e) => acc + (Number(e?.fatti) || 0), 0);
+        return { s, gap: Math.max(0, (Number(s.eserciziMinimi) || 0) - done) };
+      })
+      .filter((x) => x.gap > 0)
+      .toSorted((a, b) => b.gap - a.gap)[0]?.s;
+    if (exNode) {
+      return { node: exNode, mode: WORK_MODE.ESERCIZI, badge: 'Target esercizi', tone: 'cyan' };
+    }
+  }
+
+  const consolidation = pickNode(materia, WORK_MODE.RIPASSO, todayKey);
+  if (consolidation) {
+    return { node: consolidation, mode: WORK_MODE.RIPASSO, badge: 'Ripasso consolidamento', tone: 'green' };
+  }
+
+  return null;
+}

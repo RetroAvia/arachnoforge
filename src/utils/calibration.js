@@ -67,7 +67,7 @@ export const EXERCISE_MIN_SAMPLES = 3;
 
 function median(values) {
   if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
+  const sorted = values.toSorted((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
@@ -563,7 +563,7 @@ export function computePagesPerHour(materie, starLog = null) {
 
   let trendPct = null;
   if (sessionRates.length >= 6) {
-    const sorted = [...sessionRates].sort((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
+    const sorted = sessionRates.toSorted((a, b) => String(a.dateKey).localeCompare(String(b.dateKey)));
     const mid = Math.floor(sorted.length / 2);
     const earlier = median(sorted.slice(0, mid).map((x) => x.rate));
     const recent = median(sorted.slice(mid).map((x) => x.rate));

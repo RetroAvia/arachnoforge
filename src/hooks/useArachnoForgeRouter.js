@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { flushSync } from 'react-dom';
 
 /**
  * Router SPA custom basato su window.location.hash — nessuna dipendenza
@@ -89,7 +90,25 @@ export function useArachnoForgeRouter() {
   const [currentPage, setCurrentPage] = useState(parseHash);
 
   useEffect(() => {
-    const onHashChange = () => setCurrentPage(parseHash());
+    const onHashChange = () => {
+      const next = parseHash();
+      const canTransition =
+        typeof document !== 'undefined' &&
+        typeof document.startViewTransition === 'function' &&
+        document.body?.dataset?.effects !== 'lite' &&
+        !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      if (!canTransition) {
+        setCurrentPage(next);
+        return;
+      }
+      try {
+        document.startViewTransition(() => {
+          flushSync(() => setCurrentPage(next));
+        });
+      } catch {
+        setCurrentPage(next);
+      }
+    };
     window.addEventListener('hashchange', onHashChange);
     if (!window.location.hash) {
       window.location.hash = `/${DEFAULT_ROUTE}`;

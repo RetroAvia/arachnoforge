@@ -117,7 +117,7 @@ export function handleFocusCompleted(state, action) {
           return { item: a, minutes: fl, rem: exact - fl };
         });
         let rem = focusMinutes - shares.reduce((acc, s) => acc + s.minutes, 0);
-        const byRem = [...shares].sort((x, y) => y.rem - x.rem);
+        const byRem = shares.toSorted((x, y) => y.rem - x.rem);
         for (let i = 0; i < byRem.length && rem > 0; i += 1) {
           byRem[i].minutes += 1;
           rem -= 1;

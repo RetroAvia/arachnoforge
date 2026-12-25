@@ -31,7 +31,9 @@ export const INTENT = {
   /** V45 — Apre la modale di registrazione sessione manuale offline. */
   OPEN_MANUAL_SESSION: 'modal:manual-session',
   /** V45 — Apre il K.A.R.E.N. Intelligence Bridge (Dossier & Patch). */
-  OPEN_INTELLIGENCE_BRIDGE: 'modal:intelligence-bridge'
+  OPEN_INTELLIGENCE_BRIDGE: 'modal:intelligence-bridge',
+  /** V54 — Apre la modale "Chiudi la giornata" su Stark-Web Terminal. */
+  OPEN_CLOSE_DAY: 'modal:close-day'
 };
 
 export function requestIntent(name, payload = true) {

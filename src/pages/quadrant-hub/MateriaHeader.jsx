@@ -118,7 +118,10 @@ export default function MateriaHeader({
   onEdit,
   onDelete,
   onShowReadiness,
-  onEnrichNodes = null
+  onEnrichNodes = null,
+  recommendedStep = null,
+  onOpenRecommendedNode = null,
+  onFocusRecommendedStep = null
 }) {
   const archiviata = !!materia.examPassed;
   const exam = examLine(materia, quota, planningDate);
@@ -285,6 +288,48 @@ export default function MateriaHeader({
             hint={totalNodes > 0 ? `${pct}% del programma` : 'Mappa il programma'}
           />
         </div>
+
+        {!archiviata && recommendedStep?.node && (
+          <div className="mt-4 rounded-xl border border-secondary/30 bg-secondary/[0.06] px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0 flex items-start gap-2.5">
+              <span className="w-7 h-7 rounded-lg bg-secondary/15 text-secondary flex items-center justify-center shrink-0 mt-0.5">
+                <Icon name="bolt" className="w-3.5 h-3.5" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-secondary">Consigliato ora</span>
+                  <span
+                    className={`${
+                      recommendedStep.tone === 'amber'
+                        ? BADGE.amber
+                        : recommendedStep.tone === 'cyan'
+                        ? BADGE.cyan
+                        : recommendedStep.tone === 'green'
+                        ? BADGE.green
+                        : BADGE.blue
+                    } !text-[10px] !py-0 !px-1.5`}
+                  >
+                    {recommendedStep.badge}
+                  </span>
+                </div>
+                <p className="text-sm font-semibold text-white truncate mt-0.5">{recommendedStep.node.nome}</p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onOpenRecommendedNode && (
+                <button type="button" onClick={() => onOpenRecommendedNode(recommendedStep.node)} className="ds-btn ds-btn-ghost ds-btn-sm">
+                  Apri scheda
+                </button>
+              )}
+              {onFocusRecommendedStep && (
+                <button type="button" onClick={() => onFocusRecommendedStep(recommendedStep)} className="ds-btn ds-btn-secondary ds-btn-sm">
+                  <Icon name="play" className="w-3.5 h-3.5" />
+                  Avvia Focus
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {!archiviata && (onSimulazione || onOrale || onRicostruisci) && (
           <div className="mt-4 flex flex-wrap items-center gap-2">

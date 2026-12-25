@@ -1,11 +1,20 @@
-import React, { memo } from 'react';
+import React, { memo, useMemo, useState } from 'react';
 import { Icon } from '../../components/Icons.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
-import { CARD_NOPAD } from '../../utils/designSystem.js';
+import { CARD_NOPAD, INPUT_SM } from '../../utils/designSystem.js';
 import { formatHoursMinutes, formatDateOnlyHuman, daysUntilDateOnly } from '../../utils/dateUtils.js';
 import { formatNumber } from '../../utils/format.js';
 import { isGoblinProtocol } from '../../utils/materiaMeta.js';
 import { materiaSemestre, semestreLabel } from '../../data/vanvitelliCourseMap.js';
+
+const ONLY_ACTIVE_KEY = 'af_matrix_only_active';
+function readOnlyActivePref() {
+  try {
+    return window.localStorage.getItem(ONLY_ACTIVE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 // =====================================================================
 // V41 — Elenco delle materie del Web-Matrix (colonna sinistra).
@@ -193,20 +202,100 @@ export default function MateriaListPanel({
   verdictMeta,
   totalCount
 }) {
-  const visibleSections = sections.filter((sec) => (materieByYear.get(sec.key) || []).length > 0);
+  const [onlyActive, setOnlyActive] = useState(readOnlyActivePref);
+  const [query, setQuery] = useState('');
+
+  const toggleOnlyActive = (val) => {
+    setOnlyActive(val);
+    try {
+      window.localStorage.setItem(ONLY_ACTIVE_KEY, val ? '1' : '0');
+    } catch {
+      /* storage opzionale */
+    }
+  };
+
+  const hasPassed = useMemo(
+    () => sections.some((sec) => (materieByYear.get(sec.key) || []).some((m) => !!m.examPassed)),
+    [sections, materieByYear]
+  );
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredSections = useMemo(() => {
+    return sections
+      .map((sec) => {
+        const raw = materieByYear.get(sec.key) || [];
+        const items = raw.filter((m) => {
+          if (onlyActive && m.examPassed && m.id !== selectedMateriaId) return false;
+          if (normalizedQuery && !String(m.nome || '').toLowerCase().includes(normalizedQuery)) return false;
+          return true;
+        });
+        return { sec, items };
+      })
+      .filter((x) => x.items.length > 0);
+  }, [sections, materieByYear, onlyActive, normalizedQuery, selectedMateriaId]);
+
+  const visibleCount = filteredSections.reduce((sum, x) => sum + x.items.length, 0);
 
   return (
     <div className={CARD_NOPAD}>
       <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2.5 border-b border-line">
         <p className="text-sm font-semibold text-white flex items-center gap-2">
           Materie
-          <span className="ds-badge ds-badge-slate">{totalCount}</span>
+          <span className="ds-badge ds-badge-slate">{visibleCount !== totalCount ? `${visibleCount}/${totalCount}` : totalCount}</span>
         </p>
         <button type="button" onClick={onAdd} className="ds-btn ds-btn-quiet ds-btn-sm !px-2" title="Nuova materia">
           <Icon name="plus" className="w-4 h-4" />
           <span className="sr-only">Nuova materia</span>
         </button>
       </div>
+
+      {totalCount > 0 && (hasPassed || totalCount >= 8) && (
+        <div className="px-3 pt-2.5 pb-2 border-b border-line space-y-2">
+          {hasPassed && (
+            <div className="ds-segmented !grid grid-cols-2 w-full" role="group" aria-label="Filtro materie">
+              <button
+                type="button"
+                aria-pressed={!onlyActive}
+                onClick={() => toggleOnlyActive(false)}
+                className="justify-center !min-h-[1.65rem] !text-xs"
+              >
+                Tutte
+              </button>
+              <button
+                type="button"
+                aria-pressed={onlyActive}
+                onClick={() => toggleOnlyActive(true)}
+                className="justify-center !min-h-[1.65rem] !text-xs"
+              >
+                Attive
+              </button>
+            </div>
+          )}
+          {totalCount >= 8 && (
+            <div className="relative">
+              <Icon name="search" className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filtra materia…"
+                aria-label="Filtra elenco materie"
+                className={`${INPUT_SM} !py-1.5 !pl-8 !pr-7 text-xs`}
+              />
+              {query && (
+                <button
+                  type="button"
+                  onClick={() => setQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  aria-label="Pulisci filtro materie"
+                >
+                  <Icon name="close" className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {totalCount === 0 ? (
         <div className="p-4">
@@ -221,11 +310,24 @@ export default function MateriaListPanel({
             Nuova materia
           </button>
         </div>
+      ) : filteredSections.length === 0 ? (
+        <div className="p-4 text-center space-y-2">
+          <p className="text-xs text-slate-400">Nessuna materia corrisponde al filtro.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setQuery('');
+              toggleOnlyActive(false);
+            }}
+            className="ds-btn ds-btn-ghost ds-btn-sm"
+          >
+            Mostra tutte
+          </button>
+        </div>
       ) : (
         <div className="p-2 space-y-1">
-          {visibleSections.map((sec) => {
-            const items = materieByYear.get(sec.key) || [];
-            const isOpen = openYears.has(sec.key);
+          {filteredSections.map(({ sec, items }) => {
+            const isOpen = normalizedQuery.length > 0 || openYears.has(sec.key);
             const hasPrimaryTarget = sec.key === primaryTargetYearKey;
             const hasSelected = items.some((m) => m.id === selectedMateriaId);
             const attive = items.filter((m) => !m.examPassed).length;

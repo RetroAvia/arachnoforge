@@ -36,6 +36,8 @@
 
   --af-line: rgb(255 255 255 / 0.075);
   --af-line-strong: rgb(255 255 255 / 0.13);
+  --af-track: rgb(255 255 255 / 0.085);
+  --af-track-strong: rgb(255 255 255 / 0.14);
   --af-fg: #eceef3;
   --af-fg-muted: #a7aebb;
   --af-fg-subtle: #7d8696;

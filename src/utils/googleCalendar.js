@@ -299,8 +299,7 @@ export function isEventExcluded(event, gcalSettings = DEFAULT_GCAL_SETTINGS) {
 export function filterVisibleCalendarEvents(events, gcalSettings = DEFAULT_GCAL_SETTINGS) {
   return (Array.isArray(events) ? events : [])
     .filter((e) => !isEventExcluded(e, gcalSettings))
-    .slice()
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       if (a.dateKey !== b.dateKey) return a.dateKey.localeCompare(b.dateKey);
       if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
       return (a.startMin ?? 0) - (b.startMin ?? 0);
@@ -491,8 +490,7 @@ function formatBreakdownText(item) {
 export function hashExportEvents(events) {
   const canonical = JSON.stringify(
     (Array.isArray(events) ? events : [])
-      .slice()
-      .sort((a, b) => String(a.afUid).localeCompare(String(b.afUid)))
+      .toSorted((a, b) => String(a.afUid).localeCompare(String(b.afUid)))
   );
   let h = 0x811c9dc5;
   for (let i = 0; i < canonical.length; i += 1) {

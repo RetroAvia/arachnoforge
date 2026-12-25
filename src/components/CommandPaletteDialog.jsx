@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icons.jsx';
+import { useOverlayLayer } from './Modal.jsx';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { ROUTES, goTo } from '../hooks/useArachnoForgeRouter.js';
 import { INTENT, requestIntent } from '../utils/uiIntents.js';
+import { getDateKey } from '../utils/dateUtils.js';
 import { NAV, shortcutLabel } from './CommandPalette.jsx';
 
 function normalize(s) {
@@ -24,28 +26,21 @@ const SHORTCUTS = [
 ];
 
 export default function CommandPaletteDialog({ onClose, initialSection }) {
-  const { state, actions, gcalSync, derived, setSensoryZero, storageMode } = useArachnoForge();
+  const { state, actions, gcalSync, derived, setSensoryZero, storageMode, pushToast } = useArachnoForge();
   const timer = useFocusTimerContext();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const [showShortcuts, setShowShortcuts] = useState(initialSection === 'shortcuts');
   const inputRef = useRef(null);
+  const panelRef = useRef(null);
   const listRef = useRef(null);
-  const restoreFocusRef = useRef(typeof document !== 'undefined' ? document.activeElement : null);
 
-  useEffect(() => {
-    inputRef.current?.focus();
-    const toRestore = restoreFocusRef.current;
-    return () => {
-      if (toRestore && typeof toRestore.focus === 'function') {
-        try {
-          toRestore.focus({ preventScroll: true });
-        } catch {
-          /* elemento non più nel DOM */
-        }
-      }
-    };
-  }, []);
+  const handleClose = useCallback(() => {
+    if (showShortcuts) setShowShortcuts(false);
+    else onClose();
+  }, [showShortcuts, onClose]);
+
+  useOverlayLayer({ open: true, onClose: handleClose, panelRef, initialFocusRef: inputRef, priority: 30 });
 
   const run = useCallback(
     (fn) => {
@@ -151,6 +146,45 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
         goTo(ROUTES.MISSION_CONTROL);
         requestIntent(INTENT.OPEN_INTELLIGENCE_BRIDGE);
       }
+    });
+    out.push({
+      id: 'act-recovery-day',
+      group: 'Azioni',
+      label: derived.recoveryDayActive ? 'Disattiva Giornata No (ripristina 100%)' : 'Attiva Giornata No (carico 35%)',
+      hint: 'Ricalibra la giornata proteggendo la costanza senza penalità',
+      icon: 'heart',
+      kw: 'giornata no stanco burnout recovery ricalibra 35 riposo',
+      action: () => {
+        const nextKey = derived.recoveryDayActive ? null : getDateKey();
+        actions.setRecoveryDay(nextKey);
+        pushToast(
+          nextKey
+            ? 'Giornata No attiva: carico di oggi ridotto al 35%.'
+            : 'Giornata No disattivata: capacità giornaliera ripristinata.',
+          'info'
+        );
+      }
+    });
+    out.push({
+      id: 'act-close-day',
+      group: 'Azioni',
+      label: 'Chiudi la giornata e pianifica domani',
+      hint: 'Bilancio rapido e primo blocco di domani con ora di avvio',
+      icon: 'moon',
+      kw: 'chiudi giornata sera domani piano bilancio',
+      action: () => {
+        goTo(ROUTES.MISSION_CONTROL);
+        requestIntent(INTENT.OPEN_CLOSE_DAY);
+      }
+    });
+    out.push({
+      id: 'act-sinister-six',
+      group: 'Azioni',
+      label: 'Avvia Simulazione Sinister Six',
+      hint: 'Apri il simulatore d’esame a tempo',
+      icon: 'crosshair',
+      kw: 'simulazione sinister six boss fight esame prova tempo',
+      action: () => goTo(ROUTES.BOSS_FIGHT)
     });
     out.push({
       id: 'act-new-materia',
@@ -299,6 +333,8 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
     timer,
     derived.primaryTarget,
     derived.upcomingReviews.length,
+    derived.recoveryDayActive,
+    pushToast,
     setSensoryZero
   ]);
 
@@ -357,6 +393,7 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
       e.preventDefault();
       setActiveIndex((i) => Math.max(0, i - 1));
     } else if (e.key === 'Enter') {
+      if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
       e.preventDefault();
       execute(results[activeIndex]);
     }
@@ -384,6 +421,7 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
       }}
     >
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label="Palette comandi"

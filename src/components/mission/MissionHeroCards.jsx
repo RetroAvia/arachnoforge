@@ -5,7 +5,40 @@ import { GIORNI } from '../../utils/campusEngine.js';
 import { goTo, ROUTES } from '../../hooks/useArachnoForgeRouter.js';
 import { formatHoursMinutes } from '../../utils/dateUtils.js';
 import { formatTopicElapsed } from '../../utils/multiTopicSession.js';
+import { minutiLabel } from '../../utils/format.js';
 import { BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_LG, BADGE } from '../../utils/designSystem.js';
+
+const MODE_SEGMENTS = [
+  { key: 'SINTESI', label: 'Sintesi', bar: 'bg-accent', text: 'text-accent' },
+  { key: 'STUDIO', label: 'Studio', bar: 'bg-secondary', text: 'text-secondary' },
+  { key: 'ESERCIZI', label: 'Esercizi', bar: 'bg-cyan-400', text: 'text-cyan-300' },
+  { key: 'RIPASSO', label: 'Ripasso', bar: 'bg-emerald-400', text: 'text-emerald-300' }
+];
+
+function ModeBalanceBar({ byMode }) {
+  if (!byMode) return null;
+  const active = MODE_SEGMENTS.map((s) => ({ ...s, min: Math.max(0, Math.round(Number(byMode[s.key]) || 0)) })).filter((s) => s.min > 0);
+  const total = active.reduce((sum, s) => sum + s.min, 0);
+  if (total <= 0) return null;
+  return (
+    <div className="space-y-1.5 pt-2">
+      <div className="flex h-1.5 w-full rounded-full overflow-hidden bg-[var(--af-track)] gap-px" aria-hidden="true">
+        {active.map((s) => (
+          <span key={s.key} className={`h-full ${s.bar}`} style={{ width: `${(s.min / total) * 100}%` }} title={`${s.label}: ${minutiLabel(s.min)}`} />
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] ds-num">
+        {active.map((s) => (
+          <span key={s.key} className="inline-flex items-center gap-1 text-slate-400">
+            <span className={`w-1.5 h-1.5 rounded-full ${s.bar}`} aria-hidden="true" />
+            <span>{s.label}</span>
+            <span className={`font-semibold ${s.text}`}>{minutiLabel(s.min)}</span>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 /**
  * Lezioni di oggi sopra "ADESSO" in modalità Lezioni.
@@ -63,7 +96,7 @@ export function CampusStrip({ campus }) {
 /**
  * Card primaria "ADESSO": decisione del momento e barra di avanzamento di oggi.
  */
-export function NowCard({ seq, minutes, plan, onStart, onStartShort, onOpenDetails, detailsOpen, staminaCost, onCloseDay, dayClosed, anticipo, onAnticipa }) {
+export function NowCard({ seq, minutes, plan, todayMinutesByMode = null, onStart, onStartShort, onOpenDetails, detailsOpen, staminaCost, onCloseDay, dayClosed, anticipo, onAnticipa }) {
   const target = seq?.current || null;
   const next = seq?.next || null;
   const modo = target?.intent && WORK_MODE_META[target.intent] ? WORK_MODE_META[target.intent] : null;
@@ -231,6 +264,7 @@ export function NowCard({ seq, minutes, plan, onStart, onStartShort, onOpenDetai
           <div className="ds-progress mt-2">
             <span className={pct >= 100 ? 'bg-emerald-400' : 'bg-primary'} style={{ width: `${pct}%` }} />
           </div>
+          <ModeBalanceBar byMode={todayMinutesByMode} />
         </div>
       )}
     </div>

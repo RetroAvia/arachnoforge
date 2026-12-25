@@ -220,7 +220,7 @@ export default function Armory() {
     return Array.from(byMateria.values()).map((g) => ({
       ...g,
       // Prima quelli già scritti: sono quelli che si riaprono.
-      items: [...g.items].sort((a, b) => Number(!!b.sfida.blueprint) - Number(!!a.sfida.blueprint)),
+      items: g.items.toSorted((a, b) => Number(!!b.sfida.blueprint) - Number(!!a.sfida.blueprint)),
       scritti: g.items.filter((e) => !!e.sfida.blueprint).length
     }));
   }, [blueprintNodes, blueprintQuery]);

@@ -1,6 +1,6 @@
-# ArachnoForge V53 — Architettura della Codebase
+# ArachnoForge V54 — Architettura della Codebase
 
-> **Cos'è**: Mappa architetturale di ArachnoForge (struttura cartelle, DAG dei motori puri e invarianti chiave). Vedi `docs/V53-CHANGELOG.md` per l'ultimo upgrade estetico, UX e performance.
+> **Cos'è**: Mappa architetturale di ArachnoForge (struttura cartelle, DAG dei motori puri e invarianti chiave). Vedi `docs/V54-CHANGELOG.md` per l'ultimo upgrade estetico, UX, interattività e modernizzazione ES2023.
 
 ## 1. Struttura delle Cartelle (`src/` & `supabase/`)
 

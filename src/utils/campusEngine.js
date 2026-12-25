@@ -294,7 +294,7 @@ export function focusSemester(campus, dateKey) {
   return (
     activeSemester(campus, dateKey) ||
     list.find((s) => s.inizio > dateKey) ||
-    [...list].reverse().find((s) => s.fine < dateKey) ||
+    list.findLast((s) => s.fine < dateKey) ||
     null
   );
 }
@@ -533,7 +533,7 @@ function rapportoDi(campus) {
  */
 export function valutaLezioni(occorrenze, ctx, rapporto = DEFAULT_RAPPORTO_SINTESI) {
   const out = new Map();
-  const lista = [...occorrenze].sort((a, b) => a.fineMs - b.fineMs);
+  const lista = (Array.isArray(occorrenze) ? occorrenze : []).toSorted((a, b) => a.fineMs - b.fineMs);
   const info = lista.map((l) => {
     const key = esitoKey(l.id, l.dateKey);
     const esito = ctx.esiti[key];

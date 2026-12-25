@@ -62,7 +62,7 @@ export function getCourseById(id) {
 
 /** Opzioni pronte per la Dropdown del Web-Path Planner, ordinate per Anno + Nome, con la voce "Materia Libera" in coda. */
 export function getCourseDropdownOptions() {
-  const sorted = [...VANVITELLI_COURSES].sort((a, b) => (a.anno - b.anno) || a.nome.localeCompare(b.nome));
+  const sorted = VANVITELLI_COURSES.toSorted((a, b) => (a.anno - b.anno) || a.nome.localeCompare(b.nome));
   return [
     ...sorted.map((c) => ({ value: c.id, label: `[${c.anno}° anno] ${c.nome} · ${c.cfu} CFU` })),
     { value: CUSTOM_COURSE_ID, label: '+ Materia Libera (fuori piano di studi)' }

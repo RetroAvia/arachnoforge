@@ -468,7 +468,7 @@ export default function DebriefModal({
       const totExF = topicAllocations.reduce((s, a) => s + a.eserciziFatti, 0);
       const totExC = topicAllocations.reduce((s, a) => s + a.eserciziCorretti, 0);
       const dominantMode =
-        [...topicAllocations].sort((a, b) => b.minutes - a.minutes)[0]?.workMode || WORK_MODE.STUDIO;
+        topicAllocations.toSorted((a, b) => b.minutes - a.minutes)[0]?.workMode || WORK_MODE.STUDIO;
       const cleanReminder = examReminderText.trim();
       onSubmit(quality, {
         workMode: dominantMode,

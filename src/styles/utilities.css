@@ -706,3 +706,46 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* ------------------------------------------------------------------ *
+ * V54 — content-visibility per grandi alberi (100+ nodi) & View Transitions
+ * ------------------------------------------------------------------ */
+.af-cv-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
+body:not([data-effects='lite']) #af-stage {
+  view-transition-name: af-stage;
+}
+::view-transition-old(af-stage) {
+  animation: 150ms cubic-bezier(0.4, 0, 1, 1) both af-vt-out;
+}
+::view-transition-new(af-stage) {
+  animation: 210ms cubic-bezier(0.22, 1, 0.36, 1) both af-vt-in;
+}
+@keyframes af-vt-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes af-vt-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}
+

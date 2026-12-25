@@ -32,7 +32,7 @@ export default defineConfig({
     strictPort: false
   },
   build: {
-    target: 'es2020',
+    target: 'es2022',
     sourcemap: false,
     // V34.3 — risolve il warning Vite/Vercel "Some chunks are larger than
     // 500 kB after minification": prima l'intera app (7 pagine + librerie

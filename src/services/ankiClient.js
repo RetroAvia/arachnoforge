@@ -15,22 +15,16 @@ const DEFAULT_TIMEOUT_MS = 2500;
 
 async function invokeAnki(url, action, params = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
   const baseUrl = (url || DEFAULT_ANKI_CONNECT_URL).replace(/\/+$/, '');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(baseUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, version: 6, params }),
-      signal: controller.signal
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
-    if (data?.error) throw new Error(String(data.error));
-    return data?.result;
-  } finally {
-    clearTimeout(timer);
-  }
+  const res = await fetch(baseUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action, version: 6, params }),
+    signal: AbortSignal.timeout(timeoutMs)
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  if (data?.error) throw new Error(String(data.error));
+  return data?.result;
 }
 
 export async function pingAnkiConnect(url = DEFAULT_ANKI_CONNECT_URL) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import Modal from './Modal.jsx';
+import Dropdown from './Dropdown.jsx';
 import { Icon } from './Icons.jsx';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { WORK_MODE, WORK_MODE_META, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
@@ -79,6 +80,30 @@ export default function ManualSessionModal({
     () => activeMaterie.find((m) => m.id === materiaId) || null,
     [activeMaterie, materiaId]
   );
+
+  const hourOptions = useMemo(
+    () => Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${String(h).padStart(2, '0')}:00` })),
+    []
+  );
+
+  const materiaOptions = useMemo(
+    () => [
+      { value: '', label: 'Studio generico (nessuna materia)' },
+      ...activeMaterie.map((m) => ({ value: m.id, label: m.nome }))
+    ],
+    [activeMaterie]
+  );
+
+  const sfidaOptions = useMemo(() => {
+    if (!selectedMateria) {
+      return [{ value: '', label: 'Seleziona prima una materia' }];
+    }
+    return [
+      { value: '', label: 'Tutta la materia (generico)' },
+      ...pendingNodes.map((s) => ({ value: s.id, label: s.nome, hint: 'Da studiare' })),
+      ...completedNodes.map((s) => ({ value: s.id, label: s.nome, hint: 'Completato · Ripasso' }))
+    ];
+  }, [selectedMateria, pendingNodes, completedNodes]);
 
   const { pendingNodes, completedNodes } = useMemo(() => {
     const all = Array.isArray(selectedMateria?.sfide) ? selectedMateria.sfide : [];
@@ -268,49 +293,35 @@ export default function ManualSessionModal({
           </div>
           <div>
             <label htmlFor="af-manual-hour" className={LABEL}>Ora indicativa</label>
-            <select id="af-manual-hour" value={hour} onChange={(e) => setHour(e.target.value)} className={INPUT_SM}>
-              {Array.from({ length: 24 }, (_, h) => (
-                <option key={h} value={String(h)}>{String(h).padStart(2, '0')}:00</option>
-              ))}
-            </select>
+            <Dropdown id="af-manual-hour" value={hour} onChange={setHour} options={hourOptions} compact ariaLabel="Ora indicativa" />
           </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label htmlFor="af-manual-materia" className={LABEL}>Materia</label>
-            <select id="af-manual-materia" value={materiaId} onChange={(e) => handleMateriaSelect(e.target.value)} className={INPUT_SM}>
-              <option value="">Studio generico (nessuna materia)</option>
-              {activeMaterie.map((m) => (
-                <option key={m.id} value={m.id}>{m.nome}</option>
-              ))}
-            </select>
+            <Dropdown
+              id="af-manual-materia"
+              value={materiaId}
+              onChange={handleMateriaSelect}
+              options={materiaOptions}
+              compact
+              placeholder="Studio generico (nessuna materia)"
+              ariaLabel="Materia"
+            />
           </div>
           <div>
             <label htmlFor="af-manual-sfida" className={LABEL}>Argomento</label>
-            <select
+            <Dropdown
               id="af-manual-sfida"
               value={sfidaId}
-              onChange={(e) => handleSfidaSelect(e.target.value)}
+              onChange={handleSfidaSelect}
+              options={sfidaOptions}
               disabled={!selectedMateria}
-              className={INPUT_SM}
-            >
-              <option value="">{selectedMateria ? 'Tutta la materia (generico)' : 'Seleziona prima una materia'}</option>
-              {pendingNodes.length > 0 && (
-                <optgroup label="Da studiare">
-                  {pendingNodes.map((s) => (
-                    <option key={s.id} value={s.id}>{s.nome}</option>
-                  ))}
-                </optgroup>
-              )}
-              {completedNodes.length > 0 && (
-                <optgroup label="Completati (Ripasso / Esercizi)">
-                  {completedNodes.map((s) => (
-                    <option key={s.id} value={s.id}>{s.nome}</option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
+              compact
+              placeholder={selectedMateria ? 'Tutta la materia (generico)' : 'Seleziona prima una materia'}
+              ariaLabel="Argomento"
+            />
           </div>
         </div>
 

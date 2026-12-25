@@ -189,7 +189,7 @@ export function reconcileTopicMinutes(totalMinutes, secondsBySfida = {}, queueOr
 
   let remaining = total - items.reduce((acc, it) => acc + it.minutes, 0);
   if (remaining > 0) {
-    const byRem = [...items].sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : b.seconds - a.seconds));
+    const byRem = items.toSorted((a, b) => (b.rem !== a.rem ? b.rem - a.rem : b.seconds - a.seconds));
     for (let i = 0; i < byRem.length && remaining > 0; i += 1) {
       byRem[i].minutes += 1;
       remaining -= 1;
@@ -201,7 +201,7 @@ export function reconcileTopicMinutes(totalMinutes, secondsBySfida = {}, queueOr
   if (total >= guaranteed.length) {
     guaranteed.forEach((it) => {
       if (it.minutes === 0) {
-        const donor = [...items].sort((a, b) => (b.minutes !== a.minutes ? b.minutes - a.minutes : a.rem - b.rem))[0];
+        const donor = items.toSorted((a, b) => (b.minutes !== a.minutes ? b.minutes - a.minutes : a.rem - b.rem))[0];
         if (donor && donor.minutes > 1) {
           donor.minutes -= 1;
           it.minutes += 1;

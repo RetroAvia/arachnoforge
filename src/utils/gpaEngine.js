@@ -287,7 +287,7 @@ export function getTopIncompleteByScore(materie, n = WHAT_IF_SLOT_COUNT, calibra
   // fattore neutri e poteva proporre esami diversi da quelli indicati
   // dal Web-Matrix.
   const score = new Map(pending.map((m) => [m.id, computeSpiderScore(m, calibration)]));
-  return [...pending].sort((a, b) => score.get(b.id) - score.get(a.id)).slice(0, n);
+  return pending.toSorted((a, b) => score.get(b.id) - score.get(a.id)).slice(0, n);
 }
 
 /**

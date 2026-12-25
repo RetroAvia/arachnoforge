@@ -439,6 +439,7 @@ export default function GoogleCalendarSection({
               value={keywordDraft}
               onChange={(e) => setKeywordDraft(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   addKeyword();

@@ -292,7 +292,7 @@ export function allocateSessionAcrossChildren(totalMinutes, allocations = []) {
   });
 
   let remaining = total - shares.reduce((a, s) => a + s.minutes, 0);
-  const byRem = [...shares].sort((a, b) => b.rem - a.rem);
+  const byRem = shares.toSorted((a, b) => b.rem - a.rem);
   for (let i = 0; i < byRem.length && remaining > 0; i += 1) {
     byRem[i].minutes += 1;
     remaining -= 1;
@@ -302,7 +302,7 @@ export function allocateSessionAcrossChildren(totalMinutes, allocations = []) {
   if (total >= shares.length) {
     shares.forEach((s) => {
       if (s.minutes === 0) {
-        const donor = [...shares].sort((a, b) => b.minutes - a.minutes)[0];
+        const donor = shares.toSorted((a, b) => b.minutes - a.minutes)[0];
         if (donor && donor.minutes > 1) {
           donor.minutes -= 1;
           s.minutes += 1;

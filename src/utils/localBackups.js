@@ -74,7 +74,7 @@ export function summarizeState(state) {
 
 /** Quali copie eliminare dato l'elenco (più recenti per prime). Pura, testata. */
 export function snapshotsToPrune(snapshots, autoKeep = AUTO_KEEP, safetyKeep = SAFETY_KEEP) {
-  const sorted = [...(Array.isArray(snapshots) ? snapshots : [])].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const sorted = (Array.isArray(snapshots) ? snapshots : []).toSorted((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   const auto = sorted.filter((s) => s.reason === SNAPSHOT_REASON.AUTO);
   const others = sorted.filter((s) => s.reason !== SNAPSHOT_REASON.AUTO);
   return [...auto.slice(autoKeep), ...others.slice(safetyKeep)].map((s) => s.id);

@@ -171,7 +171,7 @@ function ProfileCard({ profile, derived }) {
   const staminaTone = stamina < 20 ? 'bg-primary' : stamina < 50 ? 'bg-accent' : 'bg-secondary';
   // Anello del livello attorno all'iniziale: la percentuale di XP del
   // livello corrente, in un colpo d'occhio.
-  const ring = `conic-gradient(rgb(var(--af-refuel-rgb)) ${xpPct * 3.6}deg, rgb(255 255 255 / 0.08) 0deg)`;
+  const ring = `conic-gradient(rgb(var(--af-refuel-rgb)) ${xpPct * 3.6}deg, var(--af-track) 0deg)`;
   return (
     <div className="mx-3 rounded-xl border border-line bg-panel/75 p-3.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)]">
       <div className="flex items-center gap-3">
@@ -231,7 +231,7 @@ function ProfileCard({ profile, derived }) {
             <Icon name="drop" className="w-3.5 h-3.5 text-secondary" />
             {stamina}%
           </p>
-          <div className="mt-1 h-1 rounded-full bg-white/10 overflow-hidden">
+          <div className="mt-1 h-1 rounded-full bg-[var(--af-track)] overflow-hidden">
             <div className={`h-full rounded-full ${staminaTone}`} style={{ width: `${stamina}%` }} />
           </div>
         </div>

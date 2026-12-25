@@ -140,6 +140,7 @@ export default function SessionPlan() {
   const [confermaScenario, setConfermaScenario] = useState(null);
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [slotsOpen, setSlotsOpen] = useState(false);
+  const [expandedDateKey, setExpandedDateKey] = useState(null);
   const gcalEnabled = state.settings?.googleCalendar?.enabled === true;
   const gcalEventsByDate = derived.googleCalendarEventsByDate;
   const gcalPreview = derived.googleCalendarExportPreview;
@@ -177,12 +178,26 @@ export default function SessionPlan() {
       let voci;
       let capacita;
       if (i === 0) {
-        voci = (plan?.subjects || []).map((p) => ({ materiaId: p.materiaId, ore: p.todayTargetHours }));
+        voci = (plan?.subjects || []).map((p) => ({
+          materiaId: p.materiaId,
+          ore: p.todayTargetHours,
+          S: Number(p.todaySintesiHours) || 0,
+          T: Number(p.todayStudioHours) || 0,
+          E: Number(p.todayEserciziHours) || 0,
+          F: Number(p.todayFinalReviewHours) || 0
+        }));
         capacita = plan?.capacityHours || 0;
       } else {
         const g = perData.get(d);
         const tot = timelineDayTotals(g);
-        voci = [...tot.entries()].map(([materiaId, x]) => ({ materiaId, ore: x.S + x.T + (x.E || 0) + x.F }));
+        voci = [...tot.entries()].map(([materiaId, x]) => ({
+          materiaId,
+          ore: x.S + x.T + (x.E || 0) + x.F,
+          S: Number(x.S) || 0,
+          T: Number(x.T) || 0,
+          E: Number(x.E) || 0,
+          F: Number(x.F) || 0
+        }));
         capacita = g ? g.capacity : null;
       }
       return {
@@ -346,9 +361,28 @@ export default function SessionPlan() {
               </div>
             )}
             {senzaData.length > 0 && (
-              <p className="text-xs text-slate-500">
-                Senza appello: {senzaData.map((q) => q.nome).join(', ')}. Restano studiabili quando avanza tempo, ma il piano non può metterle in calendario.
-              </p>
+              <div className="space-y-1.5 pt-1">
+                <p className="text-xs text-slate-500">
+                  Senza appello — restano studiabili quando avanza tempo. Tocca una materia per fissare una data nel Web-Matrix:
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {senzaData.map((q) => (
+                    <button
+                      key={q.materiaId}
+                      type="button"
+                      onClick={() => {
+                        goTo(ROUTES.QUADRANT_HUB);
+                        requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: q.materiaId });
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-slate-300 hover:border-secondary/60 hover:text-white transition-colors"
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${colorFor(q.materiaId).dot}`} aria-hidden="true" />
+                      <span>{q.nome}</span>
+                      <Icon name="arrowRight" className="w-3 h-3 text-slate-500" />
+                    </button>
+                  ))}
+                </div>
+              </div>
             )}
           </section>
 
@@ -371,68 +405,142 @@ export default function SessionPlan() {
             <ul className="divide-y divide-white/[0.05]">
               {giorni.map((g, i) => {
                 const tot = g.voci.reduce((a, v) => a + v.ore, 0);
+                const canExpand =
+                  g.voci.length > 0 || g.esami.length > 0 || g.ripassi > 0 || (g.gcal?.visibleEvents?.length || 0) > 0;
+                const isExpanded = expandedDateKey === g.dateKey;
                 return (
-                  <li key={g.dateKey} className={`px-5 py-2.5 flex items-center gap-3 ${i === 0 ? 'bg-primary/[0.04]' : ''}`}>
-                    <div className="w-20 shrink-0">
-                      <p className={`text-xs font-semibold ${i === 0 ? 'text-primary' : 'text-slate-300'}`}>{i === 0 ? 'Oggi' : i === 1 ? 'Domani' : GIORNO_BREVE[isoWeekdayOfDateKey(g.dateKey)]}</p>
-                      <p className="text-[11px] text-slate-500 ds-num">{formatDateShort(g.dateKey, oggi)}</p>
-                    </div>
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      {g.esami.length > 0 && (
-                        <p className="text-xs font-semibold text-accent flex items-center gap-1.5">
-                          <Icon name="flag" className="w-3.5 h-3.5 shrink-0" />
-                          Esame: {g.esami.join(', ')}
-                        </p>
-                      )}
-                      {tot > 0 ? (
-                        <div className="flex h-2.5 rounded-full overflow-hidden bg-white/[0.05]" style={{ width: `${Math.max(8, (tot / scala) * 100)}%` }}>
-                          {g.voci.map((v) => (
-                            <span
-                              key={v.materiaId}
-                              className={`h-full ${colorFor(v.materiaId).bar}`}
-                              style={{ width: `${(v.ore / tot) * 100}%` }}
-                              title={`${byId.get(v.materiaId)?.nome || ''}: ${formatHoursMinutes(v.ore)}`}
-                            />
-                          ))}
-                        </div>
-                      ) : g.esami.length === 0 ? (
-                        g.riposo || (g.capacita === 0 && tot === 0) ? (
-                          <p className="text-xs text-slate-500">Riposo</p>
-                        ) : (
-                          <p className="text-xs text-slate-600">—</p>
-                        )
-                      ) : null}
-                      {g.gcal?.visibleEvents?.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {g.gcal.visibleEvents.slice(0, 2).map((ev) => (
-                            <span
-                              key={ev.id}
-                              className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] text-slate-300 max-w-[210px]"
-                              title={`${ev.calendarName}: ${ev.title}`}
-                            >
+                  <li key={g.dateKey} className={i === 0 ? 'bg-primary/[0.04]' : ''}>
+                    <button
+                      type="button"
+                      disabled={!canExpand}
+                      aria-expanded={canExpand ? isExpanded : undefined}
+                      onClick={() => canExpand && setExpandedDateKey((prev) => (prev === g.dateKey ? null : g.dateKey))}
+                      className={`w-full px-5 py-2.5 flex items-center gap-3 text-left transition-colors ${
+                        canExpand ? 'hover:bg-white/[0.03] cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      <div className="w-20 shrink-0">
+                        <p className={`text-xs font-semibold ${i === 0 ? 'text-primary' : 'text-slate-300'}`}>{i === 0 ? 'Oggi' : i === 1 ? 'Domani' : GIORNO_BREVE[isoWeekdayOfDateKey(g.dateKey)]}</p>
+                        <p className="text-[11px] text-slate-500 ds-num">{formatDateShort(g.dateKey, oggi)}</p>
+                      </div>
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        {g.esami.length > 0 && (
+                          <p className="text-xs font-semibold text-accent flex items-center gap-1.5">
+                            <Icon name="flag" className="w-3.5 h-3.5 shrink-0" />
+                            Esame: {g.esami.join(', ')}
+                          </p>
+                        )}
+                        {tot > 0 ? (
+                          <div className="flex h-2.5 rounded-full overflow-hidden bg-[var(--af-track)]" style={{ width: `${Math.max(8, (tot / scala) * 100)}%` }}>
+                            {g.voci.map((v) => (
                               <span
-                                className="w-1.5 h-1.5 rounded-full shrink-0"
-                                style={{ backgroundColor: ev.calendarColor || 'rgb(var(--af-refuel-rgb))' }}
+                                key={v.materiaId}
+                                className={`h-full ${colorFor(v.materiaId).bar}`}
+                                style={{ width: `${(v.ore / tot) * 100}%` }}
+                                title={`${byId.get(v.materiaId)?.nome || ''}: ${formatHoursMinutes(v.ore)}`}
                               />
-                              <span className="ds-num text-slate-500 shrink-0">
-                                {ev.allDay ? 'Giorno' : minutesToTimeString(ev.startMin)}
+                            ))}
+                          </div>
+                        ) : g.esami.length === 0 ? (
+                          g.riposo || (g.capacita === 0 && tot === 0) ? (
+                            <p className="text-xs text-slate-500">Riposo</p>
+                          ) : (
+                            <p className="text-xs text-slate-600">—</p>
+                          )
+                        ) : null}
+                        {g.gcal?.visibleEvents?.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {g.gcal.visibleEvents.slice(0, 2).map((ev) => (
+                              <span
+                                key={ev.id}
+                                className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5 text-[11px] text-slate-300 max-w-[210px]"
+                                title={`${ev.calendarName}: ${ev.title}`}
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full shrink-0"
+                                  style={{ backgroundColor: ev.calendarColor || 'rgb(var(--af-refuel-rgb))' }}
+                                />
+                                <span className="ds-num text-slate-500 shrink-0">
+                                  {ev.allDay ? 'Giorno' : minutesToTimeString(ev.startMin)}
+                                </span>
+                                <span className="truncate">{ev.title}</span>
                               </span>
-                              <span className="truncate">{ev.title}</span>
-                            </span>
-                          ))}
-                          {g.gcal.visibleEvents.length > 2 && (
-                            <span className="text-[11px] text-slate-500 ds-num">+{g.gcal.visibleEvents.length - 2}</span>
+                            ))}
+                            {g.gcal.visibleEvents.length > 2 && (
+                              <span className="text-[11px] text-slate-500 ds-num">+{g.gcal.visibleEvents.length - 2}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="w-28 shrink-0 text-right flex items-center justify-end gap-2">
+                        <div>
+                          {tot > 0 && <p className="text-xs font-semibold text-slate-200 ds-num">{formatHoursMinutes(tot)}</p>}
+                          {g.ripassi > 0 && <p className="text-[11px] text-emerald-300/80 ds-num">{plurale(g.ripassi, 'ripasso', 'ripassi')}</p>}
+                          {(g.gcal?.deductionHours || 0) > 0.01 && state.settings?.googleCalendar?.subtractBusyFromCapacity && (
+                            <p className="text-[11px] text-accent ds-num">−{formatHoursMinutes(g.gcal.deductionHours)} cal.</p>
                           )}
                         </div>
-                      )}
-                    </div>
-                    <div className="w-28 shrink-0 text-right">
-                      {tot > 0 && <p className="text-xs font-semibold text-slate-200 ds-num">{formatHoursMinutes(tot)}</p>}
-                      {g.ripassi > 0 && <p className="text-[11px] text-emerald-300/80 ds-num">{plurale(g.ripassi, 'ripasso', 'ripassi')}</p>}
-                      {(g.gcal?.deductionHours || 0) > 0.01 && state.settings?.googleCalendar?.subtractBusyFromCapacity && (
-                        <p className="text-[11px] text-accent ds-num">−{formatHoursMinutes(g.gcal.deductionHours)} cal.</p>
-                      )}
-                    </div>
+                        {canExpand && (
+                          <Icon name="chevronDown" className={`w-3.5 h-3.5 text-slate-500 shrink-0 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                        )}
+                      </div>
+                    </button>
+                    {isExpanded && (
+                      <div className="px-5 pb-3.5 pt-1 pl-5 sm:pl-[6.75rem] space-y-2 bg-surface/40 border-t border-white/[0.04]">
+                        {g.voci.length > 0 && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                            {g.voci.map((v) => {
+                              const mat = byId.get(v.materiaId);
+                              const c = colorFor(v.materiaId);
+                              const modes = [
+                                v.S > 0.02 && { l: 'Sintesi', h: v.S, t: 'text-accent' },
+                                v.T > 0.02 && { l: 'Studio', h: v.T, t: 'text-secondary' },
+                                v.E > 0.02 && { l: 'Esercizi', h: v.E, t: 'text-cyan-300' },
+                                v.F > 0.02 && { l: 'Ripasso finale', h: v.F, t: 'text-emerald-300' }
+                              ].filter(Boolean);
+                              return (
+                                <button
+                                  key={v.materiaId}
+                                  type="button"
+                                  onClick={() => {
+                                    goTo(ROUTES.QUADRANT_HUB);
+                                    requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: v.materiaId });
+                                  }}
+                                  className="rounded-lg border border-line bg-panel px-3 py-2 text-left hover:border-line-strong transition-colors space-y-1"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="flex items-center gap-2 min-w-0">
+                                      <span className={`w-2 h-2 rounded-full shrink-0 ${c.dot}`} />
+                                      <span className="text-xs font-semibold text-slate-100 truncate">{mat?.nome || 'Materia'}</span>
+                                    </span>
+                                    <span className="text-xs font-semibold ds-num text-white shrink-0">{formatHoursMinutes(v.ore)}</span>
+                                  </div>
+                                  {modes.length > 0 && (
+                                    <p className="text-[11px] ds-num flex flex-wrap gap-x-2.5 gap-y-0.5 text-slate-400">
+                                      {modes.map((m) => (
+                                        <span key={m.l} className={m.t}>
+                                          {m.l} {formatHoursMinutes(m.h)}
+                                        </span>
+                                      ))}
+                                    </p>
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                        {g.gcal?.visibleEvents?.length > 2 && (
+                          <div className="flex flex-wrap gap-1.5 pt-1">
+                            {g.gcal.visibleEvents.slice(2).map((ev) => (
+                              <span key={ev.id} className="inline-flex items-center gap-1 rounded-md border border-line bg-panel px-2 py-0.5 text-[11px] text-slate-300">
+                                <span className="ds-num text-slate-500">{ev.allDay ? 'Giorno' : minutesToTimeString(ev.startMin)}</span>
+                                <span className="truncate max-w-[200px]">{ev.title}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
