@@ -7,7 +7,6 @@ import { useArachnoForgeRouter, ROUTES } from './hooks/useArachnoForgeRouter.js'
 import Sidebar from './components/Sidebar.jsx';
 import CyberToastStack from './components/CyberToast.jsx';
 import PageErrorBoundary from './components/PageErrorBoundary.jsx';
-import NexusGate from './components/NexusGate.jsx';
 import BootScreen from './components/BootScreen.jsx';
 import MaxCarnageBanner from './components/MaxCarnageBanner.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
@@ -38,6 +37,7 @@ const Armory = lazyPage(() => import('./pages/Armory.jsx'));
 const CoreConfig = lazyPage(() => import('./pages/CoreConfig.jsx'));
 const MultiverseSimulator = lazyPage(() => import('./pages/MultiverseSimulator.jsx'));
 const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTelemetryView.jsx'));
+const NexusGate = lazyPage(() => import('./components/NexusGate.jsx'));
 
 // Ordine del precaricamento: prima le pagine più usate.
 const PAGINE_DA_PRECARICARE = [
@@ -118,7 +118,7 @@ function PageSwitch({ currentPage }) {
 function PageLoadingFallback() {
   return (
     <div className="flex items-center justify-center py-24" role="status" aria-label="Caricamento della pagina">
-      <span className="w-8 h-8 rounded-full border-2 border-white/10 border-t-secondary animate-spin" />
+      <span className="w-8 h-8 rounded-full border-2 border-[var(--af-track-strong)] border-t-secondary animate-spin" />
     </div>
   );
 }
@@ -347,7 +347,11 @@ export default function App() {
   // di persistenza scelto DENTRO ArachnoForgeProvider (vedi `storageMode`),
   // mai la logica di routing/gating qui.
   if ((!session && !isGuest) || needsMfa) {
-    return <NexusGate />;
+    return (
+      <Suspense fallback={<BootScreen message="Apertura del Nexus…" />}>
+        <NexusGate />
+      </Suspense>
+    );
   }
 
   // V35.0 — K.A.R.E.N. Daily Brain: KarenBrainProvider monta come

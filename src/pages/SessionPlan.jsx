@@ -21,6 +21,7 @@ import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
 import { QUOTA_STATUS_META } from '../hooks/useKarenAutoRouter.js';
 import { computePlanScenarios, planPressure } from '../utils/planScenarios.js';
 import { timelineDayTotals } from '../utils/studyPlanner.js';
+import { resolveRouteHorizonDays } from '../utils/starLogAnalytics.js';
 import { minutesToTimeString } from '../utils/googleCalendar.js';
 import { colorFor } from '../utils/materiaColors.js';
 import { formatoMeta } from '../utils/appelli.js';
@@ -31,8 +32,18 @@ import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
 import { INTENT, requestIntent } from '../utils/uiIntents.js';
 
 const STATUS_BADGE = { OTTIMALE: BADGE.green, ATTENZIONE: BADGE.amber, CRITICO: BADGE.red, CONGELATA: BADGE.slate };
-const GIORNI_VISTA = 21;
 const GIORNO_BREVE = ['', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+const HORIZON_OPTIONS = [
+  { id: '7', label: '7 gg' },
+  { id: '21', label: '21 gg' },
+  { id: 'ALL', label: 'Fino agli esami' }
+];
+const ROUTE_MODE_SEGMENTS = [
+  { key: 'S', label: 'Sintesi', bar: 'bg-accent', dot: 'bg-accent', text: 'text-accent', intent: 'SINTESI' },
+  { key: 'T', label: 'Studio', bar: 'bg-secondary', dot: 'bg-secondary', text: 'text-secondary', intent: 'STUDIO' },
+  { key: 'E', label: 'Esercizi', bar: 'bg-cyan-400', dot: 'bg-cyan-400', text: 'text-cyan-300', intent: 'ESERCIZI' },
+  { key: 'F', label: 'Ripasso finale', bar: 'bg-emerald-400', dot: 'bg-emerald-400', text: 'text-emerald-300', intent: 'RIPASSO' }
+];
 
 function Pietra({ label, data, oggi, tono = 'text-slate-200', nota }) {
   if (!data) return null;
@@ -141,6 +152,8 @@ export default function SessionPlan() {
   const [bridgeOpen, setBridgeOpen] = useState(false);
   const [slotsOpen, setSlotsOpen] = useState(false);
   const [expandedDateKey, setExpandedDateKey] = useState(null);
+  const [horizonMode, setHorizonMode] = useState('21');
+  const [barColorMode, setBarColorMode] = useState('materia');
   const gcalEnabled = state.settings?.googleCalendar?.enabled === true;
   const gcalEventsByDate = derived.googleCalendarEventsByDate;
   const gcalPreview = derived.googleCalendarExportPreview;
@@ -155,6 +168,7 @@ export default function SessionPlan() {
 
   const conData = quotas.filter((q) => q.examDate && !q.dataScaduta).sort((a, b) => a.examDate.localeCompare(b.examDate));
   const senzaData = quotas.filter((q) => !q.examDate || q.dataScaduta);
+  const horizonDays = useMemo(() => resolveRouteHorizonDays(quotas, oggi, horizonMode), [quotas, oggi, horizonMode]);
 
   // Giorni: oggi (dal piano di oggi) + la timeline del planner.
   const giorni = useMemo(() => {
@@ -173,7 +187,7 @@ export default function SessionPlan() {
       ripassiPerData.set(d, (ripassiPerData.get(d) || 0) + 1);
     });
     const riposo = new Set(Array.isArray(state.settings.giorniRiposo) ? state.settings.giorniRiposo : []);
-    return Array.from({ length: GIORNI_VISTA }, (_, i) => {
+    return Array.from({ length: horizonDays }, (_, i) => {
       const d = addDaysToDateOnly(oggi, i);
       let voci;
       let capacita;
@@ -210,7 +224,7 @@ export default function SessionPlan() {
         gcal: gcalEnabled && gcalEventsByDate ? gcalEventsByDate.get(d) || null : null
       };
     });
-  }, [derived.planTimeline, derived.materiePiano, derived.allTrackedReviews, plan, oggi, state.settings.giorniRiposo, gcalEnabled, gcalEventsByDate]);
+  }, [derived.planTimeline, derived.materiePiano, derived.allTrackedReviews, plan, oggi, horizonDays, state.settings.giorniRiposo, gcalEnabled, gcalEventsByDate]);
 
   const scala = Math.max(1, ...giorni.map((g) => Math.max(g.capacita || 0, g.voci.reduce((a, v) => a + v.ore, 0))));
   const oreTotali = quotas.filter((q) => !q.frozen).reduce((a, q) => a + (q.hoursRemaining || 0) + (q.finalReviewHours || 0), 0);
@@ -388,18 +402,64 @@ export default function SessionPlan() {
 
           {/* Giorno per giorno. */}
           <section className={`${CARD_NOPAD}`} aria-label="Giorno per giorno">
-            <div className="flex items-center justify-between gap-3 flex-wrap px-5 py-3.5 border-b border-line">
-              <div>
-                <h2 className="text-[15px] font-semibold text-white">Le prossime tre settimane</h2>
-                <p className="text-xs text-slate-500">Le ore che il piano mette ogni giorno, materia per materia. Si ricalcola da solo mentre studi.</p>
+            <div className="flex items-start justify-between gap-3 flex-wrap px-5 py-3.5 border-b border-line">
+              <div className="space-y-1">
+                <h2 className="text-[15px] font-semibold text-white">
+                  {horizonMode === '7'
+                    ? 'I prossimi 7 giorni'
+                    : horizonMode === 'ALL'
+                    ? `Percorso completo (${horizonDays} giorni)`
+                    : 'Le prossime tre settimane'}
+                </h2>
+                <p className="text-xs text-slate-500">Le ore che il piano mette ogni giorno, materia per materia o per modalità. Si ricalcola da solo mentre studi.</p>
               </div>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                {conData.slice(0, 6).map((q) => (
-                  <span key={q.materiaId} className="flex items-center gap-1.5 text-[11px] text-slate-400">
-                    <span className={`w-2 h-2 rounded-full ${colorFor(q.materiaId).dot}`} />
-                    {q.nome}
-                  </span>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="ds-segmented" role="group" aria-label="Orizzonte temporale">
+                  {HORIZON_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={horizonMode === opt.id}
+                      onClick={() => setHorizonMode(opt.id)}
+                      className="!min-h-[1.65rem] !px-2.5 !text-xs"
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="ds-segmented" role="group" aria-label="Colorazione barre">
+                  <button
+                    type="button"
+                    aria-pressed={barColorMode === 'materia'}
+                    onClick={() => setBarColorMode('materia')}
+                    className="!min-h-[1.65rem] !px-2.5 !text-xs"
+                  >
+                    Materie
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={barColorMode === 'modo'}
+                    onClick={() => setBarColorMode('modo')}
+                    className="!min-h-[1.65rem] !px-2.5 !text-xs"
+                  >
+                    Modalità
+                  </button>
+                </div>
+              </div>
+              <div className="w-full flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5">
+                {barColorMode === 'modo'
+                  ? ROUTE_MODE_SEGMENTS.map((seg) => (
+                      <span key={seg.key} className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <span className={`w-2 h-2 rounded-full ${seg.dot}`} />
+                        {seg.label}
+                      </span>
+                    ))
+                  : conData.slice(0, 6).map((q) => (
+                      <span key={q.materiaId} className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                        <span className={`w-2 h-2 rounded-full ${colorFor(q.materiaId).dot}`} />
+                        {q.nome}
+                      </span>
+                    ))}
               </div>
             </div>
             <ul className="divide-y divide-white/[0.05]">
@@ -432,14 +492,27 @@ export default function SessionPlan() {
                         )}
                         {tot > 0 ? (
                           <div className="flex h-2.5 rounded-full overflow-hidden bg-[var(--af-track)]" style={{ width: `${Math.max(8, (tot / scala) * 100)}%` }}>
-                            {g.voci.map((v) => (
-                              <span
-                                key={v.materiaId}
-                                className={`h-full ${colorFor(v.materiaId).bar}`}
-                                style={{ width: `${(v.ore / tot) * 100}%` }}
-                                title={`${byId.get(v.materiaId)?.nome || ''}: ${formatHoursMinutes(v.ore)}`}
-                              />
-                            ))}
+                            {barColorMode === 'modo'
+                              ? ROUTE_MODE_SEGMENTS.map((seg) => {
+                                  const segHours = g.voci.reduce((sum, v) => sum + (Number(v[seg.key]) || 0), 0);
+                                  if (segHours <= 0.01) return null;
+                                  return (
+                                    <span
+                                      key={seg.key}
+                                      className={`h-full ${seg.bar}`}
+                                      style={{ width: `${(segHours / tot) * 100}%` }}
+                                      title={`${seg.label}: ${formatHoursMinutes(segHours)}`}
+                                    />
+                                  );
+                                })
+                              : g.voci.map((v) => (
+                                  <span
+                                    key={v.materiaId}
+                                    className={`h-full ${colorFor(v.materiaId).bar}`}
+                                    style={{ width: `${(v.ore / tot) * 100}%` }}
+                                    title={`${byId.get(v.materiaId)?.nome || ''}: ${formatHoursMinutes(v.ore)}`}
+                                  />
+                                ))}
                           </div>
                         ) : g.esami.length === 0 ? (
                           g.riposo || (g.capacita === 0 && tot === 0) ? (
@@ -493,26 +566,29 @@ export default function SessionPlan() {
                               const mat = byId.get(v.materiaId);
                               const c = colorFor(v.materiaId);
                               const modes = [
-                                v.S > 0.02 && { l: 'Sintesi', h: v.S, t: 'text-accent' },
-                                v.T > 0.02 && { l: 'Studio', h: v.T, t: 'text-secondary' },
-                                v.E > 0.02 && { l: 'Esercizi', h: v.E, t: 'text-cyan-300' },
-                                v.F > 0.02 && { l: 'Ripasso finale', h: v.F, t: 'text-emerald-300' }
+                                v.S > 0.02 && { l: 'Sintesi', h: v.S, t: 'text-accent', intent: 'SINTESI' },
+                                v.T > 0.02 && { l: 'Studio', h: v.T, t: 'text-secondary', intent: 'STUDIO' },
+                                v.E > 0.02 && { l: 'Esercizi', h: v.E, t: 'text-cyan-300', intent: 'ESERCIZI' },
+                                v.F > 0.02 && { l: 'Ripasso finale', h: v.F, t: 'text-emerald-300', intent: 'RIPASSO' }
                               ].filter(Boolean);
+                              const dominant = modes.toSorted((a, b) => b.h - a.h)[0] || null;
                               return (
-                                <button
+                                <div
                                   key={v.materiaId}
-                                  type="button"
-                                  onClick={() => {
-                                    goTo(ROUTES.QUADRANT_HUB);
-                                    requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: v.materiaId });
-                                  }}
-                                  className="rounded-lg border border-line bg-panel px-3 py-2 text-left hover:border-line-strong transition-colors space-y-1"
+                                  className="rounded-lg border border-line bg-panel px-3 py-2 space-y-1.5"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="flex items-center gap-2 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        goTo(ROUTES.QUADRANT_HUB);
+                                        requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: v.materiaId });
+                                      }}
+                                      className="flex items-center gap-2 min-w-0 text-left hover:underline"
+                                    >
                                       <span className={`w-2 h-2 rounded-full shrink-0 ${c.dot}`} />
                                       <span className="text-xs font-semibold text-slate-100 truncate">{mat?.nome || 'Materia'}</span>
-                                    </span>
+                                    </button>
                                     <span className="text-xs font-semibold ds-num text-white shrink-0">{formatHoursMinutes(v.ore)}</span>
                                   </div>
                                   {modes.length > 0 && (
@@ -524,7 +600,35 @@ export default function SessionPlan() {
                                       ))}
                                     </p>
                                   )}
-                                </button>
+                                  {i === 0 && (
+                                    <div className="flex items-center gap-2 pt-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          goTo(ROUTES.MISSION_CONTROL);
+                                          requestIntent(INTENT.TIMER_FOCUS_ON, {
+                                            materiaId: v.materiaId,
+                                            intent: dominant?.intent || 'STUDIO'
+                                          });
+                                        }}
+                                        className="ds-btn ds-btn-secondary ds-btn-sm !min-h-[1.65rem] !py-0.5 !px-2 !text-[11px]"
+                                      >
+                                        <Icon name="play" className="w-3 h-3" />
+                                        Avvia Focus
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          goTo(ROUTES.QUADRANT_HUB);
+                                          requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: v.materiaId });
+                                        }}
+                                        className="ds-btn ds-btn-quiet ds-btn-sm !min-h-[1.65rem] !py-0.5 !px-2 !text-[11px]"
+                                      >
+                                        Web-Matrix
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
                               );
                             })}
                           </div>

@@ -280,6 +280,66 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
       }
     });
     out.push({
+      id: 'act-armory-skilltree',
+      group: 'Azioni',
+      label: 'Suit Lab · Skill Tree',
+      hint: 'Abilità passive permanenti e Tech Token',
+      icon: 'chip',
+      kw: 'suit lab armory skill tree abilita token passive',
+      action: () => {
+        goTo(ROUTES.ARMORY);
+        requestIntent(INTENT.ARMORY_OPEN_TAB, 'skilltree');
+      }
+    });
+    out.push({
+      id: 'act-armory-blueprints',
+      group: 'Azioni',
+      label: 'Suit Lab · Blueprints',
+      hint: 'Formulari e appunti degli argomenti completati',
+      icon: 'book',
+      kw: 'suit lab armory blueprints formulari riassunti completati',
+      action: () => {
+        goTo(ROUTES.ARMORY);
+        requestIntent(INTENT.ARMORY_OPEN_TAB, 'blueprints');
+      }
+    });
+    out.push({
+      id: 'act-settings-calibrazione',
+      group: 'Azioni',
+      label: 'Impostazioni · Calibrazione',
+      hint: 'Capacità giornaliera, bias delle stime e ritmo di lettura',
+      icon: 'gauge',
+      kw: 'impostazioni settings calibrazione ritmo capacita bias stime',
+      action: () => {
+        goTo(ROUTES.CORE_CONFIG);
+        requestIntent(INTENT.SETTINGS_SECTION, 'cfg-calibrazione');
+      }
+    });
+    out.push({
+      id: 'act-settings-anki',
+      group: 'Azioni',
+      label: 'Impostazioni · Anki FSRS',
+      hint: 'Collegamento AnkiConnect, mazzi e sync automatica',
+      icon: 'layers',
+      kw: 'impostazioni settings anki flashcard fsrs mazzi ankiconnect',
+      action: () => {
+        goTo(ROUTES.CORE_CONFIG);
+        requestIntent(INTENT.SETTINGS_SECTION, 'cfg-anki');
+      }
+    });
+    out.push({
+      id: 'act-settings-aspetto',
+      group: 'Azioni',
+      label: 'Impostazioni · Aspetto & Costumi',
+      hint: 'Classic, Symbiote, 2099, Paper Lab ed effetti visivi',
+      icon: 'shield',
+      kw: 'impostazioni settings aspetto temi costumi suit classic symbiote 2099 paper lab',
+      action: () => {
+        goTo(ROUTES.CORE_CONFIG);
+        requestIntent(INTENT.SETTINGS_SECTION, 'cfg-aspetto');
+      }
+    });
+    out.push({
       id: 'act-shortcuts',
       group: 'Azioni',
       label: 'Scorciatoie da tastiera',

@@ -142,7 +142,7 @@ function SelectBox({ checked, size = 'md' }) {
   return (
     <span
       className={`shrink-0 ${dim} rounded-md border flex items-center justify-center transition-colors duration-150 ${
-        checked ? 'bg-primary border-primary text-white' : 'border-white/20 bg-surface'
+        checked ? 'bg-primary border-primary text-white' : 'border-line-strong bg-surface'
       }`}
       aria-hidden="true"
     >
@@ -259,7 +259,7 @@ const ChildNodeRow = memo(function ChildNodeRow({
   return (
     <div className="relative">
       {/* Tacca del ramo: collega la riga al tronco verticale del padre. */}
-      <span className="absolute -left-3 sm:-left-4 top-[22px] w-3 sm:w-4 h-px bg-white/15" aria-hidden="true" />
+      <span className="absolute -left-3 sm:-left-4 top-[22px] w-3 sm:w-4 h-px bg-[var(--af-line-strong)]" aria-hidden="true" />
       <div
         role="button"
         tabIndex={0}
@@ -388,7 +388,7 @@ const ChildTree = memo(function ChildTree({
   };
 
   return (
-    <div className="ml-4 pl-3 sm:ml-[17px] sm:pl-4 border-l border-white/10 space-y-2">
+    <div className="ml-4 pl-3 sm:ml-[17px] sm:pl-4 border-l border-line-strong space-y-2">
       {children.map((child) => {
         const grandchildCount = safeSfide.filter((s) => s && s.parentId === child.id).length;
         const hasChildren = grandchildCount > 0;

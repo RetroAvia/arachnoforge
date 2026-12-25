@@ -257,7 +257,10 @@ function PianoSettings({ settings, calibration, onChange }) {
           value={annoInput}
           onChange={(e) => setAnnoInput(e.target.value)}
           onBlur={commitAnno}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={(e) => {
+            if (e.nativeEvent?.isComposing || e.isComposing || e.keyCode === 229) return;
+            if (e.key === 'Enter') e.currentTarget.blur();
+          }}
           placeholder="Es. 2024"
           aria-label="Anno di immatricolazione"
           className={`${INPUT} ds-input-sm ds-num !w-28`}
@@ -658,6 +661,11 @@ export default function CoreConfig() {
   // V41 — "Backup" dalla palette comandi (Ctrl K).
   useIntent(INTENT.SETTINGS_BACKUP, () => setTimeout(() => scrollTo('cfg-backup'), 60));
   useIntent(INTENT.SETTINGS_GCAL, () => setTimeout(() => scrollTo('cfg-gcal'), 60));
+  useIntent(INTENT.SETTINGS_SECTION, (sectionId) => {
+    if (typeof sectionId === 'string' && SECTIONS.some((s) => s.id === sectionId)) {
+      setTimeout(() => scrollTo(sectionId), 60);
+    }
+  });
 
   // Indice: evidenzia la sezione che si sta leggendo.
   useEffect(() => {

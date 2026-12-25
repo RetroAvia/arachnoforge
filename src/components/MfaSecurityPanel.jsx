@@ -128,7 +128,7 @@ export default function MfaSecurityPanel({ onToast }) {
             <img src={qrCode} alt="QR Code Authenticator" className="w-32 h-32 rounded-lg bg-white p-1.5" />
             <div className="text-xs text-slate-400 space-y-1">
               <p className="text-slate-200 font-medium">Scansiona con Apple Password / Authenticator</p>
-              <code className="block break-all rounded bg-black/40 px-2 py-1 text-accent">{secret}</code>
+              <code className="block break-all rounded bg-panel-2 border border-line px-2 py-1 text-accent">{secret}</code>
             </div>
           </div>
           <div className="flex items-center gap-2">

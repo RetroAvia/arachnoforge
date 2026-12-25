@@ -10,11 +10,30 @@ import { ReviewButtons } from './quadrant-hub/SkillTreeNodes.jsx';
 import { getDateKey, formatHoursMinutes, daysUntilDateOnly, formatDateOnlyHuman, monthKeyFromDateKey, currentMonthKey, formatMonthYearHuman } from '../utils/dateUtils.js';
 import { DIFFICULTY_META, FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
 import { reviewLoadByDate } from '../utils/spiderSense.js';
-import { CARD, CARD_NOPAD, BADGE } from '../utils/designSystem.js';
+import { CARD, CARD_NOPAD, BADGE, INPUT_SM } from '../utils/designSystem.js';
 import { computeGradeHistory, computeWeightedAverage } from '../utils/gpaEngine.js';
+import { haProvaScritta } from '../utils/appelli.js';
+import { computeWorkModeBreakdown, filterStarLogEntries } from '../utils/starLogAnalytics.js';
 import { formatInt, formatDecimal, minutiLabel } from '../utils/format.js';
 
 const DIFFICULTY_RANK = { EASY: 0, MEDIUM: 1, HARD: 2 };
+
+const MODE_BALANCE_SEGMENTS = [
+  { key: 'SINTESI', label: 'Sintesi', bar: 'bg-accent', text: 'text-accent' },
+  { key: 'STUDIO', label: 'Studio', bar: 'bg-secondary', text: 'text-secondary' },
+  { key: 'ESERCIZI', label: 'Esercizi', bar: 'bg-cyan-400', text: 'text-cyan-300' },
+  { key: 'RIPASSO', label: 'Ripasso', bar: 'bg-emerald-400', text: 'text-emerald-300' }
+];
+
+const LOG_FILTER_OPTIONS = [
+  { id: 'ALL', label: 'Tutti' },
+  { id: 'STUDIO', label: 'Studio' },
+  { id: 'SINTESI', label: 'Sintesi' },
+  { id: 'ESERCIZI', label: 'Esercizi' },
+  { id: 'RIPASSO', label: 'Ripasso' },
+  { id: 'SIMULAZIONI', label: 'Simulazioni' },
+  { id: 'MANUALI', label: 'Manuali' }
+];
 
 const QUALITY_ORDER = [FOCUS_QUALITY.FLOW, FOCUS_QUALITY.NORMAL, FOCUS_QUALITY.DISTRACTED];
 
@@ -291,6 +310,9 @@ export default function StarLog() {
   const { derived, state, actions } = useArachnoForge();
   const [sortKey, setSortKey] = useState('data');
   const [openMonths, setOpenMonths] = useState(() => new Set([currentMonthKey()]));
+  const [modeRangeDays, setModeRangeDays] = useState(7);
+  const [logModeFilter, setLogModeFilter] = useState('ALL');
+  const [logQuery, setLogQuery] = useState('');
 
   const toggleMonth = (monthKey) => {
     setOpenMonths((prev) => {
@@ -599,6 +621,34 @@ export default function StarLog() {
   const delta = weeklyBugle.previousWeek.minutesDeltaPct;
   const [manualModalOpen, setManualModalOpen] = useState(false);
 
+  const hasUpcomingWrittenExam = useMemo(() => {
+    const list = Array.isArray(derived.materiePiano) ? derived.materiePiano : [];
+    return list.some((m) => {
+      if (!m || m.examPassed || !m.examDate || !haProvaScritta(m)) return false;
+      const d = daysUntilDateOnly(m.examDate);
+      return d != null && d >= 0 && d <= 30;
+    });
+  }, [derived.materiePiano]);
+
+  const modeBreakdown = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const toDateKey = getDateKey(today);
+    const fromDateKey = getDateKey(addLocalDays(today, -(modeRangeDays - 1)));
+    return computeWorkModeBreakdown(state.starLog, {
+      fromDateKey,
+      toDateKey,
+      hasUpcomingWrittenExam
+    });
+  }, [state.starLog, modeRangeDays, hasUpcomingWrittenExam]);
+
+  const materiaNameById = useMemo(
+    () => new Map((Array.isArray(state.materie) ? state.materie : []).filter((m) => m && m.id).map((m) => [m.id, m.nome || m.id])),
+    [state.materie]
+  );
+
+  const hasHistoryFilter = logModeFilter !== 'ALL' || logQuery.trim().length > 0;
+
   const selectedDayInfo = useMemo(() => {
     if (!selectedDayKey) return null;
     const stats = dayStatsByDay.get(selectedDayKey) || { minutes: 0, xp: 0 };
@@ -621,6 +671,30 @@ export default function StarLog() {
       ),
     [state.materie]
   );
+
+  const filteredMonthGroups = useMemo(() => {
+    if (!hasHistoryFilter) return monthGroups;
+    return monthGroups
+      .map((g) => {
+        const entries = filterStarLogEntries(g.entries, {
+          modeFilter: logModeFilter,
+          query: logQuery,
+          materiaNameById,
+          sfidaNameById
+        });
+        if (entries.length === 0) return null;
+        const focusEntries = entries.filter((e) => e.type === 'FOCUS_SESSION');
+        return {
+          ...g,
+          entries,
+          totalMinutesMonth: focusEntries.reduce((sum, e) => sum + (e.minutes || 0), 0),
+          totalXpMonth: entries.reduce((sum, e) => sum + (e.xp || 0), 0),
+          wins: entries.filter((e) => e.type === 'BOSS_WIN').length,
+          losses: entries.filter((e) => e.type === 'BOSS_LOSS').length
+        };
+      })
+      .filter(Boolean);
+  }, [monthGroups, hasHistoryFilter, logModeFilter, logQuery, materiaNameById, sfidaNameById]);
 
   const materiePianoById = useMemo(
     () => new Map((Array.isArray(derived.materiePiano) ? derived.materiePiano : []).map((m) => [m.id, m])),
@@ -791,6 +865,68 @@ export default function StarLog() {
                   })}
                 </div>
               )}
+
+              {/* V55 — Bilancio modalità S/T/E/R con finestra 7/30 giorni */}
+              <div className="space-y-2.5 pt-3 border-t border-line">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="ds-eyebrow">Bilancio modalità</p>
+                  <div className="ds-segmented" role="group" aria-label="Finestra bilancio modalità">
+                    {[7, 30].map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        aria-pressed={modeRangeDays === d}
+                        onClick={() => setModeRangeDays(d)}
+                        className="!min-h-[1.5rem] !px-2 !py-0.5 !text-[11px]"
+                      >
+                        {d} gg
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {modeBreakdown.totalClassifiedMinutes === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    Nessuna sessione classificata per modalità negli ultimi {modeRangeDays} giorni.
+                  </p>
+                ) : (
+                  <>
+                    <div className="flex h-2 w-full rounded-full overflow-hidden bg-[var(--af-track)] gap-px" aria-hidden="true">
+                      {MODE_BALANCE_SEGMENTS.map((seg) => {
+                        const item = modeBreakdown.byMode[seg.key];
+                        if (!item || item.minutes <= 0) return null;
+                        return (
+                          <span
+                            key={seg.key}
+                            className={`h-full ${seg.bar}`}
+                            style={{ width: `${(item.minutes / modeBreakdown.totalClassifiedMinutes) * 100}%` }}
+                            title={`${seg.label}: ${minutiLabel(item.minutes)} (${item.pct}%)`}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs ds-num">
+                      {MODE_BALANCE_SEGMENTS.map((seg) => {
+                        const item = modeBreakdown.byMode[seg.key];
+                        return (
+                          <span key={seg.key} className="inline-flex items-center gap-1.5 text-slate-400">
+                            <span className={`w-2 h-2 rounded-full ${seg.bar}`} aria-hidden="true" />
+                            <span>{seg.label}</span>
+                            <span className={`font-semibold ${item.minutes > 0 ? seg.text : 'text-slate-500'}`}>
+                              {minutiLabel(item.minutes)} ({item.pct}%)
+                            </span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    {modeBreakdown.lowPracticeWarning && (
+                      <p className="text-xs text-accent flex items-start gap-1.5 leading-relaxed">
+                        <Icon name="alertTriangle" className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                        Pochi esercizi (&lt; 20%) con prove scritte in arrivo: inserisci blocchi Esercizi.
+                      </p>
+                    )}
+                  </>
+                )}
+              </div>
             </>
           )}
         </section>
@@ -1111,7 +1247,7 @@ export default function StarLog() {
               </button>
             )}
           </div>
-          {!selectedDayInfo && monthGroups.length > 1 && (
+          {!selectedDayInfo && !hasHistoryFilter && monthGroups.length > 1 && (
             <button
               type="button"
               onClick={() =>
@@ -1123,6 +1259,48 @@ export default function StarLog() {
             </button>
           )}
         </div>
+        {!selectedDayInfo && monthGroups.length > 0 && (
+          <div className="ds-well p-2.5 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Icon name="search" className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={logQuery}
+                onChange={(e) => setLogQuery(e.target.value)}
+                placeholder="Cerca nota, materia o argomento…"
+                aria-label="Cerca nella cronologia"
+                className={`${INPUT_SM} !pl-8 !pr-7 text-xs`}
+              />
+              {logQuery && (
+                <button
+                  type="button"
+                  onClick={() => setLogQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                  aria-label="Pulisci ricerca cronologia"
+                >
+                  <Icon name="close" className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtra cronologia per modalità">
+              {LOG_FILTER_OPTIONS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  aria-pressed={logModeFilter === f.id}
+                  onClick={() => setLogModeFilter(f.id)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+                    logModeFilter === f.id
+                      ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
+                      : 'border-line bg-panel text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {selectedDayInfo ? (
           <div className={`${CARD} space-y-2`}>
             {selectedDayInfo.entries.length === 0 ? (
@@ -1154,9 +1332,23 @@ export default function StarLog() {
               subtitle="Completa una sessione di Focus o un Sinister Six Simulator per iniziare la cronologia."
             />
           </div>
+        ) : filteredMonthGroups.length === 0 ? (
+          <div className={`${CARD} text-center py-6 space-y-2`}>
+            <p className="text-sm font-medium text-slate-200">Nessun evento corrisponde ai filtri</p>
+            <button
+              type="button"
+              onClick={() => {
+                setLogModeFilter('ALL');
+                setLogQuery('');
+              }}
+              className="ds-btn ds-btn-ghost ds-btn-sm"
+            >
+              Azzera filtri
+            </button>
+          </div>
         ) : (
-          monthGroups.map((g) => {
-            const open = openMonths.has(g.monthKey);
+          filteredMonthGroups.map((g) => {
+            const open = hasHistoryFilter || openMonths.has(g.monthKey);
             return (
               <div key={g.monthKey} className={CARD_NOPAD}>
                 <button

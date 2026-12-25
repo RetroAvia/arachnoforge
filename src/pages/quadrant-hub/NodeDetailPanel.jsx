@@ -403,24 +403,39 @@ export default function NodeDetailPanel({
     });
   };
 
+  const handleTabKeyDown = (e) => {
+    const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+    if (!keys.includes(e.key)) return;
+    e.preventDefault();
+    const ids = TABS.map((t) => t.id);
+    const i = ids.indexOf(activeTab);
+    let next = i;
+    if (e.key === 'ArrowRight') next = (i + 1) % ids.length;
+    else if (e.key === 'ArrowLeft') next = (i - 1 + ids.length) % ids.length;
+    else if (e.key === 'Home') next = 0;
+    else next = ids.length - 1;
+    setActiveTab(ids[next]);
+    requestAnimationFrame(() => document.getElementById(`ndp-tab-${ids[next]}`)?.focus());
+  };
+
   return (
     <div className="space-y-4">
-      {/* Header pulito del pannello */}
+      {/* Header pulito del pannello (senza titolo duplicato dentro il Drawer mobile) */}
       <div className="space-y-2.5">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="text-lg font-bold leading-snug text-white break-words min-w-0">{node.nome}</h3>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button type="button" onClick={() => openNodeEditMode(node)} className="ds-btn ds-btn-ghost ds-btn-sm">
-              <Icon name="edit" className="w-3.5 h-3.5" />
-              Modifica
-            </button>
-            {showCloseButton && (
+        {showCloseButton && (
+          <div className="flex items-start justify-between gap-2">
+            <h3 className="text-lg font-bold leading-snug text-white break-words min-w-0">{node.nome}</h3>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button type="button" onClick={() => openNodeEditMode(node)} className="ds-btn ds-btn-ghost ds-btn-sm">
+                <Icon name="edit" className="w-3.5 h-3.5" />
+                Modifica
+              </button>
               <button type="button" onClick={onClose} className="ds-icon-btn" aria-label="Chiudi pannello">
                 <Icon name="close" className="w-4 h-4" />
               </button>
-            )}
+            </div>
           </div>
-        </div>
+        )}
 
         <div className="flex items-center gap-1.5 flex-wrap">
           <span className={meta.badge}>
@@ -449,11 +464,17 @@ export default function NodeDetailPanel({
               {outgoingLinks.length + incomingLinks.length} colleg.
             </span>
           )}
+          {!showCloseButton && (
+            <button type="button" onClick={() => openNodeEditMode(node)} className="ds-btn ds-btn-ghost ds-btn-sm ml-auto">
+              <Icon name="edit" className="w-3.5 h-3.5" />
+              Modifica
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Tab selector: 3 sezioni ordinate anti-affollamento */}
-      <div className="ds-segmented !grid grid-cols-3" role="tablist" aria-label="Sezioni argomento">
+      {/* Tab selector: 3 sezioni ordinate anti-affollamento (WAI-ARIA Tabs) */}
+      <div className="ds-segmented !grid grid-cols-3" role="tablist" aria-label="Sezioni argomento" onKeyDown={handleTabKeyDown}>
         {TABS.map((t) => {
           const active = activeTab === t.id;
           let countBadge = null;
@@ -464,8 +485,10 @@ export default function NodeDetailPanel({
           return (
             <button
               key={t.id}
+              id={`ndp-tab-${t.id}`}
               type="button"
               role="tab"
+              tabIndex={active ? 0 : -1}
               aria-selected={active}
               onClick={() => setActiveTab(t.id)}
               className="justify-center !text-xs !px-2 truncate"
@@ -479,7 +502,7 @@ export default function NodeDetailPanel({
 
       {/* TAB 1: PANORAMICA & PRATICA */}
       {activeTab === 'overview' && (
-        <div className="space-y-4">
+        <div role="tabpanel" aria-labelledby="ndp-tab-overview" className="space-y-4">
           {node.obiettivo && <p className="text-sm text-slate-200 leading-relaxed">{node.obiettivo}</p>}
 
           <NodeDossierCard sfida={node} materia={materia} calibration={calibration} sessionStats={sessionStats} />
@@ -1017,7 +1040,7 @@ export default function NodeDetailPanel({
 
       {/* TAB 2: APPUNTI & FORMULE */}
       {activeTab === 'notes' && (
-        <div className="space-y-3">
+        <div role="tabpanel" aria-labelledby="ndp-tab-notes" className="space-y-3">
           {node.note ? (
             <NoteViewer key={node.id} note={node.note} />
           ) : (
@@ -1040,7 +1063,7 @@ export default function NodeDetailPanel({
 
       {/* TAB 3: FONTI EREDITATE, BOSS & RETE TRA NODI */}
       {activeTab === 'network' && (
-        <div className="space-y-4">
+        <div role="tabpanel" aria-labelledby="ndp-tab-network" className="space-y-4">
           {/* Fonti proprie del nodo */}
           <NodeWorkSummary sfida={node} calibration={calibration} />
 

@@ -1,6 +1,6 @@
-# ArachnoForge V54 — Architettura della Codebase
+# ArachnoForge V55 — Architettura della Codebase
 
-> **Cos'è**: Mappa architetturale di ArachnoForge (struttura cartelle, DAG dei motori puri e invarianti chiave). Vedi `docs/V54-CHANGELOG.md` per l'ultimo upgrade estetico, UX, interattività e modernizzazione ES2023.
+> **Cos'è**: Mappa architetturale di ArachnoForge (struttura cartelle, DAG dei motori puri e invarianti chiave). Vedi `docs/V55-CHANGELOG.md` per l'ultimo upgrade di contrasto Paper Lab, accessibilità overlay/tab, code-splitting modali, analytics S/T/E/R e orizzonti Route.
 
 ## 1. Struttura delle Cartelle (`src/` & `supabase/`)
 
@@ -10,7 +10,7 @@
 | `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` (`materieHandlers.js`, `sfideHandlers.js`, `campusHandlers.js`, `focusHandlers.js`, `profileHandlers.js`), oltre a `v45Handlers.js`, `v46Handlers.js` e `v47Handlers.js`. |
 | `src/context/` | Stato globale, sync Cloud/Guest/Sandbox (`useCloudSync.js`), `ArachnoForgeContext.jsx` + `TimerProvider` isolato, azioni stabili (`useArachnoActions.js`), derivati modulari (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
 | `src/styles/` | Design tokens, componenti `@layer components`, utility `.af-*` e tema chiaro `paper-theme.css` importati da `src/index.css`. |
-| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, esportazione pre-esame `examSheetExport.js`, planner globale ALAP/EDF `studyPlanner.js`, Google Calendar `googleCalendar.js`, scanner KaTeX `mathTokenizer.js`, Dossier & Patch `dossierPatch.js`). |
+| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, esportazione pre-esame `examSheetExport.js`, planner globale ALAP/EDF `studyPlanner.js`, analytics & orizzonti Route `starLogAnalytics.js`, Google Calendar `googleCalendar.js`, scanner KaTeX `mathTokenizer.js`, Dossier & Patch `dossierPatch.js`). |
 | `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx` con scroll lock, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx` con caricamento pigro KaTeX, `CommandPalette.jsx` + `CommandPaletteDialog.jsx` lazy, `DebriefModal.jsx`, `ManualSessionModal.jsx`, `mission/FocusZenOverlay.jsx`, `mission/MissionHeroCards.jsx`, `mission/DailyPatrolCard.jsx`, `mission/DailyProtocolsCard.jsx`, `mission/CalendarAgendaStrip.jsx`). |
 | `src/pages/` | Pagine dell'app e sottomoduli coesi (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx` + `pages/core-config/` con `GoogleCalendarSection.jsx`). |
 | `src/services/` | Client AI & Cloud (`karenEngine/useSuitTelemetry.js`, `geminiByokClient.js`, `googleCalendarClient.js`). |

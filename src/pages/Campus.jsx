@@ -593,7 +593,7 @@ function Timetable({ semestre, materieById, oggi, adessoMin, inCorso, onAdd, onE
               style={{ height: altezza }}
             >
               {ore.map((h, i) => (
-                <div key={h} className="absolute inset-x-0 border-t border-white/[0.05]" style={{ top: i * HOUR_PX }} />
+                <div key={h} className="absolute inset-x-0 border-t border-line" style={{ top: i * HOUR_PX }} />
               ))}
               {perGiorno(g).map((l) => {
                 const top = ((timeToMinutes(l.inizio) - oraInizio * 60) / 60) * HOUR_PX;

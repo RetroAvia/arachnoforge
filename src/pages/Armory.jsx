@@ -12,6 +12,7 @@ import { TIER, TIER_META } from '../data/trophies.js';
 import { SKILL_DEFS, SKILL_PATH, SKILL_PATH_META, SKILL_TIER_ORDER, canUnlockSkill } from '../data/techTree.js';
 import { CARD, CARD_NOPAD, BTN_SECONDARY, BTN_AMBER, BTN_GHOST, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
 import { formatInt } from '../utils/format.js';
+import { INTENT, useIntent } from '../utils/uiIntents.js';
 
 // =====================================================================
 // Suit Lab & Trophies — dove l'XP guadagnato studiando diventa qualcosa:
@@ -131,7 +132,7 @@ function SkillCard({ skill, unlocked, unlockable, prereqMissing, techTokens, onU
 function TierConnector({ active }) {
   return (
     <div className="flex items-center justify-center h-5" aria-hidden="true">
-      <div className={`w-px h-full transition-colors duration-500 ${active ? 'bg-accent/70' : 'bg-white/10'}`} />
+      <div className={`w-px h-full transition-colors duration-500 ${active ? 'bg-accent/70' : 'bg-[var(--af-track-strong)]'}`} />
     </div>
   );
 }
@@ -168,6 +169,11 @@ export default function Armory() {
       /* preferenza solo locale: se non si può salvare, pazienza */
     }
   };
+  useIntent(INTENT.ARMORY_OPEN_TAB, (tabId) => {
+    if (typeof tabId === 'string' && ARMORY_TABS.some((t) => t.id === tabId)) {
+      setActiveTab(tabId);
+    }
+  });
   const [rewardModalOpen, setRewardModalOpen] = useState(false);
   const [rewardNome, setRewardNome] = useState('');
   const [rewardCosto, setRewardCosto] = useState('500');

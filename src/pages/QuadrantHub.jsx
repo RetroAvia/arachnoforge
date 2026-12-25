@@ -18,18 +18,14 @@
 //   · messaggi di salvataggio corretti anche senza Cloud;
 //   · raggiungibile dalla palette comandi (Ctrl K).
 // =====================================================================
-import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
-import AiIndexMatrixModal from '../components/AiIndexMatrixModal.jsx';
-import AiNotesModal from '../components/AiNotesModal.jsx';
-import AiEnrichNodesModal from '../components/AiEnrichNodesModal.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Drawer from '../components/Drawer.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
-import AnkiReviewModal from '../components/AnkiReviewModal.jsx';
-import AnkiAddCardModal from '../components/AnkiAddCardModal.jsx';
+import { lazyPage } from '../utils/lazyPage.js';
 import { listSubjectAnkiDecks, suggestAnkiDecksForSfida, sanitizeSfidaAnkiDecks } from '../utils/ankiBridge.js';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
@@ -66,11 +62,18 @@ import MateriaFormModal from './quadrant-hub/MateriaFormModal.jsx';
 import SfidaFormModal from './quadrant-hub/SfidaFormModal.jsx';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
-import OralExamModal from './quadrant-hub/OralExamModal.jsx';
-import { SimulazioneModal, RicostruisciModal } from './quadrant-hub/StudyTools.jsx';
 import { INTENT, useIntent, requestIntent } from '../utils/uiIntents.js';
 import { ROUTES, goTo } from '../hooks/useArachnoForgeRouter.js';
 import { TIMER_STATUS } from '../hooks/useTimerEngine.js';
+
+const AiIndexMatrixModal = lazyPage(() => import('../components/AiIndexMatrixModal.jsx'));
+const AiNotesModal = lazyPage(() => import('../components/AiNotesModal.jsx'));
+const AiEnrichNodesModal = lazyPage(() => import('../components/AiEnrichNodesModal.jsx'));
+const AnkiReviewModal = lazyPage(() => import('../components/AnkiReviewModal.jsx'));
+const AnkiAddCardModal = lazyPage(() => import('../components/AnkiAddCardModal.jsx'));
+const OralExamModal = lazyPage(() => import('./quadrant-hub/OralExamModal.jsx'));
+const SimulazioneModal = lazyPage(() => import('./quadrant-hub/StudyTools.jsx').then((m) => ({ default: m.SimulazioneModal })));
+const RicostruisciModal = lazyPage(() => import('./quadrant-hub/StudyTools.jsx').then((m) => ({ default: m.RicostruisciModal })));
 
 const BASE_YEAR_SECTIONS = [
   { key: 1, label: '1° anno' },
@@ -1227,11 +1230,28 @@ export default function QuadrantHub() {
                 }
               />
 
-              {/* V46 — Workspace tabs: Skill Tree vs Da ricordare & Errori */}
-              <div className="ds-segmented !grid grid-cols-2 max-w-md" role="tablist" aria-label="Vista materia">
+              {/* V46 — Workspace tabs: Skill Tree vs Da ricordare & Errori (WAI-ARIA Tabs) */}
+              <div
+                className="ds-segmented !grid grid-cols-2 max-w-md"
+                role="tablist"
+                aria-label="Vista materia"
+                onKeyDown={(e) => {
+                  const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
+                  if (!keys.includes(e.key)) return;
+                  e.preventDefault();
+                  const ids = ['tree', 'reminders'];
+                  const i = ids.indexOf(workspaceTab);
+                  const next =
+                    e.key === 'Home' ? 'tree' : e.key === 'End' ? 'reminders' : ids[(i + 1) % ids.length];
+                  setWorkspaceTab(next);
+                  requestAnimationFrame(() => document.getElementById(`wm-tab-${next}`)?.focus());
+                }}
+              >
                 <button
+                  id="wm-tab-tree"
                   type="button"
                   role="tab"
+                  tabIndex={workspaceTab === 'tree' ? 0 : -1}
                   aria-selected={workspaceTab === 'tree'}
                   onClick={() => setWorkspaceTab('tree')}
                   className="justify-center"
@@ -1240,8 +1260,10 @@ export default function QuadrantHub() {
                   Skill Tree ({selectedSfide.length})
                 </button>
                 <button
+                  id="wm-tab-reminders"
                   type="button"
                   role="tab"
+                  tabIndex={workspaceTab === 'reminders' ? 0 : -1}
                   aria-selected={workspaceTab === 'reminders'}
                   onClick={() => setWorkspaceTab('reminders')}
                   className="justify-center"
@@ -1252,6 +1274,7 @@ export default function QuadrantHub() {
               </div>
 
               {workspaceTab === 'reminders' ? (
+                <div role="tabpanel" aria-labelledby="wm-tab-reminders">
                 <ExamRemindersPanel
                   materia={selectedMateria}
                   onSelectNode={(node) => {
@@ -1276,8 +1299,9 @@ export default function QuadrantHub() {
                     });
                   }}
                 />
+                </div>
               ) : (
-                <section aria-label="Skill Tree" className="space-y-3">
+                <section role="tabpanel" aria-labelledby="wm-tab-tree" aria-label="Skill Tree" className="space-y-3">
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="min-w-0">
                       <h2 className="ds-h2 flex items-center gap-2">
@@ -1689,33 +1713,39 @@ export default function QuadrantHub() {
         submitMateria={submitMateria}
       />
 
-      <AnkiReviewModal
-        open={!!ankiModal}
-        onClose={() => setAnkiModal(null)}
-        deckName={ankiModal?.deckName || ''}
-        sfidaNome={ankiModal?.sfidaNome || ''}
-        ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
-        onSessionClosed={() => ankiSync?.syncNow({ interactive: false })}
-      />
+      <Suspense fallback={null}>
+        {ankiModal && (
+          <AnkiReviewModal
+            open={!!ankiModal}
+            onClose={() => setAnkiModal(null)}
+            deckName={ankiModal?.deckName || ''}
+            sfidaNome={ankiModal?.sfidaNome || ''}
+            ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
+            onSessionClosed={() => ankiSync?.syncNow({ interactive: false })}
+          />
+        )}
 
-      <AnkiAddCardModal
-        open={!!ankiAddModal}
-        onClose={() => setAnkiAddModal(null)}
-        defaultDeckName={ankiAddModal?.deckName || ''}
-        availableDecks={(() => {
-          const allNames = (state.anki?.deckTelemetry || []).map((d) => d.deckName);
-          const subj = selectedMateria ? listSubjectAnkiDecks(selectedMateria, allNames) : [];
-          return subj.length > 0 ? subj : allNames;
-        })()}
-        defaultFront={ankiAddModal?.front || ''}
-        defaultBack={ankiAddModal?.back || ''}
-        sfidaNome={ankiAddModal?.sfidaNome || ''}
-        materiaNome={ankiAddModal?.materiaNome || selectedMateria?.nome || ''}
-        ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
-        isLive={ankiSync?.connectionMode === 'live'}
-        onCreated={() => ankiSync?.syncNow({ interactive: false })}
-        pushToast={pushToast}
-      />
+        {ankiAddModal && (
+          <AnkiAddCardModal
+            open={!!ankiAddModal}
+            onClose={() => setAnkiAddModal(null)}
+            defaultDeckName={ankiAddModal?.deckName || ''}
+            availableDecks={(() => {
+              const allNames = (state.anki?.deckTelemetry || []).map((d) => d.deckName);
+              const subj = selectedMateria ? listSubjectAnkiDecks(selectedMateria, allNames) : [];
+              return subj.length > 0 ? subj : allNames;
+            })()}
+            defaultFront={ankiAddModal?.front || ''}
+            defaultBack={ankiAddModal?.back || ''}
+            sfidaNome={ankiAddModal?.sfidaNome || ''}
+            materiaNome={ankiAddModal?.materiaNome || selectedMateria?.nome || ''}
+            ankiconnectUrl={state.settings?.anki?.ankiconnectUrl}
+            isLive={ankiSync?.connectionMode === 'live'}
+            onCreated={() => ankiSync?.syncNow({ interactive: false })}
+            pushToast={pushToast}
+          />
+        )}
+      </Suspense>
 
       <ConfirmDialog
         open={!!deleteMateriaTarget}
@@ -1733,34 +1763,37 @@ export default function QuadrantHub() {
         confirmLabel="Elimina materia"
       />
 
-      {/* V27.0 — AI Index Matrix: importazione dell'indice del programma. */}
-      <AiIndexMatrixModal
-        open={aiIndexModalOpen}
-        onClose={() => setAiIndexModalOpen(false)}
-        materiaId={selectedMateria?.id || null}
-        materiaNome={selectedMateria?.nome || ''}
-        haScritto={selectedMateria ? haProvaScritta(selectedMateria) : true}
-      />
+      {/* V27.0 — AI Index Matrix & V44 Appunti/Arricchimento IA (lazy) */}
+      <Suspense fallback={null}>
+        {aiIndexModalOpen && (
+          <AiIndexMatrixModal
+            open={aiIndexModalOpen}
+            onClose={() => setAiIndexModalOpen(false)}
+            materiaId={selectedMateria?.id || null}
+            materiaNome={selectedMateria?.nome || ''}
+            haScritto={selectedMateria ? haProvaScritta(selectedMateria) : true}
+          />
+        )}
 
-      {/* V44 — Appunti con l'IA esterna. */}
-      <AiNotesModal open={aiNotesOpen} onClose={() => setAiNotesOpen(false)} materia={selectedMateria} />
-      {selectedMateria && (
-        <AiEnrichNodesModal open={aiEnrichOpen} onClose={() => setAiEnrichOpen(false)} materia={selectedMateria} />
-      )}
-      {nodeDetail && (
-        <AiNotesModal
-          open={aiNotesEditorOpen}
-          onClose={() => setAiNotesEditorOpen(false)}
-          materia={selectedMateria}
-          sfidaFissa={nodeDetail}
-          noteAttuali={editNote}
-          onApply={(testo) => {
-            setEditNote(testo);
-            setEditNoteFonte('IA');
-            pushToast('Appunti inseriti: controllali e premi Salva.', 'info');
-          }}
-        />
-      )}
+        {aiNotesOpen && <AiNotesModal open={aiNotesOpen} onClose={() => setAiNotesOpen(false)} materia={selectedMateria} />}
+        {aiEnrichOpen && selectedMateria && (
+          <AiEnrichNodesModal open={aiEnrichOpen} onClose={() => setAiEnrichOpen(false)} materia={selectedMateria} />
+        )}
+        {aiNotesEditorOpen && nodeDetail && (
+          <AiNotesModal
+            open={aiNotesEditorOpen}
+            onClose={() => setAiNotesEditorOpen(false)}
+            materia={selectedMateria}
+            sfidaFissa={nodeDetail}
+            noteAttuali={editNote}
+            onApply={(testo) => {
+              setEditNote(testo);
+              setEditNoteFonte('IA');
+              pushToast('Appunti inseriti: controllali e premi Salva.', 'info');
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Modale: nuovo argomento */}
       <SfidaFormModal
@@ -1853,36 +1886,44 @@ export default function QuadrantHub() {
         confirmLabel="Scarta modifiche"
       />
 
-      {/* V42 — simulazione d'esame, ricostruzione, interrogazione orale. */}
-      <SimulazioneModal
-        open={simulazioneOpen}
-        onClose={() => setSimulazioneOpen(false)}
-        materia={selectedMateria}
-        onSave={(sim) => {
-          if (selectedMateria) actions.addSimulazione(selectedMateria.id, sim);
-          setSimulazioneOpen(false);
-          pushToast('Simulazione registrata: entra nella prontezza d’esame.', 'success');
-        }}
-      />
-      <RicostruisciModal
-        open={ricostruisciOpen}
-        onClose={() => setRicostruisciOpen(false)}
-        materia={selectedMateria}
-        onConfirm={(opzioni) => {
-          if (selectedMateria) actions.ricostruisciMateria(selectedMateria.id, opzioni);
-          setRicostruisciOpen(false);
-        }}
-      />
-      <OralExamModal
-        open={!!oralTarget}
-        onClose={() => setOralTarget(null)}
-        materia={oralTarget?.materia || null}
-        sfide={oralTarget?.sfide || []}
-        preselectedIds={oralTarget?.preselectedIds || null}
-        onRegister={(sfidaId, esito) => {
-          if (oralTarget?.materia) actions.quizResult(oralTarget.materia.id, sfidaId, esito);
-        }}
-      />
+      {/* V42 — simulazione d'esame, ricostruzione, interrogazione orale (lazy). */}
+      <Suspense fallback={null}>
+        {simulazioneOpen && (
+          <SimulazioneModal
+            open={simulazioneOpen}
+            onClose={() => setSimulazioneOpen(false)}
+            materia={selectedMateria}
+            onSave={(sim) => {
+              if (selectedMateria) actions.addSimulazione(selectedMateria.id, sim);
+              setSimulazioneOpen(false);
+              pushToast('Simulazione registrata: entra nella prontezza d’esame.', 'success');
+            }}
+          />
+        )}
+        {ricostruisciOpen && (
+          <RicostruisciModal
+            open={ricostruisciOpen}
+            onClose={() => setRicostruisciOpen(false)}
+            materia={selectedMateria}
+            onConfirm={(opzioni) => {
+              if (selectedMateria) actions.ricostruisciMateria(selectedMateria.id, opzioni);
+              setRicostruisciOpen(false);
+            }}
+          />
+        )}
+        {oralTarget && (
+          <OralExamModal
+            open={!!oralTarget}
+            onClose={() => setOralTarget(null)}
+            materia={oralTarget?.materia || null}
+            sfide={oralTarget?.sfide || []}
+            preselectedIds={oralTarget?.preselectedIds || null}
+            onRegister={(sfidaId, esito) => {
+              if (oralTarget?.materia) actions.quizResult(oralTarget.materia.id, sfidaId, esito);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Drawer: ripassi in sospeso, da fare in blocco. */}
       <Drawer

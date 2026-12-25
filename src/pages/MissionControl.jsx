@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
@@ -6,21 +6,23 @@ import StaminaBar from '../components/StaminaBar.jsx';
 import { useKarenBrain } from '../context/KarenBrainContext.jsx';
 import DoomsdayClock from '../components/DoomsdayClock.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import Modal from '../components/Modal.jsx';
+import Modal, { useOverlayLayer } from '../components/Modal.jsx';
 import Dropdown from '../components/Dropdown.jsx';
-import DebriefModal from '../components/DebriefModal.jsx';
-import FocusZenOverlay from '../components/mission/FocusZenOverlay.jsx';
 import { CampusStrip, NowCard, SessionCard } from '../components/mission/MissionHeroCards.jsx';
 import CalendarAgendaStrip from '../components/mission/CalendarAgendaStrip.jsx';
 import PageHeader, { HeaderStat } from '../components/PageHeader.jsx';
 import TodayPanel from '../components/mission/TodayPanel.jsx';
-import CloseDayModal from '../components/mission/CloseDayModal.jsx';
-import ManualSessionModal from '../components/ManualSessionModal.jsx';
-import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
 import StreakCard from '../components/mission/StreakCard.jsx';
 import DailyPatrolCard from '../components/mission/DailyPatrolCard.jsx';
 import DailyProtocolsCard from '../components/mission/DailyProtocolsCard.jsx';
 import AppelloEsitoCard from '../components/mission/AppelloEsitoCard.jsx';
+import { lazyPage } from '../utils/lazyPage.js';
+
+const DebriefModal = lazyPage(() => import('../components/DebriefModal.jsx'));
+const FocusZenOverlay = lazyPage(() => import('../components/mission/FocusZenOverlay.jsx'));
+const CloseDayModal = lazyPage(() => import('../components/mission/CloseDayModal.jsx'));
+const ManualSessionModal = lazyPage(() => import('../components/ManualSessionModal.jsx'));
+const IntelligenceBridgeModal = lazyPage(() => import('../components/IntelligenceBridgeModal.jsx'));
 import { WORK_MODE, WORK_MODE_META, suggestedWorkMode } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
@@ -74,6 +76,22 @@ export default function MissionControl() {
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
   const [remindersBarOpen, setRemindersBarOpen] = useState(false);
+  const sensoryZeroRef = useRef(null);
+  useOverlayLayer({
+    open: sensoryZero,
+    onClose: () => setSensoryZero(false),
+    panelRef: sensoryZeroRef,
+    priority: 10
+  });
+
+  // Precarica DebriefModal e FocusZenOverlay appena un blocco è attivo,
+  // così la chiusura sessione funziona istantaneamente anche offline.
+  useEffect(() => {
+    if (timer.status !== TIMER_STATUS.IDLE || timer.awaitingDebrief) {
+      DebriefModal.preload();
+      FocusZenOverlay.preload();
+    }
+  }, [timer.status, timer.awaitingDebrief, TIMER_STATUS]);
   const [confirmInterruptOpen, setConfirmInterruptOpen] = useState(false);
   // V35.0 — guardia "sessione non salvata": se l'utente prova ad avviare
   // un nuovo Focus mentre `timer.awaitingDebrief` è true (blocco
@@ -616,9 +634,9 @@ export default function MissionControl() {
         if (timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief) handleStartNow();
         else if (timer.status === TIMER_STATUS.PAUSED) timer.resume();
         else if (timer.status === TIMER_STATUS.FOCUS || timer.status === TIMER_STATUS.BREAK) timer.pause();
-      } else if (e.key === 'Escape') {
+      } else if (e.key === 'Escape' && !sensoryZero) {
         if (zenOpen) setZenOpen(false);
-        else setSensoryZero((v) => !v);
+        else setSensoryZero(true);
       } else if (e.key === 'd' || e.key === 'D') {
         setDetailsOpen((v) => !v);
       }
@@ -626,7 +644,7 @@ export default function MissionControl() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [timer, handleStartNow, debriefOpen, questModalOpen, confirmInterruptOpen, confirmRestartOpen, closeDayOpen, manualModalOpen, bridgeModalOpen, zenOpen, setSensoryZero, TIMER_STATUS]);
+  }, [timer, handleStartNow, debriefOpen, questModalOpen, confirmInterruptOpen, confirmRestartOpen, closeDayOpen, manualModalOpen, bridgeModalOpen, zenOpen, sensoryZero, setSensoryZero, TIMER_STATUS]);
 
   // V45 — Apre la modale di registrazione manuale dalla palette comandi.
   useIntent(INTENT.OPEN_MANUAL_SESSION, () => {
@@ -950,7 +968,7 @@ export default function MissionControl() {
     // continuare a funzionare dentro Sensory Zero.
     if (typeof document === 'undefined') return null;
     return createPortal(
-      <div className="fixed inset-0 z-[60] px-4 bg-app flex flex-col items-center justify-center">
+      <div ref={sensoryZeroRef} className="fixed inset-0 z-[60] px-4 bg-app flex flex-col items-center justify-center">
         <div className="absolute inset-0 bg-[radial-gradient(600px_360px_at_50%_45%,rgb(var(--af-attack-rgb)/0.06),transparent_70%)] pointer-events-none" />
         <button
           type="button"
@@ -1616,11 +1634,15 @@ export default function MissionControl() {
                 type="button"
                 onClick={() => {
                   const nudge = sequenza.practiceNudge;
-                  setSelectedMateriaId(nudge.materiaId);
-                  setSelectedSfidaId(nudge.sfidaId || '');
                   setManualWorkModeOverride(WORK_MODE.ESERCIZI);
-                  setDetailsOpen(true);
-                  pushToast(`Pronto per 30m di esercizi su ${nudge.materiaNome}.`, 'info');
+                  avviaVoce(
+                    {
+                      materiaId: nudge.materiaId,
+                      sfidaId: nudge.sfidaId || null,
+                      intent: WORK_MODE.ESERCIZI
+                    },
+                    30
+                  );
                 }}
                 className={`${BTN_SECONDARY} ${BTN_SM} shrink-0`}
               >
@@ -1904,132 +1926,142 @@ export default function MissionControl() {
         confirmLabel="Avvia comunque"
       />
 
-      <DebriefModal
-        open={debriefOpen}
-        onClose={handleDebriefClose}
-        onSubmit={handleDebriefSubmit}
-        minutes={timer.pendingFocusMinutes}
-        overdrive={timer.pendingFocusOverdrive}
-        sfida={debriefSfida}
-        materia={debriefMateria}
-        intent={timer.pendingFocusIntent}
-        calibration={derived.calibration}
-        tecnicaConsigliata={debriefTecnicaConsigliata}
-        parkedThoughts={karen.parkedThoughts || []}
-        topicSecondsBySfida={timer.pendingTopicSecondsBySfida}
-        topicQueue={timer.pendingTopicQueue}
-        onReleaseThoughts={(ids) => {
-          ids.forEach((id) => karen.resolveThought?.(id, 'released'));
-          pushToast('Pensieri rilasciati.', 'success');
-        }}
-      />
+      <Suspense fallback={null}>
+        {debriefOpen && (
+          <DebriefModal
+            open={debriefOpen}
+            onClose={handleDebriefClose}
+            onSubmit={handleDebriefSubmit}
+            minutes={timer.pendingFocusMinutes}
+            overdrive={timer.pendingFocusOverdrive}
+            sfida={debriefSfida}
+            materia={debriefMateria}
+            intent={timer.pendingFocusIntent}
+            calibration={derived.calibration}
+            tecnicaConsigliata={debriefTecnicaConsigliata}
+            parkedThoughts={karen.parkedThoughts || []}
+            topicSecondsBySfida={timer.pendingTopicSecondsBySfida}
+            topicQueue={timer.pendingTopicQueue}
+            onReleaseThoughts={(ids) => {
+              ids.forEach((id) => karen.resolveThought?.(id, 'released'));
+              pushToast('Pensieri rilasciati.', 'success');
+            }}
+          />
+        )}
 
-      <CloseDayModal
-        open={closeDayOpen}
-        onClose={() => setCloseDayOpen(false)}
-        onSave={handleCloseDaySave}
-        todayKey={todayKey}
-        todayMinutes={derived.todayMinutes}
-        plan={derived.planToday}
-        draft={bozzaDomani}
-        materie={derived.materiePiano}
-        streak={derived.streak}
-        existingPlan={state.tomorrowPlan && state.tomorrowPlan.dateKey === bozzaDomani.dateKey ? state.tomorrowPlan : null}
-        defaultFocusMinutes={Number(effectiveFocusMinutes) || 25}
-        defaultOraInizio={state.tomorrowPlan?.oraInizio || '09:00'}
-        alreadyClosed={derived.dayClosedToday}
-      />
+        {closeDayOpen && (
+          <CloseDayModal
+            open={closeDayOpen}
+            onClose={() => setCloseDayOpen(false)}
+            onSave={handleCloseDaySave}
+            todayKey={todayKey}
+            todayMinutes={derived.todayMinutes}
+            plan={derived.planToday}
+            draft={bozzaDomani}
+            materie={derived.materiePiano}
+            streak={derived.streak}
+            existingPlan={state.tomorrowPlan && state.tomorrowPlan.dateKey === bozzaDomani.dateKey ? state.tomorrowPlan : null}
+            defaultFocusMinutes={Number(effectiveFocusMinutes) || 25}
+            defaultOraInizio={state.tomorrowPlan?.oraInizio || '09:00'}
+            alreadyClosed={derived.dayClosedToday}
+          />
+        )}
 
-      <ManualSessionModal
-        open={manualModalOpen}
-        onClose={() => setManualModalOpen(false)}
-        defaultMateriaId={selectedMateriaId}
-        defaultSfidaId={selectedSfidaId}
-        defaultWorkMode={effectiveWorkMode}
-      />
+        {manualModalOpen && (
+          <ManualSessionModal
+            open={manualModalOpen}
+            onClose={() => setManualModalOpen(false)}
+            defaultMateriaId={selectedMateriaId}
+            defaultSfidaId={selectedSfidaId}
+            defaultWorkMode={effectiveWorkMode}
+          />
+        )}
 
-      <IntelligenceBridgeModal open={bridgeModalOpen} onClose={() => setBridgeModalOpen(false)} />
+        {bridgeModalOpen && <IntelligenceBridgeModal open={bridgeModalOpen} onClose={() => setBridgeModalOpen(false)} />}
 
-      <FocusZenOverlay
-        open={zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa)}
-        onClose={() => setZenOpen(false)}
-        remainingSeconds={timer.remainingSeconds}
-        totalSeconds={timer.totalSeconds}
-        isPaused={focusInPausa}
-        isOverdrive={timer.isOverdriveActive}
-        materia={activeMateria}
-        sfida={activeSfida}
-        minutiSalvabili={minutiSalvabili}
-        onPause={timer.pause}
-        onResume={timer.resume}
-        onFinishAndSave={() => {
-          setZenOpen(false);
-          handleEndAndSave();
-        }}
-        onQuickExercise={() => {
-          if (activeMateria && activeSfida) actions.logEsercizi(activeMateria.id, activeSfida.id, 1, 1, []);
-        }}
-        onQuickStudyPage={() => {
-          if (!activeMateria || !activeSfida) return;
-          const tot = Math.max(0, Math.round(Number(activeSfida.pagineAppunti || activeSfida.pagine) || 0));
-          const cur = Math.max(0, Math.round(Number(activeSfida.pagineStudiate) || 0));
-          if (tot > 0 && cur >= tot) return;
-          actions.updateSfida(activeMateria.id, activeSfida.id, {
-            pagineStudiate: tot > 0 ? Math.min(tot, cur + 1) : cur + 1
-          });
-        }}
-        onQuickPage={(ownerId, ownerFonti, fonteId) => {
-          if (!activeMateria || !activeSfida) return;
-          const nextFonti = (ownerFonti || []).map((f) => {
-            if (f.id !== fonteId) return f;
-            const maxP = Math.max(0, Math.round(Number(f.pagine) || 0));
-            const curP = Math.max(0, Math.round(Number(f.pagineFatte) || 0));
-            return { ...f, pagineFatte: Math.min(maxP, curP + 1) };
-          });
-          actions.updateInheritedFonti({
-            materiaId: activeMateria.id,
-            ownerSfidaId: ownerId,
-            childSfidaId: activeSfida.id,
-            fonti: nextFonti
-          });
-        }}
-        onAddReminder={(text) => {
-          if (activeMateria && activeSfida) actions.addExamReminder(activeMateria.id, activeSfida.id, text, true);
-        }}
-        onParkThought={(entry) => {
-          karen.parkThought?.(entry);
-        }}
-        noiseActive={zenNoiseActive}
-        onToggleNoise={() => {
-          setZenNoiseActive((cur) => {
-            const next = !cur;
-            if (next) audio.startAmbientNoise?.('brown');
-            else audio.stopAmbientNoise?.();
-            return next;
-          });
-        }}
-        onCompassionateExit={() => {
-          setZenOpen(false);
-          if (zenNoiseActive) {
-            setZenNoiseActive(false);
-            audio.stopAmbientNoise?.();
-          }
-          const frozenMin = timer.freezeRunningBlock?.() || 0;
-          const totalSavedMin = (Number(timer.pendingFocusMinutes) || 0) + frozenMin;
-          timer.endFocusSession('DISTRACTED', { mentalState: 'sovraccarico' });
-          karen.syncCognitiveLoad?.({
-            study_minutes: Math.round((Number(derived.todayMinutes) || 0) + totalSavedMin),
-            post_study_state: 'sovraccarico',
-            recovery_day_active: true
-          });
-          pushToast('Sessione chiusa senza penalità XP: riposa e riprendi quando vuoi.', 'info');
-        }}
-        topicQueue={multiTopicEnabled ? activeTopicQueueDisplay : []}
-        allMateriaNodes={activeMateriaNodes}
-        liveTopicSeconds={liveTopicSeconds}
-        onSwitchTopic={multiTopicEnabled ? handleSwitchTopicLive : null}
-        onAddAndSwitchTopic={multiTopicEnabled ? handleAddAndSwitchTopicLive : null}
-      />
+        {zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa) && (
+          <FocusZenOverlay
+            open={zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa)}
+            onClose={() => setZenOpen(false)}
+            remainingSeconds={timer.remainingSeconds}
+            totalSeconds={timer.totalSeconds}
+            isPaused={focusInPausa}
+            isOverdrive={timer.isOverdriveActive}
+            materia={activeMateria}
+            sfida={activeSfida}
+            minutiSalvabili={minutiSalvabili}
+            onPause={timer.pause}
+            onResume={timer.resume}
+            onFinishAndSave={() => {
+              setZenOpen(false);
+              handleEndAndSave();
+            }}
+            onQuickExercise={() => {
+              if (activeMateria && activeSfida) actions.logEsercizi(activeMateria.id, activeSfida.id, 1, 1, []);
+            }}
+            onQuickStudyPage={() => {
+              if (!activeMateria || !activeSfida) return;
+              const tot = Math.max(0, Math.round(Number(activeSfida.pagineAppunti || activeSfida.pagine) || 0));
+              const cur = Math.max(0, Math.round(Number(activeSfida.pagineStudiate) || 0));
+              if (tot > 0 && cur >= tot) return;
+              actions.updateSfida(activeMateria.id, activeSfida.id, {
+                pagineStudiate: tot > 0 ? Math.min(tot, cur + 1) : cur + 1
+              });
+            }}
+            onQuickPage={(ownerId, ownerFonti, fonteId) => {
+              if (!activeMateria || !activeSfida) return;
+              const nextFonti = (ownerFonti || []).map((f) => {
+                if (f.id !== fonteId) return f;
+                const maxP = Math.max(0, Math.round(Number(f.pagine) || 0));
+                const curP = Math.max(0, Math.round(Number(f.pagineFatte) || 0));
+                return { ...f, pagineFatte: Math.min(maxP, curP + 1) };
+              });
+              actions.updateInheritedFonti({
+                materiaId: activeMateria.id,
+                ownerSfidaId: ownerId,
+                childSfidaId: activeSfida.id,
+                fonti: nextFonti
+              });
+            }}
+            onAddReminder={(text) => {
+              if (activeMateria && activeSfida) actions.addExamReminder(activeMateria.id, activeSfida.id, text, true);
+            }}
+            onParkThought={(entry) => {
+              karen.parkThought?.(entry);
+            }}
+            noiseActive={zenNoiseActive}
+            onToggleNoise={() => {
+              setZenNoiseActive((cur) => {
+                const next = !cur;
+                if (next) audio.startAmbientNoise?.('brown');
+                else audio.stopAmbientNoise?.();
+                return next;
+              });
+            }}
+            onCompassionateExit={() => {
+              setZenOpen(false);
+              if (zenNoiseActive) {
+                setZenNoiseActive(false);
+                audio.stopAmbientNoise?.();
+              }
+              const frozenMin = timer.freezeRunningBlock?.() || 0;
+              const totalSavedMin = (Number(timer.pendingFocusMinutes) || 0) + frozenMin;
+              timer.endFocusSession('DISTRACTED', { mentalState: 'sovraccarico' });
+              karen.syncCognitiveLoad?.({
+                study_minutes: Math.round((Number(derived.todayMinutes) || 0) + totalSavedMin),
+                post_study_state: 'sovraccarico',
+                recovery_day_active: true
+              });
+              pushToast('Sessione chiusa senza penalità XP: riposa e riprendi quando vuoi.', 'info');
+            }}
+            topicQueue={multiTopicEnabled ? activeTopicQueueDisplay : []}
+            allMateriaNodes={activeMateriaNodes}
+            liveTopicSeconds={liveTopicSeconds}
+            onSwitchTopic={multiTopicEnabled ? handleSwitchTopicLive : null}
+            onAddAndSwitchTopic={multiTopicEnabled ? handleAddAndSwitchTopicLive : null}
+          />
+        )}
+      </Suspense>
 
       <Modal open={questModalOpen} onClose={() => setQuestModalOpen(false)} title="Nuovo Daily Protocol">
         <div className="space-y-4">

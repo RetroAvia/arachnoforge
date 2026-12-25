@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icons.jsx';
+import { useOverlayLayer } from './Modal.jsx';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { useKarenBrain } from '../context/KarenBrainContext.jsx';
 import { ROUTES } from '../hooks/useArachnoForgeRouter.js';
@@ -281,6 +282,8 @@ export default function Sidebar({ currentPage, navigate }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const docked = useDocked();
   const isPaperTheme = state.settings?.suit === 'paper';
+  const asideRef = useRef(null);
+  const closeBtnRef = useRef(null);
 
   const toggleDayNightTheme = () => {
     if (isPaperTheme) {
@@ -307,15 +310,14 @@ export default function Sidebar({ currentPage, navigate }) {
     if (docked) setMobileOpen(false);
   }, [docked]);
 
-  // Esc chiude il menu su telefono.
-  useEffect(() => {
-    if (!mobileOpen) return undefined;
-    const onKey = (e) => {
-      if (e.key === 'Escape') setMobileOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [mobileOpen]);
+  // Pila modale condivisa: scroll-lock, focus trap WAI-ARIA ed Esc su mobile.
+  useOverlayLayer({
+    open: !docked && mobileOpen,
+    onClose: () => setMobileOpen(false),
+    panelRef: asideRef,
+    initialFocusRef: closeBtnRef,
+    priority: 15
+  });
 
   if (sensoryZero) return null;
 
@@ -387,6 +389,7 @@ export default function Sidebar({ currentPage, navigate }) {
       )}
 
       <aside
+        ref={asideRef}
         className={`fixed lg:sticky top-0 left-0 h-[100dvh] w-[272px] shrink-0 z-50 bg-app/95 lg:bg-[rgb(var(--af-bg-rgb)/0.6)] backdrop-blur-xl border-r border-line flex flex-col transition-transform duration-300 ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full'
         } lg:translate-x-0`}
@@ -407,6 +410,7 @@ export default function Sidebar({ currentPage, navigate }) {
             </div>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={() => setMobileOpen(false)}
             className="lg:hidden ds-icon-btn"
@@ -502,7 +506,7 @@ export default function Sidebar({ currentPage, navigate }) {
                           title={`${item.label} (Alt+${item.key})`}
                           className={`group relative w-full flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-all ${
                             active
-                              ? 'bg-gradient-to-r from-white/[0.09] via-white/[0.05] to-transparent text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.06)]'
+                              ? 'af-nav-item-active'
                               : 'text-slate-400 hover:text-slate-100 hover:bg-white/[0.04]'
                           }`}
                         >

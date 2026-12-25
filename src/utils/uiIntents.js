@@ -28,6 +28,10 @@ export const INTENT = {
   SETTINGS_BACKUP: 'settings:backup',
   /** V47 — Porta alla sezione Google Calendar di Karen OS Settings. */
   SETTINGS_GCAL: 'settings:gcal',
+  /** V55 — Porta a una sezione specifica di Karen OS Settings. payload: sectionId */
+  SETTINGS_SECTION: 'settings:section',
+  /** V55 — Apre una tab specifica della Suit Lab. payload: 'shop' | 'skilltree' | 'trofei' | 'blueprints' */
+  ARMORY_OPEN_TAB: 'armory:open-tab',
   /** V45 — Apre la modale di registrazione sessione manuale offline. */
   OPEN_MANUAL_SESSION: 'modal:manual-session',
   /** V45 — Apre il K.A.R.E.N. Intelligence Bridge (Dossier & Patch). */

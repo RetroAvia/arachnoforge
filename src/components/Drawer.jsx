@@ -17,7 +17,7 @@ const TRANSITION_MS = 300;
  * chiusura, e animazione d'ingresso/uscita reale (prima il pannello
  * compariva già aperto, senza scorrere).
  */
-export default function Drawer({ open, onClose, eyebrow, title, subtitle, children, eyebrowClassName = 'text-accent' }) {
+export default function Drawer({ open, onClose, eyebrow, title, subtitle, children, eyebrowClassName = 'text-accent', maxWidth = 'max-w-md' }) {
   const [mounted, setMounted] = useState(open);
   const [visible, setVisible] = useState(false);
   const panelRef = useRef(null);
@@ -47,7 +47,7 @@ export default function Drawer({ open, onClose, eyebrow, title, subtitle, childr
       />
       <div
         ref={panelRef}
-        className={`absolute top-0 right-0 h-full w-full max-w-md bg-panel border-l border-line-strong shadow-pop flex flex-col transition-transform duration-300 ease-out ${
+        className={`absolute top-0 right-0 h-full w-full ${maxWidth} bg-panel border-l border-line-strong shadow-pop flex flex-col transition-transform duration-300 ease-out ${
           visible ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
