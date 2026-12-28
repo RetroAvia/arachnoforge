@@ -10,7 +10,6 @@ import PageErrorBoundary from './components/PageErrorBoundary.jsx';
 import BootScreen from './components/BootScreen.jsx';
 import MaxCarnageBanner from './components/MaxCarnageBanner.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
-import PasswordDialog from './components/PasswordDialog.jsx';
 import { NAV_ITEMS } from './components/Sidebar.jsx';
 import { useFocusTimerContext } from './context/ArachnoForgeContext.jsx';
 import { formatClock } from './utils/dateUtils.js';
@@ -38,6 +37,7 @@ const CoreConfig = lazyPage(() => import('./pages/CoreConfig.jsx'));
 const MultiverseSimulator = lazyPage(() => import('./pages/MultiverseSimulator.jsx'));
 const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTelemetryView.jsx'));
 const NexusGate = lazyPage(() => import('./components/NexusGate.jsx'));
+const PasswordDialog = lazyPage(() => import('./components/PasswordDialog.jsx'));
 
 // Ordine del precaricamento: prima le pagine più usate.
 const PAGINE_DA_PRECARICARE = [
@@ -182,13 +182,16 @@ function KarenTrophyBridge() {
 function PasswordRecoveryPrompt() {
   const { passwordRecovery, endPasswordRecovery } = useAuthContext();
   const { pushToast } = useArachnoForge();
+  if (!passwordRecovery) return null;
   return (
-    <PasswordDialog
-      open={passwordRecovery}
-      mode="recovery"
-      onClose={endPasswordRecovery}
-      onSuccess={() => pushToast('Password aggiornata: usala dai prossimi accessi.', 'success')}
-    />
+    <Suspense fallback={null}>
+      <PasswordDialog
+        open={passwordRecovery}
+        mode="recovery"
+        onClose={endPasswordRecovery}
+        onSuccess={() => pushToast('Password aggiornata: usala dai prossimi accessi.', 'success')}
+      />
+    </Suspense>
   );
 }
 

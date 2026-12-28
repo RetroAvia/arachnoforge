@@ -1,13 +1,11 @@
 import React, { Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import StaminaBar from '../components/StaminaBar.jsx';
 import { useKarenBrain } from '../context/KarenBrainContext.jsx';
 import DoomsdayClock from '../components/DoomsdayClock.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import Modal, { useOverlayLayer } from '../components/Modal.jsx';
-import Dropdown from '../components/Dropdown.jsx';
+import { useOverlayLayer } from '../components/Modal.jsx';
 import { CampusStrip, NowCard, SessionCard } from '../components/mission/MissionHeroCards.jsx';
 import CalendarAgendaStrip from '../components/mission/CalendarAgendaStrip.jsx';
 import PageHeader, { HeaderStat } from '../components/PageHeader.jsx';
@@ -16,6 +14,11 @@ import StreakCard from '../components/mission/StreakCard.jsx';
 import DailyPatrolCard from '../components/mission/DailyPatrolCard.jsx';
 import DailyProtocolsCard from '../components/mission/DailyProtocolsCard.jsx';
 import AppelloEsitoCard from '../components/mission/AppelloEsitoCard.jsx';
+import SensoryZeroOverlay from '../components/mission/SensoryZeroOverlay.jsx';
+import TacticalTimerCard from '../components/mission/TacticalTimerCard.jsx';
+import { MissionStatusStrip, MissionIdleNudges } from '../components/mission/MissionAlertsBar.jsx';
+import MissionDetailsPanels from '../components/mission/MissionDetailsPanels.jsx';
+import QuickQuestModal from '../components/mission/QuickQuestModal.jsx';
 import { lazyPage } from '../utils/lazyPage.js';
 
 const DebriefModal = lazyPage(() => import('../components/DebriefModal.jsx'));
@@ -28,20 +31,19 @@ import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
 import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
 import WebSlingChest from '../components/WebSlingChest.jsx';
-import { daysUntilDateOnly, formatClock, getDateKey, todayDateOnlyKey } from '../utils/dateUtils.js';
+import { daysUntilDateOnly, getDateKey, todayDateOnlyKey } from '../utils/dateUtils.js';
 import { getBriefingForToday } from '../data/briefings.js';
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { resolveLiveStudyFocus } from '../utils/studyFocusLive.js';
-import { liveTopicSecondsMap, mergeTopicSeconds, formatTopicElapsed } from '../utils/multiTopicSession.js';
+import { liveTopicSecondsMap, mergeTopicSeconds } from '../utils/multiTopicSession.js';
 import { computeFocusStaminaCost, DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
 import { computeTodaySequence, tomorrowPlanDraft } from '../utils/nowTarget.js';
 import { evaluateLateNightGuard } from '../utils/lateNightGuard.js';
 import { ESITO_APPELLO, nextAppelloAfter } from '../utils/appelli.js';
-import { PROTOCOL_MAX_STAMINA, PROTOCOL_MAX_XP, PROTOCOL_STAMINA_DAY_CAP, PROTOCOL_XP_DAY_CAP } from '../state/reducer.js';
 import { formatInt, minutiLabel } from '../utils/format.js';
 import { INTENT, useIntent } from '../utils/uiIntents.js';
 import { techniqueOfAdvice } from '../data/studyTechniques.js';
-import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_AMBER, BTN_GHOST, BTN_DANGER, BTN_SM, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
+import { CARD, BTN_SECONDARY, BTN_SM } from '../utils/designSystem.js';
 
 export default function MissionControl() {
   const { state, actions, gcalSync, audio, derived, sensoryZero, setSensoryZero, TIMER_STATUS, spiderSenseSurgeAt, pushToast, storageMode } = useArachnoForge();
@@ -100,9 +102,6 @@ export default function MissionControl() {
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   const [questModalOpen, setQuestModalOpen] = useState(false);
   const [deleteQuestTarget, setDeleteQuestTarget] = useState(null);
-  const [questNome, setQuestNome] = useState('');
-  const [questReward, setQuestReward] = useState(20);
-  const [questXpReward, setQuestXpReward] = useState(0);
 
   // V36.0 — "Una cosa alla volta": briefing, piano completo, Quota Odierna
   // e Daily Patrol partono collassati quando `settings.focusFirstHome` è
@@ -186,28 +185,6 @@ export default function MissionControl() {
     const id = setTimeout(() => setSpiderSenseUnlockActive(false), 1100);
     return () => clearTimeout(id);
   }, [spiderSenseSurgeAt]);
-
-  const progressPct = timer.totalSeconds > 0 ? ((timer.totalSeconds - timer.remainingSeconds) / timer.totalSeconds) * 100 : 0;
-
-  const ringColor =
-    timer.status === TIMER_STATUS.FOCUS
-      ? 'text-primary'
-      : timer.status === TIMER_STATUS.BREAK
-      ? 'text-secondary'
-      : 'text-slate-500';
-
-  // Anello HUD del Tactical Timer — gradiente reattivo al costume attivo
-  // (mai due colori fissi): Focus va da Attacco a Decay (energia che si
-  // consuma), Pausa va da Refuel a Refuel scuro, Idle resta neutro/slate.
-  // Le `<stop>` leggono direttamente le CSS custom properties del True
-  // Theme Engine, quindi cambiano costume istantaneamente come ogni altro
-  // colore dell'app.
-  const timerHaloColor =
-    timer.status === TIMER_STATUS.FOCUS
-      ? 'rgb(var(--af-attack-rgb) / 0.14)'
-      : timer.status === TIMER_STATUS.BREAK
-      ? 'rgb(var(--af-refuel-rgb) / 0.14)'
-      : 'rgb(100 116 139 / 0.12)';
 
   const materie = useMemo(() => (Array.isArray(state.materie) ? state.materie : []), [state.materie]);
 
@@ -784,6 +761,28 @@ export default function MissionControl() {
 
   const handleOpenQuestModal = useCallback(() => setQuestModalOpen(true), []);
   const handleSyncGcalNow = useCallback(() => gcalSync?.syncNow({ silent: false }), [gcalSync]);
+  const handleToggleDetails = useCallback(() => setDetailsOpen((v) => !v), []);
+  const handleToggleRemindersBar = useCallback(() => setRemindersBarOpen((v) => !v), []);
+  const handleOpenCloseDay = useCallback(() => setCloseDayOpen(true), []);
+  const handleDismissLateNight = useCallback(() => setLateNightDismissed(true), []);
+  const handleOpenManualModal = useCallback(() => setManualModalOpen(true), []);
+  const handleOpenBridgeModal = useCallback(() => setBridgeModalOpen(true), []);
+  const handleOpenZen = useCallback(() => setZenOpen(true), []);
+  const handleOpenSensoryZero = useCallback(() => setSensoryZero(true), [setSensoryZero]);
+  const handleCloseSensoryZero = useCallback(() => setSensoryZero(false), [setSensoryZero]);
+  const handleStartPracticeNudge = useCallback(() => {
+    const nudge = sequenza.practiceNudge;
+    if (!nudge) return;
+    setManualWorkModeOverride(WORK_MODE.ESERCIZI);
+    avviaVoce(
+      {
+        materiaId: nudge.materiaId,
+        sfidaId: nudge.sfidaId || null,
+        intent: WORK_MODE.ESERCIZI
+      },
+      30
+    );
+  }, [sequenza.practiceNudge, avviaVoce]);
   const completedProtocolIds = useMemo(
     () => (Array.isArray(state.profile.dailyProtocolsCompletedToday) ? state.profile.dailyProtocolsCompletedToday : []),
     [state.profile.dailyProtocolsCompletedToday]
@@ -916,21 +915,6 @@ export default function MissionControl() {
     );
   }, [derived.recoveryDayActive, actions, pushToast]);
 
-  const timerGradientStops =
-    timer.status === TIMER_STATUS.FOCUS
-      ? ['rgb(var(--af-attack-rgb))', 'rgb(var(--af-decay-rgb))']
-      : timer.status === TIMER_STATUS.BREAK
-      ? ['rgb(var(--af-refuel-rgb))', 'rgb(var(--af-refuel-dark-rgb))']
-      : ['rgb(100 116 139)', 'rgb(51 65 85)'];
-
-  // Active SVG Progress Ring — cerchio reale che si svuota in tempo reale
-  // con glowing head-cap dot che segue l'arco.
-  const circumference = 2 * Math.PI * 118;
-  const dashOffset = circumference - (progressPct / 100) * circumference;
-  const ringAngleRad = (Math.min(100, Math.max(0, progressPct)) / 100) * 2 * Math.PI;
-  const capX = 130 + 118 * Math.cos(ringAngleRad);
-  const capY = 130 + 118 * Math.sin(ringAngleRad);
-
   // V28.1 — Pillar 3 (Spider-Sense Focus Surge): la pulsazione di tensione
   // HUD è attiva SOLO durante una sessione di Focus reale (non in pausa)
   // agganciata a una Materia — mai su Focus generico (nessuna Materia
@@ -962,543 +946,90 @@ export default function MissionControl() {
   const oggiLabel = useMemo(() => new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }), []);
 
   if (sensoryZero) {
-    // V39 — portal su document.body e z-[60] come le modali: la conferma
-    // "Blood Pact" (anch'essa in un portal, montata dopo) compare SOPRA
-    // l'isolamento. Nessun role="dialog": Esc/Spazio della pagina devono
-    // continuare a funzionare dentro Sensory Zero.
-    if (typeof document === 'undefined') return null;
-    return createPortal(
-      <div ref={sensoryZeroRef} className="fixed inset-0 z-[60] px-4 bg-app flex flex-col items-center justify-center">
-        <div className="absolute inset-0 bg-[radial-gradient(600px_360px_at_50%_45%,rgb(var(--af-attack-rgb)/0.06),transparent_70%)] pointer-events-none" />
-        <button
-          type="button"
-          onClick={() => setSensoryZero(false)}
-          className="absolute top-4 right-4 sm:top-6 sm:right-6 ds-icon-btn !w-11 !h-11"
-          aria-label="Esci da Sensory Zero"
-        >
-          <Icon name="close" className="w-6 h-6" />
-        </button>
-        <p className="relative ds-eyebrow !text-sm mb-6">
-          {timer.status === TIMER_STATUS.FOCUS
-            ? 'Focus attivo'
-            : timer.status === TIMER_STATUS.BREAK
-            ? 'Pausa'
-            : timer.status === TIMER_STATUS.PAUSED
-            ? timer.blockMode === 'BREAK'
-              ? 'Pausa sospesa'
-              : 'In pausa'
-            : 'Isolamento sensoriale'}
-        </p>
-        <p className={`relative text-[4rem] sm:text-[6rem] md:text-[8rem] leading-none font-mono font-semibold ds-num ${ringColor}`}>
-          {timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief
-            ? formatClock(Math.round((Number(displayedBlockMinutes) || 25) * 60))
-            : formatClock(timer.remainingSeconds)}
-        </p>
-        {activeMateria && timer.status !== TIMER_STATUS.IDLE && (
-          <p className="relative text-sm text-slate-500 mt-5">
-            {activeMateria.nome}
-            {activeSfida ? ` · ${activeSfida.nome}` : ''}
-          </p>
-        )}
-        <div className="relative mt-10 flex items-center gap-3">
-          {timer.status === TIMER_STATUS.FOCUS && (
-            <button type="button" onClick={timer.pause} className={BTN_GHOST}>
-              <Icon name="pause" className="w-4 h-4" />
-              Pausa
-            </button>
-          )}
-          {timer.status === TIMER_STATUS.PAUSED && (
-            <button type="button" onClick={timer.resume} className={BTN_SECONDARY}>
-              <Icon name="play" className="w-4 h-4" />
-              Riprendi
-            </button>
-          )}
-          {timer.status === TIMER_STATUS.FOCUS && (
-            <button type="button" onClick={handleInterrupt} className={BTN_DANGER}>
-              Interrompi (Blood Pact)
-            </button>
-          )}
-        </div>
-        <p className="relative mt-8 text-xs text-slate-600 flex items-center gap-1.5">
-          <span className="ds-kbd">Spazio</span> pausa / riprendi · <span className="ds-kbd">Esc</span> esci
-        </p>
-        <ConfirmDialog
-          open={confirmInterruptOpen}
-          onClose={() => setConfirmInterruptOpen(false)}
-          onConfirm={confirmInterrupt}
-          title="Blood Pact"
-          message={`Interrompere ora la sessione di Focus costa ${derived.effectiveBloodPactPenalty} XP${
-            minutiSalvabili > 0 ? ` e butta via ${minutiSalvabili} minuti già fatti — per tenerli usa "Termina e salva"` : ''
-          }. Confermi il sacrificio?`}
-          confirmLabel="Sacrifica XP"
-        />
-      </div>,
-      document.body
+    return (
+      <SensoryZeroOverlay
+        sensoryZeroRef={sensoryZeroRef}
+        onClose={handleCloseSensoryZero}
+        timer={timer}
+        TIMER_STATUS={TIMER_STATUS}
+        displayedBlockMinutes={displayedBlockMinutes}
+        activeMateria={activeMateria}
+        activeSfida={activeSfida}
+        onInterrupt={handleInterrupt}
+        confirmInterruptOpen={confirmInterruptOpen}
+        setConfirmInterruptOpen={setConfirmInterruptOpen}
+        confirmInterrupt={confirmInterrupt}
+        effectiveBloodPactPenalty={derived.effectiveBloodPactPenalty}
+        minutiSalvabili={minutiSalvabili}
+      />
     );
   }
 
   const idle = timer.status === TIMER_STATUS.IDLE && !timer.awaitingDebrief;
 
   const timerCard = (
-    <div
-      className={`ds-card-hero flex flex-col items-center ${spiderSenseTensionActive ? 'af-spidersense-pulse' : ''} ${
-        spiderSenseUnlockActive ? 'af-spidersense-unlock' : ''
-      }`}
-    >
-      <div className="flex items-center justify-between w-full mb-2">
-        <span className="flex items-center gap-2">
-          <span className="ds-eyebrow">Tactical Timer</span>
-          {spiderSenseTensionActive && (
-            <span className={BADGE.blue}>
-              <Icon name="radar" className="w-3 h-3" />
-              Spider-Sense
-            </span>
-          )}
-        </span>
-        <button
-          type="button"
-          onClick={() => setSensoryZero(true)}
-          className="ds-btn ds-btn-quiet ds-btn-sm !px-2"
-          title="Sensory Zero: solo il countdown, a tutto schermo (Esc)"
-        >
-          <Icon name="eye" className="w-4 h-4" />
-          Sensory Zero
-        </button>
-      </div>
-
-      {activeSkillChips.length > 0 && (
-        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-2">
-          {activeSkillChips.map((label) => (
-            <span key={label} className={BADGE.violet}>
-              <Icon name="chip" className="w-3 h-3" />
-              {label}
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div className="relative w-56 h-56 sm:w-60 sm:h-60 flex items-center justify-center my-2">
-        <div
-          className="pointer-events-none absolute inset-4 rounded-full opacity-55"
-          style={{
-            background: `radial-gradient(circle, ${timerHaloColor} 0%, transparent 68%)`,
-          }}
-          aria-hidden="true"
-        />
-        <svg className="w-full h-full -rotate-90" viewBox="0 0 260 260">
-          <defs>
-            <linearGradient id="timerGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-              <stop offset="0%" stopColor={timerGradientStops[0]} />
-              <stop offset="100%" stopColor={timerGradientStops[1]} />
-            </linearGradient>
-          </defs>
-          <circle
-            cx="130"
-            cy="130"
-            r="125"
-            fill="none"
-            className="af-timer-ticks"
-            strokeWidth="2"
-            strokeDasharray="1.5 11.5"
-          />
-          <circle cx="130" cy="130" r="118" fill="none" className="af-timer-track" strokeWidth="9" />
-          <circle
-            cx="130"
-            cy="130"
-            r="118"
-            fill="none"
-            stroke="url(#timerGrad)"
-            strokeWidth="9"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className={ringColor}
-            style={{ transition: 'stroke-dashoffset 0.35s linear' }}
-          />
-          {!idle && progressPct > 0.5 && (
-            <g>
-              <circle cx={capX} cy={capY} r="7" fill={timerGradientStops[1]} opacity="0.28" />
-              <circle cx={capX} cy={capY} r="3.8" className="af-timer-cap" />
-            </g>
-          )}
-        </svg>
-        <div className="absolute flex flex-col items-center">
-          <p className="text-[44px] sm:text-5xl font-mono font-semibold ds-num text-white leading-none">
-            {idle ? formatClock(Math.round((Number(displayedBlockMinutes) || 25) * 60)) : formatClock(timer.remainingSeconds)}
-          </p>
-          <p className="text-xs font-semibold text-slate-400 mt-3 uppercase tracking-[0.12em]">
-            {timer.status === TIMER_STATUS.FOCUS && (timer.isOverdriveActive ? 'Overdrive' : 'Focus')}
-            {timer.status === TIMER_STATUS.BREAK && 'Pausa'}
-            {timer.status === TIMER_STATUS.PAUSED && (timer.blockMode === 'BREAK' ? 'Pausa sospesa' : 'In pausa')}
-            {timer.status === TIMER_STATUS.IDLE && (timer.awaitingDebrief ? 'Blocco finito' : effectiveWorkMode === WORK_MODE.RIPASSO ? 'Ripasso breve' : 'Pronto')}
-          </p>
-          {!idle && activeTopicQueueDisplay.length >= 2 && (
-            <span className="mt-1.5 text-[10px] font-medium text-secondary ds-num">
-              {Math.max(1, activeTopicQueueDisplay.indexOf(activeSfida?.id || '') + 1)}/{activeTopicQueueDisplay.length} argomenti
-            </span>
-          )}
-        </div>
-      </div>
-
-      {derived.karenAdaptiveTimerActive && timer.status === TIMER_STATUS.IDLE && effectiveWorkMode !== WORK_MODE.RIPASSO && (
-        <span className={`${BADGE.blue} mb-1`}>
-          <Icon name="chip" className="w-3 h-3" />
-          Preset K.A.R.E.N.: {derived.karenFocusDirective.preset_label || `${effectiveFocusMinutes}/${effectiveShortBreakMinutes}`}
-        </span>
-      )}
-
-      {idle && (
-        <div className="w-full mt-3 space-y-2.5">
-          {/* V41 — la sessione vive in un'altra finestra (PWA e browser
-              insieme, o due schede): meglio saperlo prima di avviarne una
-              seconda. Chiudendo l'altra, il blocco riprende qui da solo. */}
-          {timer.sessionElsewhere && (
-            <p role="status" className="flex items-start gap-2 rounded-lg border border-secondary/30 bg-secondary/[0.07] px-3 py-2.5 text-[13px] text-slate-300 leading-relaxed">
-              <Icon name="layers" className="w-4 h-4 shrink-0 mt-0.5 text-secondary" />
-              <span>
-                Hai una sessione di Focus aperta in un’altra finestra di ArachnoForge. Continua lì, oppure chiudila: qui riprendo il blocco da
-                solo.
-              </span>
-            </p>
-          )}
-          <Dropdown value={selectedMateriaId} onChange={handleMateriaChange} options={materiaOptions} placeholder="Focus generico (nessuna materia)" ariaLabel="Materia" />
-          {selectedMateria && (
-            <div className="space-y-2">
-              <Dropdown
-                value={selectedSfidaId}
-                onChange={handleSfidaChange}
-                options={sfidaOptions}
-                placeholder="Tutta la materia (nessun nodo specifico)"
-                ariaLabel="Argomento"
-              />
-              {multiTopicEnabled && studiableNodes.length + completedNodes.length >= 2 && (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setTopicQueuePickerOpen((v) => !v)}
-                      aria-expanded={topicQueuePickerOpen}
-                      className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs transition-colors ${
-                        selectedTopicQueue.length >= 2
-                          ? 'border-secondary/50 bg-secondary/10 text-secondary font-medium'
-                          : 'border-line bg-surface text-slate-300 hover:border-line-strong hover:text-white'
-                      }`}
-                    >
-                      <Icon name="swap" className="w-3.5 h-3.5" />
-                      {selectedTopicQueue.length >= 2 ? `Coda: ${selectedTopicQueue.length} argomenti` : 'Più argomenti nella sessione'}
-                    </button>
-                    {selectedTopicQueue.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedTopicQueue([])}
-                        className="text-[11px] text-slate-500 hover:text-slate-300"
-                      >
-                        Svuota coda
-                      </button>
-                    )}
-                  </div>
-                  {topicQueuePickerOpen && (() => {
-                    const allPickable = [...studiableNodes, ...completedNodes];
-                    const qFilter = topicQueueFilter.trim().toLowerCase();
-                    const visible = qFilter
-                      ? allPickable.filter((n) => (n.nome || '').toLowerCase().includes(qFilter))
-                      : allPickable;
-                    return (
-                      <div className="rounded-xl border border-line bg-surface p-2.5 space-y-2">
-                        {allPickable.length > 8 && (
-                          <input
-                            type="text"
-                            value={topicQueueFilter}
-                            onChange={(e) => setTopicQueueFilter(e.target.value)}
-                            placeholder="Filtra argomenti…"
-                            className={`${INPUT} ds-input-sm !py-1.5 !text-xs`}
-                          />
-                        )}
-                        <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto af-scroll">
-                          {visible.map((n) => {
-                            const idx = selectedTopicQueue.indexOf(n.id);
-                            const checked = idx >= 0;
-                            const isDone = n.status === 'COMPLETED';
-                            return (
-                              <button
-                                key={n.id}
-                                type="button"
-                                aria-pressed={checked}
-                                onClick={() => toggleTopicInQueue(n.id)}
-                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
-                                  checked
-                                    ? 'border-secondary/60 bg-secondary/15 text-white font-medium'
-                                    : 'border-line bg-panel text-slate-300 hover:border-line-strong'
-                                }`}
-                              >
-                                {checked && (
-                                  <span className="w-4 h-4 rounded-full bg-secondary text-slate-950 text-[10px] font-bold flex items-center justify-center ds-num">
-                                    {idx + 1}
-                                  </span>
-                                )}
-                                <span className="truncate max-w-[170px]">{n.nome}</span>
-                                {isDone && <span className="text-[10px] text-emerald-300">Ripasso</span>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <p className="text-[11px] text-slate-500">
-                          Seleziona 2 o più argomenti: li cambierai con un clic mentre scorre il timer, e K.A.R.E.N. misurerà i minuti esatti di ciascuno.
-                        </p>
-                      </div>
-                    );
-                  })()}
-                </div>
-              )}
-            </div>
-          )}
-          <div className="ds-segmented w-full !grid grid-cols-2 sm:grid-cols-4 gap-1" role="group" aria-label="Modalità blocco">
-            {[WORK_MODE.SINTESI, WORK_MODE.STUDIO, WORK_MODE.ESERCIZI, WORK_MODE.RIPASSO].map((m) => {
-              const meta = WORK_MODE_META[m];
-              const active = effectiveWorkMode === m;
-              return (
-                <button
-                  key={m}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setManualWorkModeOverride(m === autoWorkMode ? null : m)}
-                  className={`ds-segmented-btn !px-1.5 !py-1.5 !text-[11px] ${active ? 'is-active' : ''}`}
-                  title={meta.full}
-                >
-                  <Icon name={meta.icon} className={`w-3 h-3 shrink-0 ${active ? meta.color : 'text-slate-500'}`} />
-                  <span className="truncate">{meta.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex items-center justify-center gap-1.5 flex-wrap" role="group" aria-label="Durata rapida">
-            {quickDurationPresets.map((mins) => {
-              const isSelected = displayedBlockMinutes === mins;
-              const isDefault = Math.round(Number(effectiveBlockMinutes) || 25) === mins;
-              return (
-                <button
-                  key={mins}
-                  type="button"
-                  aria-pressed={isSelected}
-                  onClick={() => setQuickDurationMin(isDefault ? null : quickDurationMin === mins ? null : mins)}
-                  className={`ds-duration-pill ${isSelected ? 'ds-duration-pill-active' : ''}`}
-                  title={isDefault ? `Durata predefinita (${mins} min)` : `Imposta blocco rapido da ${mins} min`}
-                >
-                  {mins}′
-                </button>
-              );
-            })}
-          </div>
-          <button type="button" onClick={handleStartFocus} className={`w-full ${BTN_PRIMARY}`}>
-            <Icon name="play" className="w-4 h-4" />
-            {effectiveWorkMode === WORK_MODE.RIPASSO ? `Avvia Ripasso · ${displayedBlockMinutes} min` : `Avvia Focus · ${displayedBlockMinutes} min`}
-            <span className="opacity-75 font-medium">· −{previewStaminaCost} Stamina</span>
-          </button>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setManualModalOpen(true)}
-              className="ds-btn ds-btn-ghost ds-btn-sm !px-2 !text-[12px] !gap-1.5 justify-center whitespace-nowrap"
-              title="Registra a posteriori una sessione sui libri o senza timer"
-            >
-              <Icon name="clock" className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-              <span>Sessione manuale</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setBridgeModalOpen(true)}
-              className="ds-btn ds-btn-ghost ds-btn-sm !px-2 !text-[12px] !gap-1.5 justify-center whitespace-nowrap"
-              title="Esporta Dossier accademico per Claude/ChatGPT/Gemini o analizza con BYOK"
-            >
-              <Icon name="sparkles" className="w-3.5 h-3.5 text-secondary shrink-0" />
-              <span>Bridge AI</span>
-            </button>
-          </div>
-          {selectedSfida && (
-            <p className={`text-xs text-center ${selectedSfida.status === 'COMPLETED' ? 'text-emerald-300' : DIFFICULTY_META[selectedSfida.difficulty].color}`}>
-              {selectedSfida.status === 'COMPLETED'
-                ? `Argomento già completato · ripasso breve calibrato (${calibratedReviewMinutes} min)`
-                : `Nodo ${DIFFICULTY_META[selectedSfida.difficulty].label}${selectedSfida.difficulty === DIFFICULTY.HARD ? ' — più Stamina, +30% XP' : ''}`}
-            </p>
-          )}
-        </div>
-      )}
-
-      {timer.awaitingDebrief && (
-        <div className="w-full mt-3 space-y-2.5">
-          <p className="text-xs text-center text-slate-400">
-            Sessione in sospeso: <span className="font-semibold text-white ds-num">{timer.pendingFocusMinutes} min</span>
-            {timer.pendingFocusOverdrive ? ' · Overdrive' : ''} — non ancora salvata
-          </p>
-          {timer.status !== TIMER_STATUS.IDLE && (
-            <p className="text-xs text-center text-slate-500">Un blocco è ancora in corso: “Termina e salva” lo ferma e aggiunge i suoi minuti interi.</p>
-          )}
-          {/* V42 — dopo un avvio da "Solo 5 minuti" la cosa più utile è
-              continuare: un blocco pieno sullo stesso argomento, i minuti si
-              sommano alla sessione. */}
-          {timer.status === TIMER_STATUS.IDLE && timer.pendingFocusMinutes > 0 && timer.pendingFocusMinutes <= 10 && (
-            <button type="button" onClick={handleContinue} className={`w-full ${BTN_PRIMARY}`}>
-              <Icon name="play" className="w-4 h-4" />
-              Il difficile è fatto: continua · {effectiveFocusMinutes} min
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={handleEndAndSave}
-            className={`w-full ${timer.status === TIMER_STATUS.IDLE && timer.pendingFocusMinutes > 0 && timer.pendingFocusMinutes <= 10 ? BTN_GHOST : BTN_PRIMARY}`}
-          >
-            <Icon name="check" className="w-4 h-4" />
-            Termina sessione e salva
-          </button>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button type="button" onClick={handleOverdrive} className={BTN_AMBER}>
-              <Icon name="bolt" className="w-4 h-4" />
-              Overdrive ×1,5
-            </button>
-            <button type="button" onClick={() => handleTakeBreak(false)} className={BTN_SECONDARY}>
-              <Icon name="pause" className="w-4 h-4" />
-              Pausa {effectiveShortBreakMinutes}′
-            </button>
-          </div>
-        </div>
-      )}
-
-      {(timer.status === TIMER_STATUS.FOCUS || focusInPausa) && (
-        <div className="w-full mt-3 space-y-2.5">
-          {multiTopicEnabled && activeMateria && (activeTopicQueueDisplay.length >= 2 || liveRemainingNodesToAdd.length > 0) && (
-            <div className="rounded-xl border border-line bg-surface/80 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <p className="ds-eyebrow flex items-center gap-1.5">
-                  <Icon name="swap" className="w-3.5 h-3.5 text-secondary" />
-                  Argomento attivo
-                </p>
-                {liveRemainingNodesToAdd.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setLiveAddTopicOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-secondary hover:text-white transition-colors"
-                  >
-                    <Icon name="plusCircle" className="w-3.5 h-3.5" />
-                    Aggiungi
-                  </button>
-                )}
-              </div>
-              {activeTopicQueueDisplay.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {activeTopicQueueDisplay.map((id) => {
-                    const node = activeMateriaNodesById.get(id);
-                    if (!node) return null;
-                    const isActive = activeSfida?.id === id;
-                    const elapsed = Number(liveTopicSeconds?.[id]) || 0;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => handleSwitchTopicLive(id)}
-                        className={`af-topic-pill ${isActive ? 'af-topic-pill-active' : ''}`}
-                      >
-                        {isActive && (
-                          <span className={`w-1.5 h-1.5 rounded-full bg-primary shrink-0 ${timer.status === TIMER_STATUS.FOCUS ? 'animate-pulse' : ''}`} />
-                        )}
-                        <span className="truncate max-w-[140px]">{node.nome}</span>
-                        <span className="font-mono text-[10px] opacity-80 ds-num shrink-0">{formatTopicElapsed(elapsed)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-              {activeTopicQueueDisplay.length >= 2 && (() => {
-                const segs = activeTopicQueueDisplay.map((id, i) => ({
-                  id,
-                  sec: Math.max(0, Number(liveTopicSeconds?.[id]) || 0),
-                  color: i % 3 === 0 ? 'bg-primary' : i % 3 === 1 ? 'bg-secondary' : 'bg-accent'
-                }));
-                const totalSec = segs.reduce((s, x) => s + x.sec, 0);
-                if (totalSec <= 0) return null;
-                return (
-                  <div className="h-1.5 w-full rounded-full overflow-hidden flex bg-white/[0.06]" aria-hidden="true">
-                    {segs.map((seg) => (
-                      <span
-                        key={seg.id}
-                        className={`${seg.color} h-full transition-all duration-500`}
-                        style={{ width: `${(seg.sec / totalSec) * 100}%` }}
-                      />
-                    ))}
-                  </div>
-                );
-              })()}
-              {liveAddTopicOpen && liveRemainingNodesToAdd.length > 0 && (
-                <div className="pt-1.5 border-t border-line flex flex-wrap gap-1.5 max-h-32 overflow-y-auto af-scroll">
-                  {liveRemainingNodesToAdd.map((n) => (
-                    <button
-                      key={n.id}
-                      type="button"
-                      onClick={() => handleAddAndSwitchTopicLive(n.id)}
-                      className="rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-slate-200 hover:border-secondary/60 hover:text-secondary transition-colors"
-                    >
-                      {n.nome}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          <div className="grid grid-cols-2 gap-2.5">
-            {timer.status === TIMER_STATUS.FOCUS ? (
-              <button type="button" onClick={timer.pause} className={BTN_GHOST}>
-                <Icon name="pause" className="w-4 h-4" />
-                Pausa
-              </button>
-            ) : (
-              <button type="button" onClick={timer.resume} className={BTN_SECONDARY}>
-                <Icon name="play" className="w-4 h-4" />
-                Riprendi
-              </button>
-            )}
-            <button type="button" onClick={handleInterrupt} className={BTN_DANGER}>
-              <Icon name="stop" className="w-4 h-4" />
-              Interrompi
-            </button>
-            {!timer.awaitingDebrief && minutiSalvabili > 0 && (
-              <button type="button" onClick={handleEndAndSave} className={`${BTN_GHOST} col-span-2`}>
-                <Icon name="check" className="w-4 h-4 text-emerald-400" />
-                Termina e salva ({minutiSalvabili} min)
-              </button>
-            )}
-            <button type="button" onClick={() => setZenOpen(true)} className={`${BTN_GHOST} col-span-2`}>
-              <Icon name="maximize" className="w-4 h-4 text-secondary" />
-              Modalità Zen (leggio iPad)
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* V41 — la pausa si può sospendere e anche saltare: tornare a
-          studiare prima non costa niente (nessun Blood Pact su una pausa). */}
-      {(timer.status === TIMER_STATUS.BREAK || (timer.status === TIMER_STATUS.PAUSED && timer.blockMode === 'BREAK')) && (
-        <div className="w-full mt-3 space-y-2.5">
-          <div className="grid grid-cols-2 gap-2.5">
-            {timer.status === TIMER_STATUS.BREAK ? (
-              <button type="button" onClick={timer.pause} className={BTN_GHOST}>
-                <Icon name="pause" className="w-4 h-4" />
-                Sospendi
-              </button>
-            ) : (
-              <button type="button" onClick={timer.resume} className={BTN_SECONDARY}>
-                <Icon name="play" className="w-4 h-4" />
-                Riprendi
-              </button>
-            )}
-            <button type="button" onClick={timer.interruptFocus} className={BTN_GHOST}>
-              <Icon name="arrowRight" className="w-4 h-4" />
-              Salta la pausa
-            </button>
-          </div>
-          {timer.status === TIMER_STATUS.BREAK && <p className="text-xs text-slate-500 text-center">La pausa termina da sola, con un rintocco.</p>}
-        </div>
-      )}
-    </div>
+    <TacticalTimerCard
+      timer={timer}
+      TIMER_STATUS={TIMER_STATUS}
+      idle={idle}
+      focusInPausa={focusInPausa}
+      spiderSenseTensionActive={spiderSenseTensionActive}
+      spiderSenseUnlockActive={spiderSenseUnlockActive}
+      activeSkillChips={activeSkillChips}
+      displayedBlockMinutes={displayedBlockMinutes}
+      effectiveWorkMode={effectiveWorkMode}
+      autoWorkMode={autoWorkMode}
+      effectiveFocusMinutes={effectiveFocusMinutes}
+      effectiveShortBreakMinutes={effectiveShortBreakMinutes}
+      effectiveBlockMinutes={effectiveBlockMinutes}
+      calibratedReviewMinutes={calibratedReviewMinutes}
+      karenAdaptiveTimerActive={derived.karenAdaptiveTimerActive}
+      karenFocusDirective={derived.karenFocusDirective}
+      onOpenSensoryZero={handleOpenSensoryZero}
+      selectedMateriaId={selectedMateriaId}
+      onMateriaChange={handleMateriaChange}
+      materiaOptions={materiaOptions}
+      selectedMateria={selectedMateria}
+      selectedSfidaId={selectedSfidaId}
+      onSfidaChange={handleSfidaChange}
+      sfidaOptions={sfidaOptions}
+      selectedSfida={selectedSfida}
+      multiTopicEnabled={multiTopicEnabled}
+      studiableNodes={studiableNodes}
+      completedNodes={completedNodes}
+      topicQueuePickerOpen={topicQueuePickerOpen}
+      setTopicQueuePickerOpen={setTopicQueuePickerOpen}
+      selectedTopicQueue={selectedTopicQueue}
+      setSelectedTopicQueue={setSelectedTopicQueue}
+      topicQueueFilter={topicQueueFilter}
+      setTopicQueueFilter={setTopicQueueFilter}
+      toggleTopicInQueue={toggleTopicInQueue}
+      setManualWorkModeOverride={setManualWorkModeOverride}
+      quickDurationPresets={quickDurationPresets}
+      quickDurationMin={quickDurationMin}
+      setQuickDurationMin={setQuickDurationMin}
+      onStartFocus={handleStartFocus}
+      previewStaminaCost={previewStaminaCost}
+      onOpenManualModal={handleOpenManualModal}
+      onOpenBridgeModal={handleOpenBridgeModal}
+      onContinue={handleContinue}
+      onEndAndSave={handleEndAndSave}
+      onOverdrive={handleOverdrive}
+      onTakeBreak={handleTakeBreak}
+      activeMateria={activeMateria}
+      activeSfida={activeSfida}
+      activeTopicQueueDisplay={activeTopicQueueDisplay}
+      activeMateriaNodesById={activeMateriaNodesById}
+      liveTopicSeconds={liveTopicSeconds}
+      liveRemainingNodesToAdd={liveRemainingNodesToAdd}
+      liveAddTopicOpen={liveAddTopicOpen}
+      setLiveAddTopicOpen={setLiveAddTopicOpen}
+      onSwitchTopicLive={handleSwitchTopicLive}
+      onAddAndSwitchTopicLive={handleAddAndSwitchTopicLive}
+      onInterrupt={handleInterrupt}
+      minutiSalvabili={minutiSalvabili}
+      onOpenZen={handleOpenZen}
+    />
   );
 
   return (
@@ -1533,123 +1064,27 @@ export default function MissionControl() {
       <AppelloEsitoCard voci={derived.appelliDaChiudere} todayKey={todayKey} onEsito={handleEsitoAppello} />
 
       {/* V46 — Autopilot Anti-Burnout, Exam Sprint Shield & Promemoria d'esame */}
-      <div className="space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            aria-pressed={derived.recoveryDayActive}
-            onClick={toggleRecoveryDay}
-            className={`ds-btn ds-btn-sm ${derived.recoveryDayActive ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
-            title="Riduce la capacità di oggi al 35% senza farti sentire in ritardo"
-          >
-            <Icon name="heart" className={`w-3.5 h-3.5 ${derived.recoveryDayActive ? 'text-secondary' : 'text-slate-400'}`} />
-            {derived.recoveryDayActive ? 'Giornata No attiva (35%)' : 'Giornata No / Ricalibra'}
-          </button>
-
-          {sprintShieldDays !== null && derived.nextExam && (
-            <button
-              type="button"
-              onClick={() => goTo(ROUTES.QUADRANT_HUB)}
-              className="inline-flex items-center gap-2 rounded-full border border-accent/40 bg-accent/10 px-3 py-1.5 text-xs text-accent hover:bg-accent/15 transition-colors"
-            >
-              <Icon name="shield" className="w-3.5 h-3.5 shrink-0" />
-              <span className="font-semibold">
-                Exam Sprint Shield · {derived.nextExam.nome} ({sprintShieldDays === 0 ? 'OGGI' : sprintShieldDays === 1 ? 'domani' : `−${sprintShieldDays}g`})
-              </span>
-            </button>
-          )}
-
-          {pinnedRemindersToday.length > 0 && (
-            <button
-              type="button"
-              aria-expanded={remindersBarOpen}
-              onClick={() => setRemindersBarOpen((v) => !v)}
-              className="ds-btn ds-btn-ghost ds-btn-sm ml-auto"
-            >
-              <Icon name="pin" className="w-3.5 h-3.5 text-accent" />
-              Da ricordare oggi ({pinnedRemindersToday.length})
-              <Icon name="chevronDown" className={`w-3.5 h-3.5 transition-transform ${remindersBarOpen ? 'rotate-180' : ''}`} />
-            </button>
-          )}
-        </div>
-
-        {remindersBarOpen && pinnedRemindersToday.length > 0 && (
-          <div className="ds-well p-3.5 space-y-2">
-            <p className="ds-eyebrow text-accent flex items-center gap-1.5">
-              <Icon name="pin" className="w-3.5 h-3.5" />
-              Promemoria fissati · {pinnedRemindersToday[0].materiaNome}
-            </p>
-            <ul className="space-y-1.5 text-xs text-slate-200">
-              {pinnedRemindersToday.map((rem) => (
-                <li key={rem.id} className="flex items-start gap-2">
-                  <span className="text-accent font-bold">·</span>
-                  <span>
-                    <strong className="text-slate-100">{rem.sfidaNome}:</strong> {rem.text}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
+      <MissionStatusStrip
+        recoveryDayActive={derived.recoveryDayActive}
+        onToggleRecoveryDay={toggleRecoveryDay}
+        sprintShieldDays={sprintShieldDays}
+        nextExam={derived.nextExam}
+        pinnedRemindersToday={pinnedRemindersToday}
+        remindersBarOpen={remindersBarOpen}
+        onToggleRemindersBar={handleToggleRemindersBar}
+      />
 
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-7 space-y-6 min-w-0">
-          {idle && lateNightGuard.active && !lateNightDismissed && (
-            <div
-              className={`rounded-xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                lateNightGuard.severity === 'hard'
-                  ? 'border-primary/50 bg-primary/10'
-                  : 'border-accent/40 bg-accent/10'
-              }`}
-            >
-              <div className="space-y-0.5 min-w-0">
-                <p className={`text-xs font-semibold flex items-center gap-1.5 ${lateNightGuard.severity === 'hard' ? 'text-primary' : 'text-accent'}`}>
-                  <Icon name="moon" className="w-3.5 h-3.5 shrink-0" />
-                  {lateNightGuard.title}
-                </p>
-                <p className="text-xs text-slate-300 leading-relaxed">{lateNightGuard.message}</p>
-              </div>
-              <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                <button type="button" onClick={() => setCloseDayOpen(true)} className={`${BTN_SECONDARY} ${BTN_SM}`}>
-                  Chiudi la giornata
-                </button>
-                <button type="button" onClick={() => setLateNightDismissed(true)} className={`${BTN_GHOST} ${BTN_SM}`}>
-                  Continua comunque
-                </button>
-              </div>
-            </div>
-          )}
-
-          {idle && sequenza.practiceNudge && (
-            <div className="rounded-xl border border-secondary/35 bg-secondary/[0.07] px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-0.5 min-w-0">
-                <p className="text-xs font-semibold text-secondary flex items-center gap-1.5">
-                  <Icon name="target" className="w-3.5 h-3.5 shrink-0" />
-                  Richiamo Esercizi · {sequenza.practiceNudge.materiaNome}
-                </p>
-                <p className="text-xs text-slate-300 leading-relaxed">{sequenza.practiceNudge.message}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const nudge = sequenza.practiceNudge;
-                  setManualWorkModeOverride(WORK_MODE.ESERCIZI);
-                  avviaVoce(
-                    {
-                      materiaId: nudge.materiaId,
-                      sfidaId: nudge.sfidaId || null,
-                      intent: WORK_MODE.ESERCIZI
-                    },
-                    30
-                  );
-                }}
-                className={`${BTN_SECONDARY} ${BTN_SM} shrink-0`}
-              >
-                <Icon name="play" className="w-3 h-3" />
-                Avvia 30m Esercizi
-              </button>
-            </div>
+          {idle && (
+            <MissionIdleNudges
+              lateNightGuard={lateNightGuard}
+              lateNightDismissed={lateNightDismissed}
+              onCloseDay={handleOpenCloseDay}
+              onDismissLateNight={handleDismissLateNight}
+              practiceNudge={sequenza.practiceNudge}
+              onStartPracticeNudge={handleStartPracticeNudge}
+            />
           )}
 
           {idle ? (
@@ -1660,10 +1095,10 @@ export default function MissionControl() {
               todayMinutesByMode={derived.todayMinutesByMode}
               onStart={handleStartNow}
               onStartShort={handleStartShort}
-              onOpenDetails={() => setDetailsOpen((v) => !v)}
+              onOpenDetails={handleToggleDetails}
               detailsOpen={detailsOpen}
               staminaCost={nowStaminaCost}
-              onCloseDay={() => setCloseDayOpen(true)}
+              onCloseDay={handleOpenCloseDay}
               dayClosed={derived.dayClosedToday}
               anticipo={anticipo}
               onAnticipa={handleAnticipa}
@@ -1676,7 +1111,7 @@ export default function MissionControl() {
               activeSfida={activeSfida}
               modoConsigliato={modoConsigliato}
               minutiSalvabili={minutiSalvabili}
-              onOpenDetails={() => setDetailsOpen((v) => !v)}
+              onOpenDetails={handleToggleDetails}
               detailsOpen={detailsOpen}
               topicQueue={multiTopicEnabled ? activeTopicQueueDisplay : []}
               allMateriaNodes={activeMateriaNodes}
@@ -1690,129 +1125,18 @@ export default function MissionControl() {
 
           {detailsOpen && (
             <>
-              {/* V35.0 — Daily Brain: briefing generato da K.A.R.E.N. quando
-                  c'è, altrimenti la citazione a rotazione. */}
-              <div className={`${CARD} flex items-start gap-3.5`}>
-                <span className="ds-icon-tile text-secondary">
-                  <Icon name="radar" className="w-[18px] h-[18px]" />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-                    <p className="ds-eyebrow">{karenBriefingToday ? 'K.A.R.E.N. · Daily Briefing' : 'Daily Briefing'}</p>
-                    {karenBriefingToday && karen.briefingFallback && (
-                      <span className={BADGE.amber} title="Karen non era raggiungibile: direttive calcolate dall’app. Rigenera dalla Suit Telemetry.">
-                        Piano di ripiego
-                      </span>
-                    )}
-                    {karenDirectivesToday?.study_window?.label && (
-                      <span className={BADGE.blue}>
-                        <Icon name="clock" className="w-3 h-3" />
-                        Picco cognitivo: {karenDirectivesToday.study_window.label}
-                      </span>
-                    )}
-                  </div>
-                  {karenBriefingToday ? (
-                    <>
-                      <p className="text-[15px] text-slate-200 leading-relaxed">“{karenBriefingToday.briefing_text}”</p>
-                      {karenBriefingToday.tactical_advice && (
-                        <p className="text-sm text-secondary mt-2 leading-relaxed">{karenBriefingToday.tactical_advice}</p>
-                      )}
-                    </>
-                  ) : (
-                    <p className="text-[15px] text-slate-300 leading-relaxed italic">“{staticBriefing}”</p>
-                  )}
-                </div>
-              </div>
-
-              {karenDirectivesToday?.mission_control?.load_adjustment_pct < 0 && (
-                <div className="rounded-xl border border-accent/30 bg-accent/[0.06] px-4 py-3 flex items-start gap-3">
-                  <Icon name="bolt" className="w-4 h-4 text-accent mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-sm font-semibold text-accent">
-                      Karen consiglia {karenDirectivesToday.mission_control.load_adjustment_pct}% di carico oggi
-                    </p>
-                    {karenDirectivesToday.mission_control.rationale && (
-                      <p className="text-xs text-slate-400 mt-1 leading-relaxed">{karenDirectivesToday.mission_control.rationale}</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* V35.3/V35.4 — Piano Argomenti del Giorno, riconciliato live
-                  con l'albero (src/utils/studyFocusLive.js). */}
-              {karenDirectivesToday?.study_focus && (liveStudyFocus.primary || liveStudyFocus.exhausted) && (
-                <div className={`${CARD} flex items-start gap-3.5`}>
-                  <span className="ds-icon-tile text-secondary">
-                    <Icon name="target" className="w-[18px] h-[18px]" />
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2 flex-wrap mb-1.5">
-                      <p className="ds-eyebrow">Piano argomenti di oggi</p>
-                      <button
-                        type="button"
-                        onClick={handleRefreshStudyPlan}
-                        disabled={karen.scanning}
-                        className="ds-btn ds-btn-quiet ds-btn-sm !px-2"
-                        title="Chiede a K.A.R.E.N. una nuova valutazione completa del piano di oggi"
-                      >
-                        <Icon name="refresh" className={`w-3.5 h-3.5 ${karen.scanning ? 'animate-spin' : ''}`} />
-                        {karen.scanning ? 'Aggiornamento…' : 'Aggiorna piano'}
-                      </button>
-                    </div>
-                    {planRefreshFeedback === 'success' && <p className="text-xs text-emerald-300 mb-1.5">Piano rivalutato da K.A.R.E.N.</p>}
-                    {planRefreshFeedback === 'fallback' && (
-                      <p className="text-xs text-accent mb-1.5">{planRefreshMessage || 'K.A.R.E.N. non ha risposto: piano di ripiego sulle materie di oggi. Riprova fra qualche minuto.'}</p>
-                    )}
-                    {planRefreshFeedback === 'error' && (
-                      <p className="text-xs text-primary mb-1.5">{karen.error || 'Rigenerazione non riuscita — riprova.'}</p>
-                    )}
-                    {liveStudyFocus.primary ? (
-                      <>
-                        {liveStudyFocus.promoted && (
-                          <p className="text-xs text-accent mb-1 flex items-center gap-1">
-                            <Icon name="bolt" className="w-3 h-3" />
-                            Argomento precedente completato: promossa la prossima opzione
-                          </p>
-                        )}
-                        <p className="text-sm font-semibold text-white">
-                          {liveStudyFocus.primary.argomento}
-                          <span className="text-slate-500 font-normal"> — {liveStudyFocus.primary.materia}</span>
-                        </p>
-                        {liveStudyFocus.primary.rationale && (
-                          <p className="text-xs text-slate-400 mt-1 leading-relaxed">{liveStudyFocus.primary.rationale}</p>
-                        )}
-                        {liveStudyFocus.primary.metodo && (
-                          <p className="text-sm text-secondary mt-2 leading-relaxed">{liveStudyFocus.primary.metodo}</p>
-                        )}
-                      </>
-                    ) : (
-                      <p className="text-sm text-slate-300 leading-relaxed">
-                        Piano di oggi completato: nessun altro argomento o ripasso in sospeso fra quelli proposti. “Aggiorna piano” per una nuova valutazione.
-                      </p>
-                    )}
-                    {liveStudyFocus.otherOpenOptions.length > 0 && (
-                      <div className="mt-3 pt-3 border-t border-line space-y-1.5">
-                        <p className="ds-eyebrow">Altre opzioni</p>
-                        {liveStudyFocus.otherOpenOptions.map((o, i) => (
-                          <p key={o.sfidaId || `${o.materiaId || 'opt'}-${i}`} className="text-xs text-slate-400 leading-relaxed">
-                            <span className="text-slate-200 font-medium">{o.argomento}</span> · {o.materia}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                    {liveStudyFocus.ripassiDaNonSaltare.length > 0 && (
-                      <div className="mt-3 pt-3 border-t border-line space-y-1.5">
-                        <p className="ds-eyebrow">Ripassi da non saltare</p>
-                        {liveStudyFocus.ripassiDaNonSaltare.map((r, idx) => (
-                          <p key={`${r.sfidaId || r.materia}-${r.argomento}-${idx}`} className="text-xs text-slate-400 leading-relaxed">
-                            <span className="text-slate-200 font-medium">{r.argomento}</span> ({r.materia}): {r.nota}
-                          </p>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
+              <MissionDetailsPanels
+                karenBriefingToday={karenBriefingToday}
+                karenDirectivesToday={karenDirectivesToday}
+                karenBriefingFallback={karen.briefingFallback}
+                karenScanning={karen.scanning}
+                karenError={karen.error}
+                staticBriefing={staticBriefing}
+                liveStudyFocus={liveStudyFocus}
+                planRefreshFeedback={planRefreshFeedback}
+                planRefreshMessage={planRefreshMessage}
+                onRefreshStudyPlan={handleRefreshStudyPlan}
+              />
 
               {/* V42 — il piano di oggi, materia per materia (fatto / previsto,
                   minimo e anticipo, ripassi, lezioni, le altre materie). */}
@@ -1822,7 +1146,7 @@ export default function MissionControl() {
                 calibration={derived.calibration}
                 monotask={derived.karenMonotaskActive}
                 todayMinutesByMode={derived.todayMinutesByMode}
-                onCloseDay={() => setCloseDayOpen(true)}
+                onCloseDay={handleOpenCloseDay}
                 dayClosed={derived.dayClosedToday}
                 todayKey={todayKey}
               />
@@ -1839,7 +1163,7 @@ export default function MissionControl() {
                 <p className="text-sm font-semibold text-white">È sera: chiudi la giornata</p>
                 <p className="text-xs text-slate-400 mt-0.5">Un minuto: il bilancio di oggi e il primo blocco di domani, con l’ora di partenza. Domattina basta un click.</p>
               </div>
-              <button type="button" onClick={() => setCloseDayOpen(true)} className={`${BTN_SECONDARY} ${BTN_SM}`}>
+              <button type="button" onClick={handleOpenCloseDay} className={`${BTN_SECONDARY} ${BTN_SM}`}>
                 <Icon name="moon" className="w-3.5 h-3.5" />
                 Chiudi la giornata
               </button>
@@ -1847,15 +1171,17 @@ export default function MissionControl() {
           )}
 
           {/* Daily Patrol — sempre in vista: la gamification resta in primo piano. */}
-          <DailyPatrolCard
-            dailyQuests={dailyQuests}
-            questsDone={questsDone}
-            celebratingIds={celebratingIds}
-            dailyPatrolsCompleted={state.profile.dailyPatrolsCompleted || 0}
-          />
+          <div className="af-cv-section">
+            <DailyPatrolCard
+              dailyQuests={dailyQuests}
+              questsDone={questsDone}
+              celebratingIds={celebratingIds}
+              dailyPatrolsCompleted={state.profile.dailyPatrolsCompleted || 0}
+            />
+          </div>
 
           {/* Griglia bilanciata 2 colonne: elimina il vuoto verticale sotto Doomsday Clock. */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch af-cv-section">
             <DoomsdayClock nextExam={derived.nextExam} trajectory={derived.trajectory} />
             <StreakCard
               streak={derived.streak}
@@ -1880,15 +1206,19 @@ export default function MissionControl() {
             />
           </div>
 
-          <DailyProtocolsCard
-            quickQuests={state.quickQuests}
-            completedTodayIds={completedProtocolIds}
-            onTrigger={handleQuickQuest}
-            onAddOpen={handleOpenQuestModal}
-            onDeleteTarget={setDeleteQuestTarget}
-          />
+          <div className="af-cv-section">
+            <DailyProtocolsCard
+              quickQuests={state.quickQuests}
+              completedTodayIds={completedProtocolIds}
+              onTrigger={handleQuickQuest}
+              onAddOpen={handleOpenQuestModal}
+              onDeleteTarget={setDeleteQuestTarget}
+            />
+          </div>
 
-          <WebSlingChest />
+          <div className="af-cv-section">
+            <WebSlingChest />
+          </div>
         </div>
       </div>
 
@@ -2063,77 +1393,11 @@ export default function MissionControl() {
         )}
       </Suspense>
 
-      <Modal open={questModalOpen} onClose={() => setQuestModalOpen(false)} title="Nuovo Daily Protocol">
-        <div className="space-y-4">
-          <div>
-            <label className={LABEL} htmlFor="af-quest-nome">
-              Nome attività
-            </label>
-            <input
-              id="af-quest-nome"
-              type="text"
-              value={questNome}
-              onChange={(e) => setQuestNome(e.target.value)}
-              className={INPUT}
-              placeholder="Es. Doccia fredda"
-              maxLength={60}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={LABEL} htmlFor="af-quest-stamina">
-                Ricarica Stamina
-              </label>
-              <input
-                id="af-quest-stamina"
-                type="number"
-                min={1}
-                max={PROTOCOL_MAX_STAMINA}
-                value={questReward}
-                onChange={(e) => setQuestReward(e.target.value)}
-                className={INPUT}
-              />
-            </div>
-            <div>
-              <label className={LABEL} htmlFor="af-quest-xp">
-                Bonus XP (facoltativo)
-              </label>
-              <input
-                id="af-quest-xp"
-                type="number"
-                min={0}
-                max={PROTOCOL_MAX_XP}
-                value={questXpReward}
-                onChange={(e) => setQuestXpReward(e.target.value)}
-                className={INPUT}
-              />
-            </div>
-          </div>
-          <p className="text-xs text-slate-500 leading-relaxed">
-            Stamina da 1 a {PROTOCOL_MAX_STAMINA}, bonus XP da 0 a {PROTOCOL_MAX_XP}. Ogni protocollo vale una volta al giorno; in tutto, i protocolli ricaricano al
-            massimo {PROTOCOL_STAMINA_DAY_CAP} Stamina e {PROTOCOL_XP_DAY_CAP} XP al giorno: gli XP veri arrivano dallo studio.
-          </p>
-          <button
-            type="button"
-            disabled={!questNome.trim()}
-            onClick={() => {
-              // V41 — valori sempre validi: prima un campo svuotato arrivava
-              // al reducer come NaN e rendeva la Stamina "NaN%" per sempre.
-              const stamina = Math.min(PROTOCOL_MAX_STAMINA, Math.max(1, Math.round(Number(questReward) || 0)));
-              const xp = Math.min(PROTOCOL_MAX_XP, Math.max(0, Math.round(Number(questXpReward) || 0)));
-              actions.addQuickQuest(questNome.trim(), stamina, xp);
-              setQuestNome('');
-              setQuestReward(20);
-              setQuestXpReward(0);
-              setQuestModalOpen(false);
-            }}
-            className={`w-full ${BTN_SECONDARY}`}
-          >
-            <Icon name="plus" className="w-4 h-4" />
-            Aggiungi protocollo
-          </button>
-        </div>
-      </Modal>
+      <QuickQuestModal
+        open={questModalOpen}
+        onClose={() => setQuestModalOpen(false)}
+        onAddQuickQuest={actions.addQuickQuest}
+      />
     </div>
   );
 }

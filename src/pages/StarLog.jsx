@@ -1,12 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import Dropdown from '../components/Dropdown.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import WeeklyReviewCard from '../components/WeeklyReviewCard.jsx';
-import ManualSessionModal from '../components/ManualSessionModal.jsx';
+import { lazyPage } from '../utils/lazyPage.js';
 import { ReviewButtons } from './quadrant-hub/SkillTreeNodes.jsx';
+
+const ManualSessionModal = lazyPage(() => import('../components/ManualSessionModal.jsx'));
 import { getDateKey, formatHoursMinutes, daysUntilDateOnly, formatDateOnlyHuman, monthKeyFromDateKey, currentMonthKey, formatMonthYearHuman } from '../utils/dateUtils.js';
 import { DIFFICULTY_META, FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
 import { reviewLoadByDate } from '../utils/spiderSense.js';
@@ -1180,10 +1182,12 @@ export default function StarLog() {
       </div>
 
       {/* V43 — la memoria delle tecniche. */}
-      <TechniqueMemorySection memory={derived.techniqueMemory} />
+      <div className="af-cv-section">
+        <TechniqueMemorySection memory={derived.techniqueMemory} />
+      </div>
 
       {/* Radar Spider-Sense — i ripassi in sospeso, da fare qui in fila. */}
-      <section className={`${CARD} space-y-4`} aria-label="Radar Spider-Sense">
+      <section className={`${CARD} space-y-4 af-cv-section`} aria-label="Radar Spider-Sense">
         <CardHead
           icon="radar"
           iconTone="text-accent"
@@ -1350,7 +1354,7 @@ export default function StarLog() {
           filteredMonthGroups.map((g) => {
             const open = hasHistoryFilter || openMonths.has(g.monthKey);
             return (
-              <div key={g.monthKey} className={CARD_NOPAD}>
+              <div key={g.monthKey} className={`${CARD_NOPAD} af-cv-section`}>
                 <button
                   type="button"
                   onClick={() => toggleMonth(g.monthKey)}
@@ -1392,7 +1396,9 @@ export default function StarLog() {
         )}
       </section>
 
-      <ManualSessionModal open={manualModalOpen} onClose={() => setManualModalOpen(false)} />
+      <Suspense fallback={null}>
+        {manualModalOpen && <ManualSessionModal open={manualModalOpen} onClose={() => setManualModalOpen(false)} />}
+      </Suspense>
     </div>
   );
 }

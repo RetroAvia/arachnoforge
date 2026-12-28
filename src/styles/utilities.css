@@ -714,6 +714,11 @@ button:disabled {
   contain-intrinsic-size: auto 96px;
 }
 
+.af-cv-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 220px;
+}
+
 body:not([data-effects='lite']) #af-stage {
   view-transition-name: af-stage;
 }

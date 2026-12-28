@@ -19,7 +19,7 @@
 //   · raggiungibile dalla palette comandi (Ctrl K).
 // =====================================================================
 import React, { Suspense, useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { useArachnoForge, useFocusTimerContext } from '../context/ArachnoForgeContext.jsx';
+import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
 import Drawer from '../components/Drawer.jsx';
@@ -30,7 +30,7 @@ import { listSubjectAnkiDecks, suggestAnkiDecksForSfida, sanitizeSfidaAnkiDecks 
 import { deriveNodeStatus, NODE_STATUS } from '../utils/skillTree.js';
 import { weeklyMinutesByMateria } from '../utils/campusEngine.js';
 import { DIFFICULTY, DIFFICULTY_META } from '../utils/xpEngine.js';
-import { reviewLoadByDate, nodeRetrievability } from '../utils/spiderSense.js';
+import { nodeRetrievability } from '../utils/spiderSense.js';
 import { isGoblinProtocol, computeEstimatedCompletion } from '../utils/materiaMeta.js';
 import { recommendMateriaNextStep } from '../utils/nowTarget.js';
 import {
@@ -47,25 +47,29 @@ import {
 } from '../data/vanvitelliCourseMap.js';
 import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields, haProvaScritta } from '../utils/appelli.js';
 import { MIN_VOTO, MAX_VOTO, LODE_VALUE } from '../utils/gpaEngine.js';
-import { CARD, CARD_NOPAD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, INPUT_SM, BADGE } from '../utils/designSystem.js';
+import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, BADGE } from '../utils/designSystem.js';
 import { KarenSuggestorPanel, BountyBoardPanel } from './quadrant-hub/KarenPanels.jsx';
 import { PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
 import { indexStarLogBySfida } from '../utils/nodeTelemetry.js';
-import { ReviewButtons, ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
+import { ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
 import MateriaListPanel from './quadrant-hub/MateriaList.jsx';
 import MateriaHeader from './quadrant-hub/MateriaHeader.jsx';
 import NodeDetailPanel from './quadrant-hub/NodeDetailPanel.jsx';
 import ExamRemindersPanel from './quadrant-hub/ExamRemindersPanel.jsx';
-import MateriaFormModal from './quadrant-hub/MateriaFormModal.jsx';
-import SfidaFormModal from './quadrant-hub/SfidaFormModal.jsx';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
+import StartFocusButton from '../components/quadrant/StartFocusButton.jsx';
+import QuadrantOnboardingCard from '../components/quadrant/QuadrantOnboardingCard.jsx';
+import SkillTreeToolbar from '../components/quadrant/SkillTreeToolbar.jsx';
+import SpiderSenseScheduleCard from '../components/quadrant/SpiderSenseScheduleCard.jsx';
+import SpiderSenseDrawer from '../components/quadrant/SpiderSenseDrawer.jsx';
 import { INTENT, useIntent, requestIntent } from '../utils/uiIntents.js';
 import { ROUTES, goTo } from '../hooks/useArachnoForgeRouter.js';
-import { TIMER_STATUS } from '../hooks/useTimerEngine.js';
 
+const MateriaFormModal = lazyPage(() => import('./quadrant-hub/MateriaFormModal.jsx'));
+const SfidaFormModal = lazyPage(() => import('./quadrant-hub/SfidaFormModal.jsx'));
 const AiIndexMatrixModal = lazyPage(() => import('../components/AiIndexMatrixModal.jsx'));
 const AiNotesModal = lazyPage(() => import('../components/AiNotesModal.jsx'));
 const AiEnrichNodesModal = lazyPage(() => import('../components/AiEnrichNodesModal.jsx'));
@@ -88,46 +92,6 @@ const SEMESTRE_OPTIONS = [
 ];
 
 const DIFFICULTY_OPTIONS = Object.values(DIFFICULTY).map((d) => ({ value: d, label: DIFFICULTY_META[d].label }));
-
-/* ================================================================== *
- * AVVIA FOCUS SU UN ARGOMENTO
- * ================================================================== */
-
-/**
- * V41 — Dal programma al timer con un clic. Legge lo stato del timer da
- * sé (il contesto del timer cambia ogni secondo: tenerlo qui dentro evita
- * di ridisegnare l'intera pagina a ogni tick).
- */
-function StartFocusButton({ materiaId, sfidaId, onStart, label = 'Avvia Focus', variant = 'solid', className = '', intent = null }) {
-  const timer = useFocusTimerContext();
-  const busy = timer.status !== TIMER_STATUS.IDLE;
-  const onThis = busy && timer.activeFocusSfidaId === sfidaId;
-
-  if (onThis) {
-    return (
-      <button type="button" onClick={() => onStart(null)} className={`${BTN_GHOST} ${className}`}>
-        <Icon name="clock" className="w-4 h-4 text-cyan-300" />
-        Focus in corso · apri il timer
-      </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={() => onStart({ materiaId, sfidaId, ...(intent ? { intent } : {}) })}
-      disabled={busy}
-      title={
-        busy
-          ? "C'è già un blocco del timer in corso: chiudilo prima di iniziarne un altro."
-          : 'Apre lo Stark-Web Terminal e fa partire il Focus su questo argomento'
-      }
-      className={`${variant === 'solid' ? BTN_SECONDARY : BTN_GHOST} ${className}`}
-    >
-      <Icon name="play" className="w-4 h-4" />
-      {busy ? 'Timer già in uso' : label}
-    </button>
-  );
-}
 
 /* ================================================================== *
  * PAGINA
@@ -732,7 +696,7 @@ export default function QuadrantHub() {
     selectMateria(created.id);
   }, [materie, selectMateria]);
 
-  const openAddSfida = () => {
+  const openAddSfida = useCallback(() => {
     setSfidaNome('');
     setSfidaObiettivo('');
     setSfidaOreStimate(4);
@@ -744,7 +708,7 @@ export default function QuadrantHub() {
     setSfidaParentId('');
     setSfidaDifficulty(DIFFICULTY.MEDIUM);
     setSfidaModalOpen(true);
-  };
+  }, []);
 
   const submitSfida = () => {
     if (!selectedMateria || !sfidaNome.trim() || goblinActive) return;
@@ -1092,6 +1056,14 @@ export default function QuadrantHub() {
     if (eliminaTutto) setSelectionMode(false);
   }, [selectedMateria, selectedNodeIds, selectedSfide.length, actions]);
 
+  const handleOpenAiIndex = useCallback(() => setAiIndexModalOpen(true), []);
+  const handleOpenAiNotes = useCallback(() => setAiNotesOpen(true), []);
+  const handleOpenAiEnrich = useCallback(() => setAiEnrichOpen(true), []);
+  const handleExpandAll = useCallback(() => setExpandSignal((s) => ({ mode: 'expand', seq: (s?.seq || 0) + 1 })), []);
+  const handleCollapseAll = useCallback(() => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 })), []);
+  const handleOpenBulkDelete = useCallback(() => setBulkDeleteConfirmOpen(true), []);
+  const handleCloseSpiderSenseDrawer = useCallback(() => setSpiderSenseDrawerOpen(false), []);
+
   const reviewsDue = derived.upcomingReviews.length;
   const selectedCourseOfMateria = selectedMateria ? getCourseById(selectedMateria.courseId) : null;
 
@@ -1126,40 +1098,7 @@ export default function QuadrantHub() {
       />
 
       {materie.length === 0 ? (
-        <section className="ds-card-hero p-6 sm:p-10 text-center space-y-6" aria-label="Inizia con il Web-Matrix">
-          <div className="max-w-xl mx-auto space-y-2.5">
-            <div className="w-14 h-14 mx-auto rounded-2xl bg-[rgb(var(--af-attack-rgb)/0.12)] border border-[rgb(var(--af-attack-rgb)/0.28)] flex items-center justify-center text-primary">
-              <Icon name="web" className="w-7 h-7" />
-            </div>
-            <h2 className="text-2xl font-bold text-white tracking-tight">Costruisci il tuo Web-Matrix</h2>
-            <p className="text-sm sm:text-[15px] text-slate-400 leading-relaxed">
-              Aggiungi la prima materia dal piano di studi per attivare l’albero degli argomenti, le scadenze intelligenti e i ripassi FSRS di Spider-Sense.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 max-w-3xl mx-auto text-left">
-            <div className="ds-bento-tile space-y-1">
-              <p className="ds-eyebrow text-primary">01 · Materia</p>
-              <p className="text-sm font-semibold text-white">Scegli il corso</p>
-              <p className="text-xs text-slate-400 leading-relaxed">Seleziona dal piano di studi o crea una materia libera con CFU e appelli.</p>
-            </div>
-            <div className="ds-bento-tile space-y-1">
-              <p className="ds-eyebrow text-secondary">02 · Argomenti</p>
-              <p className="text-sm font-semibold text-white">Mappa il programma</p>
-              <p className="text-xs text-slate-400 leading-relaxed">Aggiungi capitoli e sotto-nodi oppure importa l’indice con AI Index Matrix.</p>
-            </div>
-            <div className="ds-bento-tile space-y-1">
-              <p className="ds-eyebrow text-accent">03 · Piano &amp; FSRS</p>
-              <p className="text-sm font-semibold text-white">Studia in automatico</p>
-              <p className="text-xs text-slate-400 leading-relaxed">Karen ordina le priorità e programma i ripassi prima che la memoria cali.</p>
-            </div>
-          </div>
-          <div className="pt-1">
-            <button type="button" onClick={openAddMateria} className="ds-btn ds-btn-primary ds-btn-lg">
-              <Icon name="plus" className="w-4 h-4" />
-              Aggiungi la prima materia
-            </button>
-          </div>
-        </section>
+        <QuadrantOnboardingCard onAddMateria={openAddMateria} />
       ) : (
         <>
       {/* Karen: su cosa lavorare adesso, e dove fai più fatica. */}
@@ -1302,183 +1241,32 @@ export default function QuadrantHub() {
                 </div>
               ) : (
                 <section role="tabpanel" aria-labelledby="wm-tab-tree" aria-label="Skill Tree" className="space-y-3">
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="min-w-0">
-                      <h2 className="ds-h2 flex items-center gap-2">
-                        Skill Tree
-                        {selectedSfide.length > 0 && <span className={BADGE.slate}>{selectedSfide.length}</span>}
-                      </h2>
-                      <p className="text-[13px] text-slate-500 mt-0.5">Un argomento con sotto-argomenti è un Boss: si chiude per ultimo.</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={toggleSelectionMode}
-                        disabled={rootNodes.length === 0}
-                        title={rootNodes.length === 0 ? 'Nessun argomento da selezionare' : 'Seleziona più argomenti per eliminarli insieme'}
-                        className={`ds-btn ds-btn-sm ${selectionMode ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
-                      >
-                        <Icon name={selectionMode ? 'close' : 'check'} className="w-3.5 h-3.5" />
-                        {selectionMode ? 'Fine selezione' : 'Seleziona'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAiIndexModalOpen(true)}
-                        disabled={goblinActive}
-                        title={goblinActive ? 'Goblin Protocol attivo: importazione bloccata' : "Importa l'indice del programma generato con l'IA"}
-                        className="ds-btn ds-btn-ghost ds-btn-sm"
-                      >
-                        <Icon name="chip" className="w-3.5 h-3.5" />
-                        AI Index Matrix
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAiNotesOpen(true)}
-                        disabled={selectedSfide.length === 0}
-                        title={selectedSfide.length === 0 ? 'Prima crea gli argomenti' : 'Fai preparare gli appunti a un’IA esterna dal tuo materiale'}
-                        className="ds-btn ds-btn-ghost ds-btn-sm"
-                      >
-                        <Icon name="sparkles" className="w-3.5 h-3.5" />
-                        Appunti IA
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAiEnrichOpen(true)}
-                        disabled={selectedSfide.length === 0}
-                        title={selectedSfide.length === 0 ? 'Prima crea gli argomenti' : 'Stima con l’IA esercizi minimi e obiettivi su nodi già esistenti'}
-                        className="ds-btn ds-btn-ghost ds-btn-sm"
-                      >
-                        <Icon name="bolt" className="w-3.5 h-3.5 text-cyan-300" />
-                        Arricchisci IA
-                        {selectedMateria &&
-                          haProvaScritta(selectedMateria) &&
-                          selectedSfide.filter((s) => !(Number(s?.eserciziMinimi) > 0)).length > 0 && (
-                            <span className={`${BADGE.amber} !text-[10px] !py-0 !px-1.5 ds-num`}>
-                              {selectedSfide.filter((s) => !(Number(s?.eserciziMinimi) > 0)).length}
-                            </span>
-                          )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={openAddSfida}
-                        disabled={goblinActive}
-                        title={goblinActive ? 'Goblin Protocol attivo: niente argomenti nuovi a ridosso dell’esame' : 'Aggiungi un argomento allo Skill Tree'}
-                        className="ds-btn ds-btn-secondary ds-btn-sm"
-                      >
-                        <Icon name="plus" className="w-3.5 h-3.5" />
-                        Argomento
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* V46 — Toolbar rapida per alberi corposi (ricerca, filtri stato, espandi/comprimi) */}
-                  {rootNodes.length > 0 && (
-                    <div className="ds-well p-2.5 flex flex-wrap items-center gap-2">
-                      <div className="relative flex-1 min-w-[200px]">
-                        <Icon name="search" className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          ref={searchInputRef}
-                          type="search"
-                          value={searchQuery}
-                          onChange={(e) => setSearchQuery(e.target.value)}
-                          placeholder="Cerca argomento… (/)"
-                          aria-label="Cerca argomento nello Skill Tree"
-                          className={`${INPUT_SM} !pl-8 !pr-7 text-xs`}
-                        />
-                        {searchQuery && (
-                          <button
-                            type="button"
-                            onClick={() => setSearchQuery('')}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                            aria-label="Pulisci ricerca"
-                          >
-                            <Icon name="close" className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Filtra argomenti">
-                        {[
-                          { id: 'ALL', label: 'Tutti' },
-                          { id: 'TODO', label: 'Da studiare' },
-                          { id: 'IN_PROGRESS', label: 'In corso' },
-                          { id: 'REVIEW', label: 'Da ripassare' },
-                          { id: 'NOTES', label: 'Con appunti' },
-                          { id: 'HARD', label: 'Ostici' },
-                          { id: 'NO_EX', label: 'Senza es.' }
-                        ].map((f) => (
-                          <button
-                            key={f.id}
-                            type="button"
-                            aria-pressed={nodeFilter === f.id}
-                            onClick={() => setNodeFilter(f.id)}
-                            className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
-                              nodeFilter === f.id
-                                ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
-                                : 'border-line bg-panel text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            {f.label}
-                          </button>
-                        ))}
-                        {hasActiveFilter && (
-                          <span className={`${BADGE.blue} !text-[10px] !py-0.5 ds-num ml-1`} title="Argomenti corrispondenti">
-                            {filteredMatchCount}/{selectedSfide.length}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1 ml-auto">
-                        <button
-                          type="button"
-                          onClick={() => setExpandSignal((s) => ({ mode: 'expand', seq: (s?.seq || 0) + 1 }))}
-                          className={`${BTN_GHOST} ${BTN_SM} !px-2 text-[11px]`}
-                          title="Espandi tutti i capitoli"
-                        >
-                          Espandi tutto
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setExpandSignal((s) => ({ mode: 'collapse', seq: (s?.seq || 0) + 1 }))}
-                          className={`${BTN_GHOST} ${BTN_SM} !px-2 text-[11px]`}
-                          title="Comprimi tutti i capitoli"
-                        >
-                          Comprimi tutto
-                        </button>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* V34.2 — barra della selezione multipla, sempre visibile
-                      mentre la modalità è attiva (così è chiaro come uscirne). */}
-                  {selectionMode && (
-                    <div className="sticky top-3 z-20 flex items-center justify-between flex-wrap gap-3 rounded-xl border border-primary/35 bg-panel-2/95 backdrop-blur px-4 py-2.5 shadow-pop">
-                      <span className="text-sm font-medium text-slate-100 flex items-center gap-2 ds-num">
-                        <Icon name="check" className="w-4 h-4 text-primary" />
-                        {selectedNodeIds.size === 0
-                          ? 'Tocca gli argomenti da selezionare (un capitolo porta con sé i suoi sotto-argomenti)'
-                          : selectedNodeIds.size === 1
-                          ? '1 argomento selezionato'
-                          : `${selectedNodeIds.size} argomenti selezionati`}
-                      </span>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <button type="button" onClick={toggleSelectAll} className="ds-btn ds-btn-ghost ds-btn-sm" aria-pressed={tuttiSelezionati}>
-                          <Icon name={tuttiSelezionati ? 'close' : 'layers'} className="w-3.5 h-3.5" />
-                          {tuttiSelezionati ? 'Deseleziona tutto' : `Seleziona tutto (${selectedSfide.length})`}
-                        </button>
-                        <button type="button" onClick={toggleSelectionMode} className="ds-btn ds-btn-ghost ds-btn-sm">
-                          Annulla
-                        </button>
-                        <button
-                          type="button"
-                          disabled={selectedNodeIds.size === 0}
-                          onClick={() => setBulkDeleteConfirmOpen(true)}
-                          className="ds-btn ds-btn-danger ds-btn-sm"
-                        >
-                          <Icon name="trash" className="w-3.5 h-3.5" />
-                          Elimina
-                        </button>
-                      </div>
-                    </div>
-                  )}
+                  <SkillTreeToolbar
+                    selectedSfideCount={selectedSfide.length}
+                    rootNodesCount={rootNodes.length}
+                    selectionMode={selectionMode}
+                    toggleSelectionMode={toggleSelectionMode}
+                    goblinActive={goblinActive}
+                    onOpenAiIndex={handleOpenAiIndex}
+                    onOpenAiNotes={handleOpenAiNotes}
+                    onOpenAiEnrich={handleOpenAiEnrich}
+                    showMissingExBadge={!!selectedMateria && haProvaScritta(selectedMateria)}
+                    missingExCount={selectedSfide.filter((s) => !(Number(s?.eserciziMinimi) > 0)).length}
+                    onOpenAddSfida={openAddSfida}
+                    searchInputRef={searchInputRef}
+                    searchQuery={searchQuery}
+                    setSearchQuery={setSearchQuery}
+                    nodeFilter={nodeFilter}
+                    setNodeFilter={setNodeFilter}
+                    hasActiveFilter={hasActiveFilter}
+                    filteredMatchCount={filteredMatchCount}
+                    onExpandAll={handleExpandAll}
+                    onCollapseAll={handleCollapseAll}
+                    selectedCount={selectedNodeIds.size}
+                    tuttiSelezionati={tuttiSelezionati}
+                    toggleSelectAll={toggleSelectAll}
+                    onOpenBulkDelete={handleOpenBulkDelete}
+                  />
 
                   {rootNodes.length === 0 ? (
                     <div className={CARD}>
@@ -1568,7 +1356,7 @@ export default function QuadrantHub() {
                   da prevedere; il piano compare solo se la materia
                   dichiara fonti o pagine. */}
               {!selectedMateria.examPassed && (
-                <div className="space-y-5">
+                <div className="space-y-5 af-cv-section">
                   {readiness && (
                     <div id="wm-readiness" className="scroll-mt-4">
                       <ExamReadinessCard readiness={readiness} materia={selectedMateriaPiano} quota={selectedQuota} />
@@ -1607,111 +1395,60 @@ export default function QuadrantHub() {
       </div>
 
       {/* Spider-Sense Schedule — tutti i ripassi tracciati, dovuti o futuri. */}
-      <section className={CARD_NOPAD} aria-label="Spider-Sense Schedule">
-        <div className="flex items-center justify-between flex-wrap gap-3 px-4 sm:px-5 py-3.5 border-b border-line">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="ds-icon-tile text-secondary">
-              <Icon name="radar" className="w-[18px] h-[18px]" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold text-white">Spider-Sense Schedule</h2>
-              <p className="text-xs text-slate-500">Quando torna ogni argomento già studiato, materia per materia.</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {reviewsDue > 0 && <span className={BADGE.amber}>{reviewsDue} da ripassare ora</span>}
-            <span className={BADGE.slate}>{derived.allTrackedReviews.length} tracciati</span>
-          </div>
-        </div>
-
-        <div className="p-4 sm:p-5">
-          {scheduleGroups.length === 0 ? (
-            <EmptyState
-              variant="radar"
-              compact
-              title="Nessun argomento tracciato"
-              subtitle="Completa il primo argomento di uno Skill Tree: da lì lo Spider-Sense ti dirà quando ripassarlo."
-            />
-          ) : (
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-x-6 gap-y-5">
-              {scheduleGroups.map((group) => (
-                <div key={group.materiaId} className="min-w-0">
-                  <p className="text-xs font-semibold text-slate-400 mb-2 truncate">{group.materiaNome}</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.items.map((item) => {
-                      const overdue = item.daysUntil < 0;
-                      const dueToday = item.daysUntil === 0;
-                      const urgent = overdue || dueToday;
-                      return (
-                        <button
-                          key={item.sfidaId}
-                          type="button"
-                          onClick={() => openNodeFromSchedule(item.materiaId, item.sfidaId)}
-                          className={`inline-flex items-center gap-1.5 max-w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors ${
-                            urgent
-                              ? 'border-accent/35 bg-accent/[0.08] text-slate-100 hover:border-accent/60'
-                              : 'border-line bg-surface text-slate-300 hover:border-line-strong hover:text-white'
-                          }`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${urgent ? 'bg-accent' : 'bg-secondary/70'}`} aria-hidden="true" />
-                          <span className="min-w-0 truncate">{item.sfidaNome}</span>
-                          <span className={`shrink-0 ds-num ${urgent ? 'text-accent' : 'text-slate-500'}`}>
-                            {overdue ? `scaduto da ${Math.abs(item.daysUntil)} gg` : dueToday ? 'oggi' : `tra ${item.daysUntil} gg`}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+      <SpiderSenseScheduleCard
+        scheduleGroups={scheduleGroups}
+        reviewsDue={reviewsDue}
+        totalTrackedCount={derived.allTrackedReviews.length}
+        onOpenNode={openNodeFromSchedule}
+      />
         </>
       )}
 
-      {/* Modale: nuova / modifica materia (Web-Path Planner) */}
-      <MateriaFormModal
-        open={materiaModalOpen}
-        onClose={() => setMateriaModalOpen(false)}
-        editingMateria={editingMateria}
-        formCourseId={formCourseId}
-        handleCourseChange={handleCourseChange}
-        courseOptions={courseOptions}
-        formCustomNome={formCustomNome}
-        setFormCustomNome={setFormCustomNome}
-        formCfu={formCfu}
-        setFormCfu={setFormCfu}
-        selectedCourse={selectedCourse}
-        formAnno={formAnno}
-        setFormAnno={setFormAnno}
-        formSemestre={formSemestre}
-        setFormSemestre={setFormSemestre}
-        semestreOptions={SEMESTRE_OPTIONS}
-        missingPrereqs={missingPrereqs}
-        formTipoPiano={formTipoPiano}
-        setFormTipoPiano={setFormTipoPiano}
-        formAppelli={formAppelli}
-        setFormAppelli={setFormAppelli}
-        formTargetId={formTargetId}
-        setFormTargetId={setFormTargetId}
-        formFormato={formFormato}
-        setFormFormato={setFormFormato}
-        formDifficulty={formDifficulty}
-        setFormDifficulty={setFormDifficulty}
-        previewSpiderScore={previewSpiderScore}
-        formExamPassed={formExamPassed}
-        setFormExamPassed={setFormExamPassed}
-        formExamPassedDate={formExamPassedDate}
-        setFormExamPassedDate={setFormExamPassedDate}
-        formSenzaVoto={formSenzaVoto}
-        formVoto={formVoto}
-        setFormVoto={setFormVoto}
-        formLode={formLode}
-        setFormLode={setFormLode}
-        submitMateria={submitMateria}
-      />
+      {/* Modale: nuova / modifica materia (Web-Path Planner, lazy) */}
+      <Suspense fallback={null}>
+        {materiaModalOpen && (
+          <MateriaFormModal
+            open={materiaModalOpen}
+            onClose={() => setMateriaModalOpen(false)}
+            editingMateria={editingMateria}
+            formCourseId={formCourseId}
+            handleCourseChange={handleCourseChange}
+            courseOptions={courseOptions}
+            formCustomNome={formCustomNome}
+            setFormCustomNome={setFormCustomNome}
+            formCfu={formCfu}
+            setFormCfu={setFormCfu}
+            selectedCourse={selectedCourse}
+            formAnno={formAnno}
+            setFormAnno={setFormAnno}
+            formSemestre={formSemestre}
+            setFormSemestre={setFormSemestre}
+            semestreOptions={SEMESTRE_OPTIONS}
+            missingPrereqs={missingPrereqs}
+            formTipoPiano={formTipoPiano}
+            setFormTipoPiano={setFormTipoPiano}
+            formAppelli={formAppelli}
+            setFormAppelli={setFormAppelli}
+            formTargetId={formTargetId}
+            setFormTargetId={setFormTargetId}
+            formFormato={formFormato}
+            setFormFormato={setFormFormato}
+            formDifficulty={formDifficulty}
+            setFormDifficulty={setFormDifficulty}
+            previewSpiderScore={previewSpiderScore}
+            formExamPassed={formExamPassed}
+            setFormExamPassed={setFormExamPassed}
+            formExamPassedDate={formExamPassedDate}
+            setFormExamPassedDate={setFormExamPassedDate}
+            formSenzaVoto={formSenzaVoto}
+            formVoto={formVoto}
+            setFormVoto={setFormVoto}
+            formLode={formLode}
+            setFormLode={setFormLode}
+            submitMateria={submitMateria}
+          />
+        )}
+      </Suspense>
 
       <Suspense fallback={null}>
         {ankiModal && (
@@ -1795,37 +1532,41 @@ export default function QuadrantHub() {
         )}
       </Suspense>
 
-      {/* Modale: nuovo argomento */}
-      <SfidaFormModal
-        open={sfidaModalOpen}
-        onClose={() => setSfidaModalOpen(false)}
-        selectedMateria={selectedMateria}
-        selectedSfide={selectedSfide}
-        sfidaNome={sfidaNome}
-        setSfidaNome={setSfidaNome}
-        sfidaObiettivo={sfidaObiettivo}
-        setSfidaObiettivo={setSfidaObiettivo}
-        sfidaOreStimate={sfidaOreStimate}
-        setSfidaOreStimate={setSfidaOreStimate}
-        sfidaEserciziMinimi={sfidaEserciziMinimi}
-        setSfidaEserciziMinimi={setSfidaEserciziMinimi}
-        sfidaDifficulty={sfidaDifficulty}
-        setSfidaDifficulty={setSfidaDifficulty}
-        difficultyOptions={DIFFICULTY_OPTIONS}
-        sfidaParentId={sfidaParentId}
-        setSfidaParentId={setSfidaParentId}
-        sfidaFonti={sfidaFonti}
-        setSfidaFonti={setSfidaFonti}
-        sfidaPagine={sfidaPagine}
-        setSfidaPagine={setSfidaPagine}
-        sfidaAppuntiCompleti={sfidaAppuntiCompleti}
-        setSfidaAppuntiCompleti={setSfidaAppuntiCompleti}
-        sfidaPreviste={sfidaPreviste}
-        setSfidaPreviste={setSfidaPreviste}
-        calibration={derived.calibration}
-        submitSfida={submitSfida}
-        submitSfidaAndContinue={submitSfidaAndContinue}
-      />
+      {/* Modale: nuovo argomento (lazy) */}
+      <Suspense fallback={null}>
+        {sfidaModalOpen && (
+          <SfidaFormModal
+            open={sfidaModalOpen}
+            onClose={() => setSfidaModalOpen(false)}
+            selectedMateria={selectedMateria}
+            selectedSfide={selectedSfide}
+            sfidaNome={sfidaNome}
+            setSfidaNome={setSfidaNome}
+            sfidaObiettivo={sfidaObiettivo}
+            setSfidaObiettivo={setSfidaObiettivo}
+            sfidaOreStimate={sfidaOreStimate}
+            setSfidaOreStimate={setSfidaOreStimate}
+            sfidaEserciziMinimi={sfidaEserciziMinimi}
+            setSfidaEserciziMinimi={setSfidaEserciziMinimi}
+            sfidaDifficulty={sfidaDifficulty}
+            setSfidaDifficulty={setSfidaDifficulty}
+            difficultyOptions={DIFFICULTY_OPTIONS}
+            sfidaParentId={sfidaParentId}
+            setSfidaParentId={setSfidaParentId}
+            sfidaFonti={sfidaFonti}
+            setSfidaFonti={setSfidaFonti}
+            sfidaPagine={sfidaPagine}
+            setSfidaPagine={setSfidaPagine}
+            sfidaAppuntiCompleti={sfidaAppuntiCompleti}
+            setSfidaAppuntiCompleti={setSfidaAppuntiCompleti}
+            sfidaPreviste={sfidaPreviste}
+            setSfidaPreviste={setSfidaPreviste}
+            calibration={derived.calibration}
+            submitSfida={submitSfida}
+            submitSfidaAndContinue={submitSfidaAndContinue}
+          />
+        )}
+      </Suspense>
 
       {/* Drawer dettaglio argomento su iPad portrait e smartphone (< 1024px) */}
       <Drawer
@@ -1926,55 +1667,14 @@ export default function QuadrantHub() {
       </Suspense>
 
       {/* Drawer: ripassi in sospeso, da fare in blocco. */}
-      <Drawer
+      <SpiderSenseDrawer
         open={spiderSenseDrawerOpen}
-        onClose={() => setSpiderSenseDrawerOpen(false)}
-        eyebrow="Spider-Sense"
-        title={reviewsDue === 0 ? 'Nessun ripasso in sospeso' : reviewsDue === 1 ? '1 ripasso in sospeso' : `${reviewsDue} ripassi in sospeso`}
-        subtitle={reviewsDue > 0 ? 'Rispondi a mente, poi giudica com’è andata: il prossimo ripasso si sposta di conseguenza.' : undefined}
-      >
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain af-scroll p-4 sm:p-5 space-y-2.5">
-          {reviewsDue === 0 ? (
-            <EmptyState variant="safe" title="La città è sicura." subtitle="Nessun ripasso in sospeso. Torna dopo aver completato nuovi argomenti." />
-          ) : (
-            derived.upcomingReviews.map((r) => {
-              const diffMeta = DIFFICULTY_META[r.difficulty] || DIFFICULTY_META.MEDIUM;
-              return (
-                <div key={r.sfidaId} className="rounded-xl border border-line bg-surface/70 p-3.5 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSpiderSenseDrawerOpen(false);
-                        openNodeFromSchedule(r.materiaId, r.sfidaId);
-                      }}
-                      className="min-w-0 text-left group"
-                      title="Apri l'argomento (appunti e interrogazione)"
-                    >
-                      <p className="text-sm font-medium break-words text-slate-100 group-hover:text-white">{r.sfidaNome}</p>
-                      <p className="text-xs text-slate-500">{r.materiaNome}</p>
-                    </button>
-                    <span className={`${BADGE.slate} shrink-0`}>{diffMeta.label}</span>
-                  </div>
-                  {(() => {
-                    const m = derived.materiePiano.find((x) => x.id === r.materiaId);
-                    const nodo = (m?.sfide || []).find((x) => x.id === r.sfidaId) || null;
-                    return (
-                      <ReviewButtons
-                        size="small"
-                        sfida={nodo || r}
-                        examDate={m?.examDate || null}
-                        load={m ? reviewLoadByDate(m.sfide, r.sfidaId) : null}
-                        onReview={(rating) => actions.reviewSfida(r.materiaId, r.sfidaId, rating)}
-                      />
-                    );
-                  })()}
-                </div>
-              );
-            })
-          )}
-        </div>
-      </Drawer>
+        onClose={handleCloseSpiderSenseDrawer}
+        upcomingReviews={derived.upcomingReviews}
+        materiePiano={derived.materiePiano}
+        onOpenNode={openNodeFromSchedule}
+        onReview={actions.reviewSfida}
+      />
     </div>
   );
 }

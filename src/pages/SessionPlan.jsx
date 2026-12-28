@@ -11,13 +11,15 @@
 //   - se il piano non sta nei tempi, gli scenari che lo rimettono in piedi
 //     (appello successivo, rinuncia, un'ora in più), ricalcolati davvero.
 // =====================================================================
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import PageHeader, { HeaderStat } from '../components/PageHeader.jsx';
 import EmptyState from '../components/EmptyState.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
+import { lazyPage } from '../utils/lazyPage.js';
+
+const IntelligenceBridgeModal = lazyPage(() => import('../components/IntelligenceBridgeModal.jsx'));
 import { QUOTA_STATUS_META } from '../hooks/useKarenAutoRouter.js';
 import { computePlanScenarios, planPressure } from '../utils/planScenarios.js';
 import { timelineDayTotals } from '../utils/studyPlanner.js';
@@ -727,7 +729,9 @@ export default function SessionPlan() {
         danger={false}
       />
 
-      <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />
+      <Suspense fallback={null}>
+        {bridgeOpen && <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />}
+      </Suspense>
     </div>
   );
 }

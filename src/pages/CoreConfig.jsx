@@ -1,14 +1,16 @@
-import React, { useRef, useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useRef, useState, useEffect, useCallback } from 'react';
 import { useArachnoForge } from '../context/ArachnoForgeContext.jsx';
 import { useAuthContext } from '../context/AuthContext.jsx';
 import { Icon } from '../components/Icons.jsx';
 import ConfirmDialog from '../components/ConfirmDialog.jsx';
-import PasswordDialog from '../components/PasswordDialog.jsx';
-import CombatLog from '../components/CombatLog.jsx';
 import PageHeader from '../components/PageHeader.jsx';
 import Dropdown from '../components/Dropdown.jsx';
-import IntelligenceBridgeModal from '../components/IntelligenceBridgeModal.jsx';
-import MfaSecurityPanel from '../components/MfaSecurityPanel.jsx';
+import { lazyPage } from '../utils/lazyPage.js';
+
+const PasswordDialog = lazyPage(() => import('../components/PasswordDialog.jsx'));
+const CombatLog = lazyPage(() => import('../components/CombatLog.jsx'));
+const IntelligenceBridgeModal = lazyPage(() => import('../components/IntelligenceBridgeModal.jsx'));
+const MfaSecurityPanel = lazyPage(() => import('../components/MfaSecurityPanel.jsx'));
 import {
   BYOK_MODELS,
   getGeminiByokKey,
@@ -1439,13 +1441,17 @@ export default function CoreConfig() {
                 <Icon name="chevronDown" className={`w-4 h-4 text-slate-500 shrink-0 transition-transform duration-200 ${logsOpen ? 'rotate-180' : ''}`} />
               </button>
               {logsOpen && (
-                <div className="px-5 py-4 h-80">
-                  <CombatLog entries={combatLog} />
+                <div className="px-5 py-4 h-80 af-cv-section">
+                  <Suspense fallback={null}>
+                    <CombatLog entries={combatLog} />
+                  </Suspense>
                 </div>
               )}
             </Panel>
 
-            <MfaSecurityPanel onToast={pushToast} />
+            <Suspense fallback={null}>
+              <MfaSecurityPanel onToast={pushToast} />
+            </Suspense>
 
             <Panel className="!border-primary/30">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 py-4">
@@ -1491,15 +1497,19 @@ export default function CoreConfig() {
         confirmLabel="Sostituisci profilo"
       />
 
-      <PasswordDialog
-        open={passwordOpen}
-        mode="change"
-        onClose={() => setPasswordOpen(false)}
-        onSuccess={() => {
-          setPasswordOpen(false);
-          pushToast('Password aggiornata.', 'success');
-        }}
-      />
+      <Suspense fallback={null}>
+        {passwordOpen && (
+          <PasswordDialog
+            open={passwordOpen}
+            mode="change"
+            onClose={() => setPasswordOpen(false)}
+            onSuccess={() => {
+              setPasswordOpen(false);
+              pushToast('Password aggiornata.', 'success');
+            }}
+          />
+        )}
+      </Suspense>
       <ConfirmDialog
         open={logoutConfirmOpen}
         onClose={() => setLogoutConfirmOpen(false)}
@@ -1517,7 +1527,9 @@ export default function CoreConfig() {
         danger={false}
       />
 
-      <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />
+      <Suspense fallback={null}>
+        {bridgeOpen && <IntelligenceBridgeModal open={bridgeOpen} onClose={() => setBridgeOpen(false)} />}
+      </Suspense>
     </div>
   );
 }

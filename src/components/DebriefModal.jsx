@@ -1,41 +1,21 @@
-import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef, useCallback } from 'react';
 import Modal from './Modal.jsx';
-import Dropdown from './Dropdown.jsx';
 import { Icon } from './Icons.jsx';
-import { FOCUS_QUALITY, FOCUS_QUALITY_META } from '../utils/xpEngine.js';
-import { WORK_MODE, WORK_MODE_META, FONTE_TIPO_META, suggestPagesForSession, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
+import { WORK_MODE, suggestPagesForSession, nodeWorkBreakdown } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources, allocateSessionAcrossChildren } from '../utils/nodeGraph.js';
-import { ERROR_TAG_LIST } from '../utils/errorNotebook.js';
 import { argomentiSintesi } from '../utils/campusEngine.js';
 import { deriveNodeStatus, NODE_STATUS, directChildrenOf } from '../utils/skillTree.js';
-import {
-  REVIEW_RATING,
-  REVIEW_RATING_META,
-  previewReviewIntervals,
-  reviewLoadByDate,
-  computeInitialReview
-} from '../utils/spiderSense.js';
+import { previewReviewIntervals, reviewLoadByDate, computeInitialReview } from '../utils/spiderSense.js';
 import { planningExamDate } from '../utils/appelli.js';
 import { todayDateOnlyKey, formatDateOnlyHuman, daysBetweenDateKeys } from '../utils/dateUtils.js';
 import { pagineLabel } from '../utils/format.js';
-import { INPUT_SM, LABEL, BADGE } from '../utils/designSystem.js';
+import { INPUT_SM, BADGE } from '../utils/designSystem.js';
 import { STUDY_TECHNIQUE_ORDER, STUDY_TECHNIQUE_META, isStudyTechnique } from '../data/studyTechniques.js';
 import { reconcileTopicMinutes } from '../utils/multiTopicSession.js';
-
-const RATING_ORDER = [FOCUS_QUALITY.FLOW, FOCUS_QUALITY.NORMAL, FOCUS_QUALITY.DISTRACTED];
-const RECALL_ORDER = [REVIEW_RATING.AGAIN, REVIEW_RATING.HARD, REVIEW_RATING.MEDIUM, REVIEW_RATING.EASY];
-
-/** Colori della valutazione (V42: un dato per te, non più un moltiplicatore di XP). */
-const RATING_TONE = {
-  [FOCUS_QUALITY.FLOW]: { tile: 'bg-primary/10 text-primary', badge: BADGE.red },
-  [FOCUS_QUALITY.NORMAL]: { tile: 'bg-secondary/10 text-secondary', badge: BADGE.blue },
-  [FOCUS_QUALITY.DISTRACTED]: { tile: 'bg-accent/10 text-accent', badge: BADGE.amber }
-};
-
-/** Intero ≥ 0 da un campo di testo (vuoto = 0). */
-const intero = (v) => Math.max(0, Math.round(Number(v) || 0));
-
-const giorniLabel = (n) => (n <= 1 ? 'domani' : `fra ${n}\u00a0g`);
+import { RATING_ORDER, intero } from './debrief/debriefHelpers.js';
+import MultiTopicDebriefSection from './debrief/MultiTopicDebriefSection.jsx';
+import DebriefModeSection from './debrief/DebriefModeSection.jsx';
+import DebriefRatingSection from './debrief/DebriefRatingSection.jsx';
 
 /**
  * Post-Session Debriefing Modal — "Sessione completata". Compare quando
@@ -556,6 +536,21 @@ export default function DebriefModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  const enableMultiTopic = useCallback(() => {
+    if (!nodo) return;
+    const nextCandidate = sfideMateria.find((s) => s && s.id !== nodo.id);
+    if (!nextCandidate) return;
+    const half1 = Math.max(1, Math.floor(minutes / 2));
+    const half2 = Math.max(0, minutes - half1);
+    setMultiTopicIds([nodo.id, nextCandidate.id]);
+    setMultiMinutes({ [nodo.id]: String(half1), [nextCandidate.id]: String(half2) });
+    setMultiModes({
+      [nodo.id]: mode,
+      [nextCandidate.id]: nextCandidate.status === 'COMPLETED' ? WORK_MODE.RIPASSO : WORK_MODE.STUDIO
+    });
+    setMultiActive(true);
+  }, [nodo, sfideMateria, minutes, mode]);
+
   const oggetto = isMultiTopicSession
     ? `${materia?.nome || 'Materia'} · ${multiTopicNodes.length} argomenti`
     : nodo
@@ -589,821 +584,94 @@ export default function DebriefModal({
         </div>
 
         {isMultiTopicSession ? (
-          <div className="ds-well p-4 space-y-3.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="ds-eyebrow flex items-center gap-1.5">
-                <Icon name="layers" className="w-3.5 h-3.5 text-secondary" />
-                Ripartizione sessione (aggiorna K.A.R.E.N.)
-              </p>
-              <div className="flex items-center gap-2 text-xs">
-                <span className={`ds-num font-semibold ${multiMinutesSum === minutes ? 'text-emerald-300' : 'text-accent'}`}>
-                  {multiMinutesSum}/{minutes} min
-                </span>
-                {multiMinutesSum !== minutes && (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={rebalanceMultiMinutes}
-                    className="rounded-md border border-accent/40 bg-accent/10 px-2 py-0.5 text-[11px] font-medium text-accent hover:bg-accent/20 transition-colors"
-                  >
-                    Ribilancia
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="space-y-2.5 max-h-[340px] overflow-y-auto af-scroll pr-1">
-              {multiTopicNodes.map((n) => {
-                const nMode = multiModes[n.id] || WORK_MODE.STUDIO;
-                const nCompleted = n.status === 'COMPLETED';
-                const nBreak = nodeWorkBreakdown(n, calibration, { materiaId: materia?.id || null });
-                const nModes = nCompleted ? [WORK_MODE.RIPASSO, WORK_MODE.ESERCIZI] : [WORK_MODE.STUDIO, WORK_MODE.SINTESI, WORK_MODE.ESERCIZI];
-                const nOggiPag = intero(multiPages[n.id]);
-                const nRestano = nBreak.pagineStudioResidue;
-                const nCanClose = !nCompleted && nMode !== WORK_MODE.RIPASSO;
-                const nMissingRecall = nMode === WORK_MODE.RIPASSO && nCompleted && !multiRecall[n.id];
-                const nAnteprima =
-                  nMode === WORK_MODE.RIPASSO && nCompleted
-                    ? (() => {
-                        try {
-                          return previewReviewIntervals(n, planningExamDate(materia), {
-                            todayKey: todayDateOnlyKey(),
-                            load: reviewLoadByDate(sfideMateria, n.id)
-                          });
-                        } catch {
-                          return null;
-                        }
-                      })()
-                    : null;
-
-                return (
-                  <div
-                    key={n.id}
-                    className={`rounded-xl border p-3 space-y-2.5 bg-panel transition-colors ${
-                      nMissingRecall ? 'border-accent/50' : 'border-line'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2.5 flex-wrap">
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-semibold text-slate-100 leading-snug break-words">{n.nome}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5 ds-num">
-                          {nCompleted
-                            ? 'Completato · ripasso Spider-Sense'
-                            : nBreak.pagineStudioTarget > 0
-                            ? `${nBreak.pagineStudiate}/${nBreak.pagineStudioTarget} pag. studiate`
-                            : 'Senza pagine assegnate'}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <input
-                          type="number"
-                          min={0}
-                          max={minutes}
-                          step={1}
-                          inputMode="numeric"
-                          value={multiMinutes[n.id] ?? '0'}
-                          disabled={submitting}
-                          aria-label={`Minuti dedicati a ${n.nome}`}
-                          onChange={(e) => setMultiMinutes((prev) => ({ ...prev, [n.id]: e.target.value }))}
-                          className={`${INPUT_SM} !w-16 text-right ds-num`}
-                        />
-                        <span className="text-xs text-slate-500">min</span>
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          onClick={() => removeTopicFromMulti(n.id)}
-                          aria-label={`Rimuovi ${n.nome}`}
-                          className="ds-icon-btn !w-7 !h-7 hover:!text-primary"
-                          title={multiTopicIds.length <= 2 ? 'Torna a singolo argomento' : 'Rimuovi argomento'}
-                        >
-                          <Icon name="close" className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {nModes.map((m) => {
-                        const meta = WORK_MODE_META[m];
-                        const active = nMode === m;
-                        return (
-                          <button
-                            key={m}
-                            type="button"
-                            disabled={submitting}
-                            onClick={() => setMultiModes((prev) => ({ ...prev, [n.id]: m }))}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                              active ? `${meta.border} ${meta.bg} ${meta.color}` : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                            }`}
-                          >
-                            <Icon name={meta.icon} className="w-3 h-3" />
-                            {meta.label}
-                          </button>
-                        );
-                      })}
-                      {nCanClose && (
-                        <button
-                          type="button"
-                          disabled={submitting}
-                          aria-pressed={!!multiComplete[n.id]}
-                          onClick={() => setMultiComplete((prev) => ({ ...prev, [n.id]: !prev[n.id] }))}
-                          className={`ml-auto inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                            multiComplete[n.id]
-                              ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300'
-                              : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <Icon name="check" className="w-3 h-3" />
-                          {multiComplete[n.id] ? 'Chiude & avvia FSRS' : 'Chiudi nodo'}
-                        </button>
-                      )}
-                    </div>
-
-                    {nMode === WORK_MODE.STUDIO && (
-                      <div className="flex items-center justify-between gap-2 flex-wrap pt-0.5">
-                        <span className="text-xs text-slate-400">Pagine studiate oggi</span>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <input
-                            type="number"
-                            min={0}
-                            max={nRestano > 0 ? nRestano : undefined}
-                            step={1}
-                            inputMode="numeric"
-                            value={multiPages[n.id] ?? ''}
-                            placeholder="0"
-                            disabled={submitting || (nBreak.pagineStudioTarget > 0 && nRestano === 0)}
-                            aria-label={`Pagine studiate su ${n.nome}`}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              const pg = intero(v);
-                              setMultiPages((prev) => ({ ...prev, [n.id]: v }));
-                              if (nBreak.pagineStudioTarget > 0 && nRestano > 0 && pg >= nRestano) {
-                                setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
-                              }
-                            }}
-                            className={`${INPUT_SM} !w-16 text-right ds-num`}
-                          />
-                          {nRestano > 0 && (
-                            <>
-                              {[1, 2].filter((st) => st < nRestano).map((st) => (
-                                <button
-                                  key={st}
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() => {
-                                    const nextV = Math.min(nRestano, nOggiPag + st);
-                                    setMultiPages((prev) => ({ ...prev, [n.id]: String(nextV) }));
-                                    if (nextV >= nRestano) setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
-                                  }}
-                                  className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary ds-num"
-                                >
-                                  +{st}
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => {
-                                  setMultiPages((prev) => ({ ...prev, [n.id]: String(nRestano) }));
-                                  setMultiComplete((prev) => ({ ...prev, [n.id]: true }));
-                                }}
-                                className="rounded-md border border-secondary/40 bg-secondary/10 px-2 py-1 text-[11px] font-medium text-secondary hover:bg-secondary/20 ds-num"
-                              >
-                                Tutte ({nRestano})
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {nMode === WORK_MODE.SINTESI && (
-                      <div className="flex items-center justify-between gap-2 pt-0.5">
-                        <span className="text-xs text-slate-400">Pagine di fonte snellite</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={1}
-                          inputMode="numeric"
-                          value={multiFontePages[n.id] ?? ''}
-                          placeholder="0"
-                          disabled={submitting}
-                          aria-label={`Pagine di fonte snellite su ${n.nome}`}
-                          onChange={(e) => setMultiFontePages((prev) => ({ ...prev, [n.id]: e.target.value }))}
-                          className={`${INPUT_SM} !w-20 text-right ds-num`}
-                        />
-                      </div>
-                    )}
-
-                    {nMode === WORK_MODE.ESERCIZI && (
-                      <div className="flex items-center gap-3 flex-wrap pt-0.5">
-                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
-                          Svolti
-                          <input
-                            type="number"
-                            min={0}
-                            max={200}
-                            step={1}
-                            inputMode="numeric"
-                            value={multiExDone[n.id] ?? ''}
-                            placeholder="0"
-                            disabled={submitting}
-                            onChange={(e) => setMultiExDone((prev) => ({ ...prev, [n.id]: e.target.value }))}
-                            className={`${INPUT_SM} !w-16 text-right ds-num`}
-                          />
-                        </label>
-                        <label className="flex items-center gap-1.5 text-xs text-slate-400">
-                          Corretti
-                          <input
-                            type="number"
-                            min={0}
-                            max={intero(multiExDone[n.id]) || 200}
-                            step={1}
-                            inputMode="numeric"
-                            value={multiExOk[n.id] ?? ''}
-                            placeholder="0"
-                            disabled={submitting || intero(multiExDone[n.id]) === 0}
-                            onChange={(e) => setMultiExOk((prev) => ({ ...prev, [n.id]: e.target.value }))}
-                            className={`${INPUT_SM} !w-16 text-right ds-num`}
-                          />
-                        </label>
-                      </div>
-                    )}
-
-                    {nMode === WORK_MODE.RIPASSO && nCompleted && (
-                      <div className="space-y-1.5 pt-0.5">
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5" role="radiogroup" aria-label={`Quanto ricordavi di ${n.nome}`}>
-                          {RECALL_ORDER.map((r) => {
-                            const meta = REVIEW_RATING_META[r];
-                            const attivo = multiRecall[n.id] === r;
-                            return (
-                              <button
-                                key={r}
-                                type="button"
-                                role="radio"
-                                aria-checked={attivo}
-                                disabled={submitting}
-                                onClick={() => setMultiRecall((prev) => ({ ...prev, [n.id]: r }))}
-                                className={`rounded-lg border px-2 py-1.5 text-left transition-colors disabled:opacity-40 ${
-                                  attivo ? `${meta.border} bg-white/[0.06]` : 'border-line bg-surface hover:border-line-strong'
-                                }`}
-                              >
-                                <span className={`block text-[11px] font-semibold ${attivo ? meta.color : 'text-slate-200'}`}>{meta.label}</span>
-                                {nAnteprima?.[r] != null && (
-                                  <span className="block text-[10px] text-slate-500 ds-num">{giorniLabel(nAnteprima[r])}</span>
-                                )}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        {nMissingRecall && (
-                          <p className="text-[11px] text-accent">Seleziona quanto ricordavi per aggiornare lo Spider-Sense.</p>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-
-            {multiAvailableToAdd.length > 0 && (
-              <div className="space-y-2">
-                {!multiPickerOpen ? (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => setMultiPickerOpen(true)}
-                    className="ds-btn ds-btn-ghost ds-btn-sm"
-                  >
-                    <Icon name="plusCircle" className="w-3.5 h-3.5 text-secondary" />
-                    Aggiungi un altro argomento
-                  </button>
-                ) : (
-                  <div className="rounded-lg border border-line bg-panel p-2.5 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-slate-300">Scegli argomento da aggiungere</span>
-                      <button type="button" onClick={() => setMultiPickerOpen(false)} className="ds-icon-btn !w-6 !h-6">
-                        <Icon name="close" className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto af-scroll">
-                      {multiAvailableToAdd.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => addTopicToMulti(s.id)}
-                          className="rounded-full border border-line bg-surface px-2.5 py-1 text-xs text-slate-200 hover:border-secondary/60 hover:text-secondary transition-colors"
-                        >
-                          {s.nome}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          <MultiTopicDebriefSection
+            minutes={minutes}
+            submitting={submitting}
+            multiTopicNodes={multiTopicNodes}
+            multiTopicIds={multiTopicIds}
+            multiMinutes={multiMinutes}
+            setMultiMinutes={setMultiMinutes}
+            multiModes={multiModes}
+            setMultiModes={setMultiModes}
+            multiPages={multiPages}
+            setMultiPages={setMultiPages}
+            multiFontePages={multiFontePages}
+            setMultiFontePages={setMultiFontePages}
+            multiExDone={multiExDone}
+            setMultiExDone={setMultiExDone}
+            multiExOk={multiExOk}
+            setMultiExOk={setMultiExOk}
+            multiRecall={multiRecall}
+            setMultiRecall={setMultiRecall}
+            multiComplete={multiComplete}
+            setMultiComplete={setMultiComplete}
+            multiMinutesSum={multiMinutesSum}
+            rebalanceMultiMinutes={rebalanceMultiMinutes}
+            removeTopicFromMulti={removeTopicFromMulti}
+            multiAvailableToAdd={multiAvailableToAdd}
+            multiPickerOpen={multiPickerOpen}
+            setMultiPickerOpen={setMultiPickerOpen}
+            addTopicToMulti={addTopicToMulti}
+            calibration={calibration}
+            materia={materia}
+            sfideMateria={sfideMateria}
+          />
         ) : (
           modi.length > 0 && (
-          <div className="ds-well p-4 space-y-3.5">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="ds-eyebrow flex items-center gap-1.5">
-                <Icon name={WORK_MODE_META[mode]?.icon || 'flask'} className={`w-3.5 h-3.5 ${WORK_MODE_META[mode]?.color || 'text-accent'}`} />
-                Come l’hai spesa
-              </p>
-              <div className="flex items-center gap-2 flex-wrap">
-                {mode === WORK_MODE.SINTESI && haFontiAperte && (
-                  <span className="text-xs text-slate-500">{pagineLabel(src.residue)} di fonte ancora da snellire</span>
-                )}
-                {nodo && sfideMateria.length >= 2 && (
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => {
-                      const nextCandidate = sfideMateria.find((s) => s && s.id !== nodo.id);
-                      if (!nextCandidate) return;
-                      const half1 = Math.max(1, Math.floor(minutes / 2));
-                      const half2 = Math.max(0, minutes - half1);
-                      setMultiTopicIds([nodo.id, nextCandidate.id]);
-                      setMultiMinutes({ [nodo.id]: String(half1), [nextCandidate.id]: String(half2) });
-                      setMultiModes({
-                        [nodo.id]: mode,
-                        [nextCandidate.id]: nextCandidate.status === 'COMPLETED' ? WORK_MODE.RIPASSO : WORK_MODE.STUDIO
-                      });
-                      setMultiActive(true);
-                    }}
-                    className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors"
-                  >
-                    <Icon name="swap" className="w-3 h-3" />
-                    Dividi su più argomenti
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {(sintesiDichiarata || isBossSession) && materia && opzioniNodo.length > 1 && (
-              <div>
-                <p className={LABEL}>Argomento su cui hai lavorato</p>
-                <Dropdown compact value={nodoId} onChange={cambiaNodo} options={opzioniNodo} disabled={submitting} ariaLabel="Argomento su cui hai lavorato" />
-              </div>
-            )}
-
-            <div className={`ds-segmented grid w-full ${modi.length === 2 ? 'grid-cols-2' : modi.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`} role="radiogroup" aria-label="Modo di lavoro della sessione">
-              {modi.map((m) => {
-                const meta = WORK_MODE_META[m];
-                const attivo = mode === m;
-                return (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={attivo}
-                    disabled={submitting}
-                    onClick={() => setMode(m)}
-                    className="justify-center !min-h-[2.25rem] disabled:opacity-40"
-                  >
-                    <Icon name={meta.icon} className={`w-4 h-4 shrink-0 ${attivo ? meta.color : ''}`} />
-                    {meta.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {mode === WORK_MODE.SINTESI && (
-              <div className="space-y-3">
-                {!nodo ? (
-                  <p className="text-xs text-slate-500 leading-relaxed">Senza un argomento la sessione conta per la materia, ma non aggiorna le pagine di nessun nodo.</p>
-                ) : fontiAperte.length > 0 ? (
-                  <div className="space-y-2.5">
-                    {src?.inherited && src?.owner && (
-                      <p className="text-xs text-primary flex items-center gap-1.5">
-                        <Icon name="link" className="w-3.5 h-3.5 shrink-0" />
-                        <span>Fonti del capitolo (dal Boss: {src.owner.nome}) — aggiorni direttamente il Boss</span>
-                      </p>
-                    )}
-                    <p className="text-[13px] text-slate-400">Pagine snellite oggi, fonte per fonte</p>
-                    {fontiAperte.map((f) => {
-                      const meta = FONTE_TIPO_META[f.tipo] || FONTE_TIPO_META.ALTRO;
-                      const totali = Math.max(0, Math.round(Number(f.pagine) || 0));
-                      const fatte = Math.min(totali, Math.max(0, Math.round(Number(f.pagineFatte) || 0)));
-                      const restano = totali - fatte;
-                      const inputId = `${baseId}-${f.id}`;
-                      const valore = pagineFonte[f.id] ?? '';
-                      const oltre = intero(valore) > restano;
-                      return (
-                        <div key={f.id} className="flex items-center gap-3">
-                          <label htmlFor={inputId} className="min-w-0 flex-1">
-                            <span className="flex items-center gap-1.5 text-sm text-slate-200 min-w-0">
-                              <Icon name={meta.icon} className="w-3.5 h-3.5 shrink-0 text-accent" />
-                              <span className="break-words">{f.etichetta ? `${meta.short} · ${f.etichetta}` : meta.label}</span>
-                            </span>
-                            <span className={`block text-xs ds-num mt-0.5 ${oltre ? 'text-accent' : 'text-slate-500'}`}>
-                              {oltre ? `ne restano solo ${restano}: conto quelle` : `${fatte} di ${totali} già snellite`}
-                            </span>
-                          </label>
-                          <input
-                            id={inputId}
-                            type="number"
-                            min={0}
-                            max={restano}
-                            step={1}
-                            inputMode="numeric"
-                            value={valore}
-                            onChange={(e) => setPagineFonte((prev) => ({ ...prev, [f.id]: e.target.value }))}
-                            placeholder={fontiAperte.length === 1 && suggerite ? `~${Math.min(suggerite, restano)}` : '0'}
-                            disabled={submitting}
-                            className={`${INPUT_SM} !w-24 shrink-0 text-right ds-num`}
-                            aria-label={`Pagine snellite oggi: ${meta.label}${f.etichetta ? ` ${f.etichetta}` : ''}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    {src && src.totali > 0
-                      ? 'Le fonti di questo argomento sono già tutte snellite.'
-                      : 'Questo argomento non ha fonti: aggiungile nel Web-Matrix (Forgia degli Appunti) per tenere il conto delle pagine snellite.'}
-                  </p>
-                )}
-
-                {nodo && (
-                  <div className="flex items-center gap-3">
-                    <label htmlFor={appuntiId} className="min-w-0 flex-1 text-sm text-slate-200">
-                      Pagine tue prodotte
-                      <span className="block text-xs text-slate-500 mt-0.5">i tuoi appunti definitivi</span>
-                    </label>
-                    <input
-                      id={appuntiId}
-                      type="number"
-                      min={0}
-                      step={1}
-                      inputMode="numeric"
-                      value={pagineAppunti}
-                      onChange={(e) => setPagineAppunti(e.target.value)}
-                      placeholder="0"
-                      disabled={submitting}
-                      className={`${INPUT_SM} !w-24 shrink-0 text-right ds-num`}
-                    />
-                  </div>
-                )}
-
-                {nodo && (
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Facoltativi: lasciandoli vuoti si registra solo il tempo. Le pagine vanno dritte sul nodo e sono i numeri con cui K.A.R.E.N. impara il tuo
-                    ritmo di sintesi.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {mode === WORK_MODE.STUDIO &&
-              (isBossSession ? (
-                <div className="space-y-3">
-                  <div className="space-y-1">
-                    <p className="text-[13px] font-medium text-slate-200 flex items-center gap-1.5">
-                      <Icon name="layers" className="w-3.5 h-3.5 text-secondary shrink-0" />
-                      Ripartisci sui sotto-argomenti del capitolo
-                    </p>
-                    <p className="text-xs text-slate-500 leading-relaxed">
-                      Indica quante pagine hai studiato (o segna su quali hai lavorato): i {minutes} min vengono ripartiti in proporzione sui sotto-argomenti invece di restare sul Boss.
-                    </p>
-                  </div>
-                  <div className="space-y-2 max-h-56 overflow-y-auto af-scroll pr-1">
-                    {figliBossAperti.map((child) => {
-                      const bChild = nodeWorkBreakdown(child, calibration, { materiaId: materia?.id || null });
-                      const tot = bChild.pagineStudioTarget;
-                      const fatte = bChild.pagineStudiate;
-                      const restano = bChild.pagineStudioResidue;
-                      const val = bossChildPages[child.id] ?? '';
-                      const oggiPag = intero(val);
-                      const worked = !!bossChildWorked[child.id] || oggiPag > 0;
-                      const canMarkDone = tot > 0 ? fatte + oggiPag >= tot : worked;
-                      const doneChecked = !!bossChildComplete[child.id];
-                      return (
-                        <div key={child.id} className="rounded-lg border border-line bg-panel px-3 py-2 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <p className="text-xs font-medium text-slate-200 truncate">{child.nome}</p>
-                              <p className="text-[11px] text-slate-500 ds-num">
-                                {tot > 0 ? `${fatte}/${tot} pag. studiate` : 'Senza pagine assegnate'}
-                              </p>
-                            </div>
-                            {tot > 0 ? (
-                              <div className="flex items-center gap-1.5 shrink-0">
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={restano || undefined}
-                                  step={1}
-                                  inputMode="numeric"
-                                  value={val}
-                                  disabled={submitting || restano === 0}
-                                  placeholder="0"
-                                  aria-label={`Pagine studiate su ${child.nome}`}
-                                  onChange={(e) => {
-                                    const v = e.target.value;
-                                    const pag = intero(v);
-                                    setBossChildPages((prev) => ({ ...prev, [child.id]: v }));
-                                    if (pag === 0) {
-                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: false }));
-                                    } else if (tot > 0 && fatte + pag >= tot) {
-                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
-                                    }
-                                  }}
-                                  className={`${INPUT_SM} !w-16 text-right ds-num`}
-                                />
-                                {restano > 0 && (
-                                  <button
-                                    type="button"
-                                    disabled={submitting}
-                                    onClick={() => {
-                                      setBossChildPages((prev) => ({ ...prev, [child.id]: String(restano) }));
-                                      setBossChildComplete((prev) => ({ ...prev, [child.id]: true }));
-                                    }}
-                                    className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors"
-                                  >
-                                    Tutte
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                aria-pressed={worked}
-                                onClick={() => {
-                                  setBossChildWorked((prev) => {
-                                    const next = !prev[child.id];
-                                    if (!next) setBossChildComplete((cPrev) => ({ ...cPrev, [child.id]: false }));
-                                    return { ...prev, [child.id]: next };
-                                  });
-                                }}
-                                className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors shrink-0 ${
-                                  worked
-                                    ? 'border-secondary/60 bg-secondary/15 text-secondary font-semibold'
-                                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                                }`}
-                              >
-                                {worked ? 'Lavorato' : 'Ci ho lavorato'}
-                              </button>
-                            )}
-                          </div>
-                          {canMarkDone && (() => {
-                            const todayKey = todayDateOnlyKey();
-                            const childSched = computeInitialReview(planningExamDate(materia), {
-                              sfida: child,
-                              todayKey
-                            });
-                            const childDays = Math.max(1, daysBetweenDateKeys(todayKey, childSched.nextReviewDate) ?? 1);
-                            return (
-                              <div className="flex justify-end">
-                                <button
-                                  type="button"
-                                  disabled={submitting}
-                                  aria-pressed={doneChecked}
-                                  onClick={() => setBossChildComplete((prev) => ({ ...prev, [child.id]: !prev[child.id] }))}
-                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors ${
-                                    doneChecked
-                                      ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-300 font-semibold'
-                                      : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                                  }`}
-                                >
-                                  <Icon name="check" className="w-3 h-3" />
-                                  {doneChecked
-                                    ? `Verrà chiuso · 1° ripasso ${childDays <= 1 ? 'domani' : `fra ${childDays} gg`}`
-                                    : 'Chiudi · avvia ripassi'}
-                                </button>
-                              </div>
-                            );
-                          })()}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {bossAllocPreview.length > 0 && (
-                    <div className="rounded-lg border border-secondary/30 bg-secondary/[0.06] px-3 py-2 text-[11px] text-slate-300 ds-num">
-                      <span className="font-semibold text-secondary">Ripartizione automatica: </span>
-                      {bossAllocPreview
-                        .map((a) => {
-                          const c = figliBossAperti.find((x) => x.id === a.sfidaId);
-                          return `${c?.nome || a.sfidaId} ${a.minutes}′${a.pagineStudiate > 0 ? ` (+${a.pagineStudiate} pag.)` : ''}`;
-                        })
-                        .join(' · ')}
-                    </div>
-                  )}
-                </div>
-              ) : nodo && nodoBreakdown && nodoBreakdown.pagineStudioTarget > 0 ? (
-                <div className="space-y-2.5">
-                  {(() => {
-                    const tot = nodoBreakdown.pagineStudioTarget;
-                    const fatte = nodoBreakdown.pagineStudiate;
-                    const restano = nodoBreakdown.pagineStudioResidue;
-                    const oggi = intero(pagineStudiateOggi);
-                    const coperteTutte = restano === 0 || oggi >= restano;
-                    const quickSteps = [1, 2, 5].filter((n) => n < restano);
-                    return (
-                      <>
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <label htmlFor={`${baseId}-studio-pagine`} className="text-[13px] font-medium text-slate-200">
-                            Pagine di teoria studiate oggi
-                          </label>
-                          <span className="text-xs text-slate-400 ds-num">
-                            {fatte}/{tot} pag. · {restano > 0 ? `ne restano ${restano}` : 'tutte coperte'}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <input
-                            id={`${baseId}-studio-pagine`}
-                            type="number"
-                            min={0}
-                            max={restano || undefined}
-                            step={1}
-                            inputMode="numeric"
-                            value={pagineStudiateOggi}
-                            onChange={(e) => {
-                              const v = e.target.value;
-                              setPagineStudiateOggi(v);
-                              if (mostraTermina && restano > 0 && intero(v) >= restano && !autoCompletedOnceRef.current) {
-                                autoCompletedOnceRef.current = true;
-                                setCompletaNodo(true);
-                              }
-                            }}
-                            placeholder={suggeriteStudio && restano > 0 ? `~${Math.min(suggeriteStudio, restano)}` : '0'}
-                            disabled={submitting || restano === 0}
-                            className={`${INPUT_SM} !w-24 text-right ds-num`}
-                          />
-                          {restano > 0 && (
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              {quickSteps.map((step) => (
-                                <button
-                                  key={step}
-                                  type="button"
-                                  disabled={submitting}
-                                  onClick={() => {
-                                    const nextVal = Math.min(restano, oggi + step);
-                                    setPagineStudiateOggi(String(nextVal));
-                                    if (mostraTermina && nextVal >= restano && !autoCompletedOnceRef.current) {
-                                      autoCompletedOnceRef.current = true;
-                                      setCompletaNodo(true);
-                                    }
-                                  }}
-                                  className="rounded-md border border-line bg-surface px-2 py-1 text-xs text-slate-300 hover:border-secondary/60 hover:text-secondary transition-colors ds-num"
-                                >
-                                  +{step}
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => {
-                                  setPagineStudiateOggi(String(restano));
-                                  if (mostraTermina) {
-                                    autoCompletedOnceRef.current = true;
-                                    setCompletaNodo(true);
-                                  }
-                                }}
-                                className="rounded-md border border-secondary/40 bg-secondary/10 px-2.5 py-1 text-xs font-medium text-secondary hover:bg-secondary/20 transition-colors ds-num"
-                              >
-                                Tutte ({restano})
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                        {coperteTutte ? (
-                          <div className="text-xs text-emerald-300 leading-relaxed rounded-lg border border-emerald-400/25 bg-emerald-500/[0.06] px-2.5 py-2 flex items-center justify-between gap-2.5 flex-wrap">
-                            <span className="min-w-0 flex-1">
-                              Tutte le pagine coperte: anche se ci hai messo meno del tempo stimato, puoi chiudere l’argomento e avviare Spider-Sense.
-                            </span>
-                            {mostraTermina && !completaNodo && (
-                              <button
-                                type="button"
-                                disabled={submitting}
-                                onClick={() => setCompletaNodo(true)}
-                                className="rounded-md border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 transition-colors shrink-0"
-                              >
-                                Segna completato
-                              </button>
-                            )}
-                          </div>
-                        ) : (
-                          <p className="text-xs text-slate-500 leading-relaxed">
-                            Facoltativo: scala le ore residue in base alle pagine davvero studiate e insegna a K.A.R.E.N. la tua velocità reale.
-                          </p>
-                        )}
-                      </>
-                    );
-                  })()}
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500 leading-relaxed">{WORK_MODE_META.STUDIO.hint}</p>
-              ))}
-
-            {mode === WORK_MODE.RIPASSO &&
-              (chiediRicordo ? (
-                <div className="space-y-2">
-                  <p className="text-[13px] text-slate-300">Quanto ricordavi, prima di riaprire gli appunti?</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="radiogroup" aria-label="Quanto ricordavi">
-                    {RECALL_ORDER.map((r) => {
-                      const meta = REVIEW_RATING_META[r];
-                      const attivo = recall === r;
-                      return (
-                        <button
-                          key={r}
-                          type="button"
-                          role="radio"
-                          aria-checked={attivo}
-                          disabled={submitting}
-                          onClick={() => setRecall(r)}
-                          title={meta.hint}
-                          className={`rounded-lg border px-2.5 py-2 text-left transition-colors disabled:opacity-40 ${
-                            attivo ? `${meta.border} bg-white/[0.05]` : 'border-line bg-surface hover:border-line-strong'
-                          }`}
-                        >
-                          <span className={`block text-sm font-semibold ${attivo ? meta.color : 'text-slate-200'}`}>{meta.label}</span>
-                          {anteprima?.[r] != null && <span className="block text-[11px] text-slate-500 mt-0.5 ds-num">ripasso {giorniLabel(anteprima[r])}</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    Sii onesto: è il voto con cui lo Spider-Sense decide quando ripresentarti l’argomento. «Non ricordavo» non toglie niente, lo rimette solo
-                    vicino.
-                  </p>
-                </div>
-              ) : (
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Ripasso libero sulla materia: si registra il tempo. Per aggiornare la memoria di un argomento, avvia il ripasso dal suo nodo o dai ripassi di oggi.
-                </p>
-              ))}
-
-            {mode === WORK_MODE.ESERCIZI && (
-              <div className="space-y-2.5">
-                <div className="grid grid-cols-2 gap-3">
-                  <label className="block">
-                    <span className="block text-[13px] text-slate-300 mb-1">Esercizi svolti</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={200}
-                      step={1}
-                      inputMode="numeric"
-                      value={eserciziFatti}
-                      onChange={(e) => setEserciziFatti(e.target.value)}
-                      placeholder="0"
-                      disabled={submitting}
-                      className={`${INPUT_SM} text-right ds-num`}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block text-[13px] text-slate-300 mb-1">di cui corretti</span>
-                    <input
-                      type="number"
-                      min={0}
-                      max={intero(eserciziFatti) || 200}
-                      step={1}
-                      inputMode="numeric"
-                      value={eserciziCorretti}
-                      onChange={(e) => setEserciziCorretti(e.target.value)}
-                      placeholder="0"
-                      disabled={submitting || intero(eserciziFatti) === 0}
-                      className={`${INPUT_SM} text-right ds-num`}
-                    />
-                  </label>
-                </div>
-                <p className="text-xs text-slate-500 leading-relaxed">
-                  Facoltativi, ma sono il dato con cui si misura la tua pratica per lo scritto: corretti vuol dire senza guardare la soluzione.
-                </p>
-                {intero(eserciziFatti) > intero(eserciziCorretti) && (
-                  <div className="pt-1 space-y-1.5">
-                    <p className="text-xs text-slate-400">Dove hai perso punti? (facoltativo)</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ERROR_TAG_LIST.map((tag) => {
-                        const active = errorTags.includes(tag.id);
-                        return (
-                          <button
-                            key={tag.id}
-                            type="button"
-                            aria-pressed={active}
-                            disabled={submitting}
-                            title={tag.tip}
-                            onClick={() => toggleErrorTag(tag.id)}
-                            className={`rounded-full border px-2.5 py-1 text-xs transition-colors disabled:opacity-40 ${
-                              active
-                                ? 'border-accent/60 bg-accent/15 text-accent font-semibold'
-                                : 'border-line bg-surface text-slate-400 hover:border-line-strong hover:text-slate-200'
-                            }`}
-                          >
-                            {tag.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-        )
+            <DebriefModeSection
+              modi={modi}
+              mode={mode}
+              setMode={setMode}
+              submitting={submitting}
+              materia={materia}
+              nodo={nodo}
+              sfideMateria={sfideMateria}
+              haFontiAperte={haFontiAperte}
+              src={src}
+              fontiAperte={fontiAperte}
+              sintesiDichiarata={sintesiDichiarata}
+              isBossSession={isBossSession}
+              opzioniNodo={opzioniNodo}
+              nodoId={nodoId}
+              cambiaNodo={cambiaNodo}
+              baseId={baseId}
+              appuntiId={appuntiId}
+              pagineFonte={pagineFonte}
+              setPagineFonte={setPagineFonte}
+              pagineAppunti={pagineAppunti}
+              setPagineAppunti={setPagineAppunti}
+              suggerite={suggerite}
+              suggeriteStudio={suggeriteStudio}
+              minutes={minutes}
+              figliBossAperti={figliBossAperti}
+              calibration={calibration}
+              bossChildPages={bossChildPages}
+              setBossChildPages={setBossChildPages}
+              bossChildWorked={bossChildWorked}
+              setBossChildWorked={setBossChildWorked}
+              bossChildComplete={bossChildComplete}
+              setBossChildComplete={setBossChildComplete}
+              bossAllocPreview={bossAllocPreview}
+              nodoBreakdown={nodoBreakdown}
+              pagineStudiateOggi={pagineStudiateOggi}
+              setPagineStudiateOggi={setPagineStudiateOggi}
+              mostraTermina={mostraTermina}
+              completaNodo={completaNodo}
+              setCompletaNodo={setCompletaNodo}
+              autoCompletedOnceRef={autoCompletedOnceRef}
+              chiediRicordo={chiediRicordo}
+              recall={recall}
+              setRecall={setRecall}
+              anteprima={anteprima}
+              eserciziFatti={eserciziFatti}
+              setEserciziFatti={setEserciziFatti}
+              eserciziCorretti={eserciziCorretti}
+              setEserciziCorretti={setEserciziCorretti}
+              errorTags={errorTags}
+              toggleErrorTag={toggleErrorTag}
+              onEnableMultiTopic={enableMultiTopic}
+            />
+          )
         )}
 
         {nodo && (
@@ -1497,80 +765,18 @@ export default function DebriefModal({
           </button>
         )}
 
-        <div>
-          <p className="text-xs font-medium text-slate-400 mb-2">Stato mentale a fine sessione (opzionale · sync Vitruvian)</p>
-          <div className="flex flex-wrap gap-1.5 mb-3">
-            {[
-              { id: 'lucido', label: 'Lucido' },
-              { id: 'stanco', label: 'Stanco' },
-              { id: 'rimuginio', label: 'Rimuginio' },
-              { id: 'sovraccarico', label: 'Sovraccarico' }
-            ].map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => setMentalState((prev) => (prev === s.id ? null : s.id))}
-                className={`rounded-full border px-3 py-1 text-xs transition-colors ${
-                  mentalState === s.id
-                    ? 'border-secondary/60 bg-secondary/15 text-secondary font-medium'
-                    : 'border-line bg-surface text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {s.label}
-              </button>
-            ))}
-          </div>
-          {Array.isArray(parkedThoughts) && parkedThoughts.length > 0 && (
-            <div className="mb-3 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2">
-              <span className="text-amber-200">
-                Hai {parkedThoughts.length} {parkedThoughts.length === 1 ? 'pensiero parcheggiato' : 'pensieri parcheggiati'}.
-              </span>
-              {onReleaseThoughts && (
-                <button
-                  type="button"
-                  onClick={() => onReleaseThoughts(parkedThoughts.map((t) => t.id))}
-                  className="rounded-lg border border-emerald-400/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300 hover:bg-emerald-500/20"
-                >
-                  Lascia andare tutti
-                </button>
-              )}
-            </div>
-          )}
-          <p className="text-sm font-semibold text-slate-100 mb-1">Com’è andata la concentrazione?</p>
-          <p className="text-xs text-slate-500 mb-2.5">
-            {isMultiTopicSession && multiMissingRecallIds.length > 0
-              ? `Prima indica quanto ricordavi su ${multiMissingRecallIds.length === 1 ? '1 argomento' : `${multiMissingRecallIds.length} argomenti`} in ripasso.`
-              : chiediRicordo && !recall
-              ? 'Prima dimmi quanto ricordavi, qui sopra.'
-              : 'Non cambia gli XP: è un dato per te e per K.A.R.E.N.'}
-          </p>
-          <div className="grid grid-cols-1 gap-2">
-            {RATING_ORDER.map((quality, idx) => {
-              const meta = FOCUS_QUALITY_META[quality];
-              const tone = RATING_TONE[quality];
-              return (
-                <button
-                  key={quality}
-                  type="button"
-                  disabled={bloccato}
-                  onClick={() => handlePick(quality)}
-                  style={{ animationDelay: `${idx * 50}ms` }}
-                  className="af-debrief-card group w-full flex items-center gap-3.5 rounded-xl border border-line bg-panel-2 px-4 py-3 text-left transition-colors hover:border-line-strong hover:bg-panel-3 disabled:opacity-40 disabled:pointer-events-none"
-                >
-                  <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${tone.tile}`}>
-                    <Icon name={meta.icon} className="w-5 h-5" />
-                  </span>
-                  <span className="flex-1 min-w-0">
-                    <span className="block text-sm font-semibold text-slate-100">{meta.label}</span>
-                    <span className="block text-xs text-slate-400 mt-0.5">{meta.hint}</span>
-                  </span>
-                  <span className={`${tone.badge} shrink-0`}>{meta.badge}</span>
-                  <span className="hidden sm:inline-flex ds-kbd shrink-0">{idx + 1}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <DebriefRatingSection
+          mentalState={mentalState}
+          setMentalState={setMentalState}
+          parkedThoughts={parkedThoughts}
+          onReleaseThoughts={onReleaseThoughts}
+          isMultiTopicSession={isMultiTopicSession}
+          multiMissingRecallIds={multiMissingRecallIds}
+          chiediRicordo={chiediRicordo}
+          recall={recall}
+          bloccato={bloccato}
+          onPick={handlePick}
+        />
       </div>
     </Modal>
   );

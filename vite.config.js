@@ -57,6 +57,9 @@ export default defineConfig({
             if (normalized.includes('/node_modules/@supabase/')) {
               return 'vendor-supabase';
             }
+            if (normalized.includes('/node_modules/katex/')) {
+              return 'vendor-katex';
+            }
           }
           if (
             normalized.includes('/src/utils/studyPlanner.js') ||
