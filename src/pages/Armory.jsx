@@ -13,6 +13,14 @@ import { SKILL_DEFS, SKILL_PATH, SKILL_PATH_META, SKILL_TIER_ORDER, canUnlockSki
 import { CARD, CARD_NOPAD, BTN_SECONDARY, BTN_AMBER, BTN_GHOST, INPUT, LABEL, BADGE } from '../utils/designSystem.js';
 import { formatInt } from '../utils/format.js';
 import { INTENT, useIntent } from '../utils/uiIntents.js';
+import { SUITS } from '../data/defaultSchema.js';
+
+const SUIT_OPTIONS = [
+  { id: SUITS.CLASSIC, label: 'Dark Obsidian', swatch: 'bg-[#0b0d14] border-secondary/60' },
+  { id: SUITS.PAPER, label: 'Paper Lab', swatch: 'bg-[#f5f7fa] border-slate-400' },
+  { id: SUITS.SYMBIOTE, label: 'Symbiote', swatch: 'bg-[#09090b] border-slate-200/70' },
+  { id: SUITS.Y2099, label: '2099', swatch: 'bg-[#0d1022] border-primary/70' }
+];
 
 // =====================================================================
 // Suit Lab & Trophies — dove l'XP guadagnato studiando diventa qualcosa:
@@ -318,9 +326,39 @@ export default function Armory() {
       <PageHeader
         eyebrow="Ricompense e progressi"
         icon="flask"
-        title="Suit Lab & Trophies"
-        subtitle="L'XP che guadagni studiando diventa ricompense vere, abilità permanenti e trofei."
+        title="Traguardi & Suit"
+        subtitle="Livello, trofei, ricompense personali e temi visivi: solo progressione positiva senza penalità."
       />
+
+      {/* V60 — Switch rapido tra i 4 temi Suit senza blocchi punitivi */}
+      <div className={`${CARD} !py-3 !px-4 flex flex-wrap items-center justify-between gap-3`}>
+        <div className="flex items-center gap-2">
+          <Icon name="sun" className="w-4 h-4 text-secondary shrink-0" />
+          <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">Temi Suit</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" role="radiogroup" aria-label="Tema Suit attivo">
+          {SUIT_OPTIONS.map((opt) => {
+            const active = (state.settings?.suit || SUITS.CLASSIC) === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => actions.updateSettings({ suit: opt.id })}
+                className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
+                  active
+                    ? 'border-secondary bg-secondary/15 text-white'
+                    : 'border-line bg-surface text-slate-400 hover:border-line-strong hover:text-slate-200'
+                }`}
+              >
+                <span className={`w-3 h-3 rounded-full border ${opt.swatch}`} aria-hidden="true" />
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       <div className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <SummaryTile

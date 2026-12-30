@@ -9,7 +9,6 @@ import PillarSubNav from './components/PillarSubNav.jsx';
 import CyberToastStack from './components/CyberToast.jsx';
 import PageErrorBoundary from './components/PageErrorBoundary.jsx';
 import BootScreen from './components/BootScreen.jsx';
-import MaxCarnageBanner from './components/MaxCarnageBanner.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
 import { useFocusTimerContext } from './context/ArachnoForgeContext.jsx';
 import { formatClock } from './utils/dateUtils.js';
@@ -281,20 +280,15 @@ function Shell() {
       {/* V36.0 — la grana esiste solo quando gli effetti pesanti sono
           attivi: è un <div> fisso a schermo intero con una texture SVG,
           ripagato in fluidità appena lo si toglie. */}
-      {/* V27.0 — Pillar 3: vignette simbionte a schermo intero, sopra ogni
-          pagina ma sotto toast/modali — Feedback Sensoriale Completo. */}
-      {derived.isMaxCarnageActive && <div className="af-carnage-overlay" />}
+      {/* V60 — Shell pulita senza banner/overlay punitivi */}
       <Sidebar currentPage={currentPage} navigate={navigate} />
       <main
         ref={mainScrollRef}
         tabIndex={-1}
-        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport af-stage-container pt-4 lg:pt-8 transition-shadow duration-500 relative outline-none ${
-          derived.fatigued ? 'af-fatigued' : ''
-        }`}
+        className="flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport af-stage-container pt-4 lg:pt-8 transition-shadow duration-500 relative outline-none"
       >
         <div className="max-w-[1280px] mx-auto pt-14 lg:pt-0">
           <KarenTrophyBridge />
-          <MaxCarnageBanner />
           <PillarSubNav currentPage={currentPage} navigate={navigate} badges={subNavBadges} />
           <PageErrorBoundary key={currentPage} onRecover={() => navigate(ROUTES.MISSION_CONTROL)}>
             <Suspense fallback={<PageLoadingFallback />}>

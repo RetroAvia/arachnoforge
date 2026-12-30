@@ -1,18 +1,18 @@
-# ArachnoForge V55 — Architettura della Codebase
+# ArachnoForge V60 "Next" — Architettura della Codebase
 
-> **Cos'è**: Mappa architetturale di ArachnoForge (struttura cartelle, DAG dei motori puri e invarianti chiave). Vedi `docs/V55-CHANGELOG.md` per l'ultimo upgrade di contrasto Paper Lab, accessibilità overlay/tab, code-splitting modali, analytics S/T/E/R e orizzonti Route.
+> **Cos'è**: Mappa architetturale di ArachnoForge V60 (struttura cartelle, DAG dei motori puri, schema `17.0.0`, 4+1 Pilastri e invarianti chiave). Vedi `docs/V60-CHANGELOG.md` e `docs/V60-MASTER-ROADMAP.md` per i dettagli completi della release V60.
 
 ## 1. Struttura delle Cartelle (`src/` & `supabase/`)
 
 | Cartella | Responsabilità |
 |---|---|
-| `src/data/` | Schema dati e migrazioni (`defaultSchema.js`, schema `16.0.0`), piano Vanvitelli (`vanvitelliCourseMap.js`), Skill Tree passivo (`techTree.js`), Trofei (`trophies.js`), Tecniche (`studyTechniques.js`). |
-| `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` (`materieHandlers.js`, `sfideHandlers.js`, `campusHandlers.js`, `focusHandlers.js`, `profileHandlers.js`), oltre a `v45Handlers.js`, `v46Handlers.js` e `v47Handlers.js`. |
-| `src/context/` | Stato globale, sync Cloud/Guest/Sandbox (`useCloudSync.js`), `ArachnoForgeContext.jsx` + `TimerProvider` isolato, azioni stabili (`useArachnoActions.js`), derivati modulari (`useArachnoDerived.js`), autenticazione (`AuthContext.jsx`) e telemetria K.A.R.E.N. (`KarenBrainContext.jsx`). |
-| `src/styles/` | Design tokens, componenti `@layer components`, utility `.af-*` e tema chiaro `paper-theme.css` importati da `src/index.css`. |
-| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, esportazione pre-esame `examSheetExport.js`, planner globale ALAP/EDF `studyPlanner.js`, analytics & orizzonti Route `starLogAnalytics.js`, Google Calendar `googleCalendar.js`, scanner KaTeX `mathTokenizer.js`, Dossier & Patch `dossierPatch.js`). |
-| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx`, `Modal.jsx` con scroll lock, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx` con caricamento pigro KaTeX, `CommandPalette.jsx` + `CommandPaletteDialog.jsx` lazy, `DebriefModal.jsx`, `ManualSessionModal.jsx`, `mission/FocusZenOverlay.jsx`, `mission/MissionHeroCards.jsx`, `mission/DailyPatrolCard.jsx`, `mission/DailyProtocolsCard.jsx`, `mission/CalendarAgendaStrip.jsx`). |
-| `src/pages/` | Pagine dell'app e sottomoduli coesi (`MissionControl.jsx`, `QuadrantHub.jsx` + `pages/quadrant-hub/`, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx` + `pages/core-config/` con `GoogleCalendarSection.jsx`). |
+| `src/data/` | Schema dati e migrazioni (`defaultSchema.js`, schema `17.0.0` con `microSteps`, `exerciseTypes`, `nextStepHint`, `resourceRef`, `eveningShutdown`), piano Vanvitelli (`vanvitelliCourseMap.js`), Skill Tree passivo (`techTree.js`), Trofei (`trophies.js`), Tecniche (`studyTechniques.js`). |
+| `src/state/` | Dispatcher puro (`reducer.js`), helper condivisi (`reducerShared.js`) e handler modulari in `handlers/` oltre a `v45Handlers.js`, `v46Handlers.js`, `v47Handlers.js` e **`v60Handlers.js`**. |
+| `src/context/` | Stato globale, sync Cloud/Guest/Sandbox (`useCloudSync.js`), `ArachnoForgeContext.jsx` + `TimerProvider` isolato, azioni stabili (`useArachnoActions.js`), compositore `useArachnoDerived.js` + hook dedicati in **`derived/`** (`useCalendarDerived.js`, `usePlannerDerived.js`, `useProgressionDerived.js`), `AuthContext.jsx` e `KarenBrainContext.jsx`. |
+| `src/styles/` | Design System *Aerospace Instrument* (`tokens.css`, `components.css`, `utilities.css`, `paper-theme.css`) con `@container stage` per iPad Split View. |
+| `src/utils/` | Motori puri senza React e senza side-effect (FSRS `spiderSense.js`, calibrazione `calibration.js`, bilancio S/T/E `sintesiEngine.js`, grafo nodi `nodeGraph.js`, quaderno errori `errorNotebook.js`, planner globale ALAP/EDF `studyPlanner.js`, Google Calendar `googleCalendar.js`, **`antiProcrastination.js`**, **`exerciseGym.js`**, **`karenDecomposer.js`**, **`dependencyGraph.js`**). |
+| `src/components/` | Componenti riutilizzabili di shell e modali (`Sidebar.jsx` 4+1 pilastri + bottom nav, `PillarSubNav.jsx`, `Modal.jsx`, `Drawer.jsx`, `Dropdown.jsx`, `MathText.jsx`, `CommandPalette.jsx`, `DebriefModal.jsx`, `mission/FocusZenOverlay.jsx` Modalità Tunnel, **`graphs/DependencyGraph.jsx`**, **`planner/WhatIfLiveBar.jsx`**). |
+| `src/pages/` | Pagine dell'app e sottomoduli coesi (`MissionControl.jsx` + **`pages/today/`**, `QuadrantHub.jsx` + `pages/quadrant-hub/` incl. **`NodeResourcePointer.jsx`** e **`ExerciseGymPanel.jsx`**, `SessionPlan.jsx`, `Campus.jsx`, `BossFight.jsx`, `StarLog.jsx`, `Armory.jsx`, `MultiverseSimulator.jsx`, `CoreConfig.jsx`). |
 | `src/services/` | Client AI & Cloud (`karenEngine/useSuitTelemetry.js`, `geminiByokClient.js`, `googleCalendarClient.js`). |
 | `supabase/functions/` | Edge Functions Deno (`karen-oracle/` modulata in `_shared.ts`, `_briefing.ts`, `_quiz_oral.ts`, `_weekly.ts` + barrel `_logic.ts`, e `google-calendar-bridge/` con `_logic.ts` + `_logic.test.ts` isolati). |
 | `supabase/migrations/` | Migrazioni SQL idempotenti in ordine cronologico (`20260101000001_...` – `20260101000009_...`). |

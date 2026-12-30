@@ -1179,8 +1179,8 @@ export default function Campus() {
       <PageHeader
         eyebrow="Semestre e orario"
         icon="calendar"
-        title="Empire State University"
-        subtitle="A lezione, Karen sa cosa hai seguito oggi e ti ricorda di trasformarlo in appunti finché è fresco. In sessione comandano le date d'esame."
+        title="Lezioni & Appelli"
+        subtitle="A lezione K.A.R.E.N. segue ciò che hai seguito oggi per fissare gli appunti; in sessione guidano le date d’esame."
         actions={
           puoAggiungereLezione ? (
             <button type="button" onClick={() => apriNuovaLezione(isoWeekday(snap.oggi) <= 5 ? isoWeekday(snap.oggi) : 1)} className={BTN_SECONDARY}>

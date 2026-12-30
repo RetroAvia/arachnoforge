@@ -37,7 +37,7 @@
 
 ## 3. Roadmap Operativa — 6 Milestone
 
-### Milestone 1 — Foundation: Design System "Aerospace Instrument" & Shell 4+1 *(IN CORSO)*
+### Milestone 1 — Foundation: Design System "Aerospace Instrument" & Shell 4+1 *(COMPLETATA — `47684a2`)*
 - **Obiettivo**: dare subito maturità estetica, contrasto nativo e navigazione ultra-chiara senza rompere alcuna feature o test esistente.
 - **File target**:
   - `index.html`, `src/styles/tokens.css`, `src/styles/components.css`, `src/styles/paper-theme.css`, `src/styles/utilities.css`
@@ -48,7 +48,7 @@
   - `src/hooks/useArachnoForgeRouter.test.js` (nuovi unit test)
 - **Criteri di verifica**: `npm run check` exit `0` (0 errori ESLint, tutti i test verdi incl. `v53.test.js` e nuovi test router, build Vite pulita), verifica token Dark Obsidian / Paper Lab / Symbiote / 2099 e safe-area Bottom Nav mobile.
 
-### Milestone 2 — Performance & State Engine
+### Milestone 2 — Performance & State Engine *(COMPLETATA — `7ea35de`)*
 - **Obiettivo**: velocizzare il runtime, eliminare re-render superflui e preparare lo schema dati V60.
 - **Interventi**:
   - Spezzare `useArachnoDerived.js` (`551` righe) in slice/selettori granulari (`useStudyPlanSlice`, `useCampusSlice`, `useAnalyticsSlice`, `useMomentumSlice`), rimuovendo `nowTick` globale in favore di tick localizzati dove realmente necessario.
@@ -62,7 +62,7 @@
     - `profile.momentum` (calcolo flessibile anti-colpa: anche 5 min salvano il ritmo)
 - **Criteri di verifica**: test migrazione `16 → 17` idempotente, `npm run check` verde, riduzione misurabile di re-render e chunk iniziale.
 
-### Milestone 3 — Nuova Home "Oggi" Anti-Procrastinazione
+### Milestone 3 — Nuova Home "Oggi" Anti-Procrastinazione *(COMPLETATA — `66b33d7`)*
 - **Obiettivo**: abbattere la frizione di avvio a zero e decomporre `MissionControl.jsx` (`1.403` righe → moduli `< 250` righe).
 - **Nuovi moduli (`src/pages/today/`)**:
   - `TodayView.jsx` (shell leggera) + `IgnitionHeroCard.jsx` (1 solo bottone gigante **Avvio 5 Minuti** + prossimo passo chirurgico).
@@ -71,7 +71,7 @@
   - `EveningShutdownModal.jsx` (**Rituale Chiusura Serale 30s**: salva in 1 riga da dove ripartire domani → alimenta automaticamente `IgnitionHeroCard`).
 - **Criteri di verifica**: flusso completo *Ignition 5m → Prosegui/Ferma senza colpa*, *Sblocca Blocco*, *Modalità Tunnel* su `390×844` e split `420px`, zero regressioni salvataggio timer/debrief.
 
-### Milestone 4 — Materie 2.0, Palestra Esercizi & K.A.R.E.N. Scompositore
+### Milestone 4 — Materie 2.0, Palestra Esercizi & K.A.R.E.N. Scompositore *(COMPLETATA — `0389b2e`)*
 - **Obiettivo**: rendere ogni materia un centro operativo pulito e decomporre `QuadrantHub.jsx` (`1.589` righe) e `NodeDetailPanel.jsx` (`1.305` righe).
 - **Nuovi moduli**:
   - `src/utils/exerciseGym.js` (motore puro + test): livelli di autonomia (`Bloccato / Con aiuto / Autonomo / Sotto tempo`), priorità tipologie esercizi per esame e **Checklist Pre-Esame 48h** unificata col Quaderno Errori.
@@ -80,7 +80,7 @@
   - Integrazione fluida della sub-tab **Simulatore Esami** (`BossFight`) con collegamento diretto alle tipologie di esercizi e agli errori della materia.
 - **Criteri di verifica**: `npm run check` + `npm run test:edge`, test puri su `exerciseGym.js`, contrasto Paper Lab perfetto su liste grandi (100+ nodi).
 
-### Milestone 5 — Piano Interattivo, What-If Live & Grafo Carriera
+### Milestone 5 — Piano Interattivo, What-If Live & Grafo Carriera *(COMPLETATA)*
 - **Obiettivo**: fondere `SessionPlan`, `Campus` e `MultiverseSimulator` in un'esperienza coerente di pianificazione visiva.
 - **Nuovi moduli**:
   - Timeline settimanale/mensile unificata (lezioni + impegni Google Calendar + blocchi studio ALAP/EDF) con controlli **What-If Live** (sposta appello o ore/giorno → ricalcolo immediato senza cambiare pagina).
@@ -89,7 +89,7 @@
     - Vista mappa capitoli della singola materia.
 - **Criteri di verifica**: `npm run check`, fluidità pan/zoom 60fps desktop + touch iPad, coerenza numerica con `studyPlanner.js` e `vanvitelliCourseMap.js`.
 
-### Milestone 6 — Analisi & Energia, Gamification Snella & Polish Finale
+### Milestone 6 — Analisi & Energia, Gamification Snella & Polish Finale *(COMPLETATA)*
 - **Obiettivo**: chiudere la trasformazione V60 rimuovendo il debito legacy residuo.
 - **Interventi**:
   - Unificazione visiva di `StarLog`, `SuitTelemetry` e `Armory` sotto il design system Aerospace Instrument.

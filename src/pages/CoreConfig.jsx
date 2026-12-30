@@ -691,10 +691,10 @@ export default function CoreConfig() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="Impostazioni"
+        eyebrow="Sistema"
         icon="chip"
-        title="Karen OS Settings"
-        subtitle="Profilo, aspetto, timer, avvisi e dati. Le modifiche si applicano subito."
+        title="Impostazioni"
+        subtitle="Profilo, temi visivi, timer, notifiche, sincronizzazioni e backup. Le modifiche si applicano subito."
         actions={<span className={BADGE.slate}>Schema v{SCHEMA_VERSION}</span>}
       />
 
