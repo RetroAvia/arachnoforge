@@ -19,6 +19,9 @@ import TacticalTimerCard from '../components/mission/TacticalTimerCard.jsx';
 import { MissionStatusStrip, MissionIdleNudges } from '../components/mission/MissionAlertsBar.jsx';
 import MissionDetailsPanels from '../components/mission/MissionDetailsPanels.jsx';
 import QuickQuestModal from '../components/mission/QuickQuestModal.jsx';
+import IgnitionHeroCard from './today/IgnitionHeroCard.jsx';
+import FrictionTriageModal from './today/FrictionTriageModal.jsx';
+import EveningShutdownModal from './today/EveningShutdownModal.jsx';
 import { lazyPage } from '../utils/lazyPage.js';
 
 const DebriefModal = lazyPage(() => import('../components/DebriefModal.jsx'));
@@ -29,7 +32,9 @@ const IntelligenceBridgeModal = lazyPage(() => import('../components/Intelligenc
 import { WORK_MODE, WORK_MODE_META, suggestedWorkMode } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
-import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
+import { resolveZeroDecisionTarget } from '../utils/antiProcrastination.js';
+import { decomposeSfidaWithKaren } from '../utils/karenDecomposer.js';
+import { haProvaScritta } from '../utils/appelli.js';
 import WebSlingChest from '../components/WebSlingChest.jsx';
 import { daysUntilDateOnly, getDateKey, todayDateOnlyKey } from '../utils/dateUtils.js';
 import { getBriefingForToday } from '../data/briefings.js';
@@ -78,6 +83,10 @@ export default function MissionControl() {
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
   const [remindersBarOpen, setRemindersBarOpen] = useState(false);
+  // V60 — Anti-procrastination modals & Ignition state
+  const [triageOpen, setTriageOpen] = useState(false);
+  const [shutdownOpen, setShutdownOpen] = useState(false);
+  const [isIgnitionSession, setIsIgnitionSession] = useState(false);
   const sensoryZeroRef = useRef(null);
   useOverlayLayer({
     open: sensoryZero,
@@ -456,6 +465,28 @@ export default function MissionControl() {
     ]
   );
   const nowTarget = sequenza.current;
+  const zeroTarget = useMemo(
+    () =>
+      resolveZeroDecisionTarget({
+        state,
+        derived,
+        sequenza,
+        defaultFullMin: effectiveFocusMinutes,
+        todayKey
+      }),
+    [state, derived, sequenza, effectiveFocusMinutes, todayKey]
+  );
+  const zeroTargetMateria = useMemo(
+    () => (zeroTarget?.materiaId ? materie.find((m) => m.id === zeroTarget.materiaId) || null : null),
+    [materie, zeroTarget?.materiaId]
+  );
+  const zeroTargetSfida = useMemo(
+    () =>
+      zeroTargetMateria && zeroTarget?.sfidaId && Array.isArray(zeroTargetMateria.sfide)
+        ? zeroTargetMateria.sfide.find((s) => s.id === zeroTarget.sfidaId) || null
+        : null,
+    [zeroTargetMateria, zeroTarget?.sfidaId]
+  );
   const lateNightGuard = useMemo(
     () => evaluateLateNightGuard({ studyWindowEnd: state.settings?.googleCalendar?.studyWindowEnd || '23:00' }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -517,8 +548,89 @@ export default function MissionControl() {
     },
     [selectedMateriaId, selectedSfidaId, timer, actions]
   );
-  const handleStartNow = useCallback(() => avviaVoce(nowTarget), [avviaVoce, nowTarget]);
-  const handleStartShort = useCallback(() => avviaVoce(nowTarget, 5), [avviaVoce, nowTarget]);
+  const handleStartNow = useCallback(() => {
+    setIsIgnitionSession(false);
+    avviaVoce(nowTarget);
+  }, [avviaVoce, nowTarget]);
+  const handleStartShort = useCallback(() => {
+    setIsIgnitionSession(true);
+    avviaVoce(nowTarget, 5);
+    setZenOpen(true);
+  }, [avviaVoce, nowTarget]);
+  const handleStartIgnition = useCallback(() => {
+    const targetVoce = zeroTarget
+      ? { materiaId: zeroTarget.materiaId, sfidaId: zeroTarget.sfidaId, intent: zeroTarget.workMode }
+      : nowTarget;
+    setIsIgnitionSession(true);
+    avviaVoce(targetVoce, 5);
+    setZenOpen(true);
+  }, [zeroTarget, nowTarget, avviaVoce]);
+  const handleStartZeroFull = useCallback(() => {
+    const targetVoce = zeroTarget
+      ? { materiaId: zeroTarget.materiaId, sfidaId: zeroTarget.sfidaId, intent: zeroTarget.workMode, minutes: zeroTarget.suggestedFullMin }
+      : nowTarget;
+    setIsIgnitionSession(false);
+    avviaVoce(targetVoce);
+  }, [zeroTarget, nowTarget, avviaVoce]);
+  const handleApplyPrescription = useCallback(
+    (prescription) => {
+      if (!prescription) return;
+      if (prescription.enableRecovery) {
+        actions.setRecoveryDay(todayDateOnlyKey());
+      }
+      const targetVoce = zeroTarget
+        ? { materiaId: zeroTarget.materiaId, sfidaId: zeroTarget.sfidaId, intent: prescription.workMode }
+        : nowTarget;
+      setIsIgnitionSession(!!prescription.isIgnition);
+      avviaVoce(targetVoce, prescription.durationMin || 5);
+      setZenOpen(true);
+    },
+    [actions, zeroTarget, nowTarget, avviaVoce]
+  );
+  const handleSaveEveningShutdown = useCallback(
+    (payload) => {
+      actions.saveEveningShutdown(payload);
+      pushToast('Rituale serale salvato: domani la Home “Oggi” riparte da qui.', 'success');
+    },
+    [actions, pushToast]
+  );
+  const handleDecomposeInTunnel = useCallback(
+    async (mat, sf) => {
+      if (!mat || !sf) return;
+      const res = await decomposeSfidaWithKaren({
+        sfida: sf,
+        materia: mat,
+        haScritto: haProvaScritta(mat)
+      });
+      actions.setSfidaMicroSteps(mat.id, sf.id, res.steps);
+      pushToast(`Micro-step salvati (${res.source === 'gemini' ? 'Gemini' : 'template STEM'}).`, 'success');
+    },
+    [actions, pushToast]
+  );
+  const handleFinishIgnition = useCallback(() => {
+    const frozen = timer.freezeRunningBlock?.() || 0;
+    const total = Math.max(5, (Number(timer.pendingFocusMinutes) || 0) + frozen);
+    actions.logIgnitionComplete({
+      minutes: total,
+      materiaId: timer.activeFocusMateriaId || timer.pendingFocusMateriaId || null,
+      sfidaId: timer.activeFocusSfidaId || timer.pendingFocusSfidaId || null,
+      workMode: timer.activeFocusIntent || 'STUDIO'
+    });
+    timer.interruptFocus?.();
+    setZenOpen(false);
+    setIsIgnitionSession(false);
+    pushToast('Avvio 5m completato: Momentum salvo senza sensi di colpa.', 'success');
+  }, [timer, actions, pushToast]);
+  const handleExtendIgnition = useCallback(() => {
+    setIsIgnitionSession(false);
+    timer.startFocus(
+      timer.activeFocusMateriaId || timer.pendingFocusMateriaId || null,
+      timer.activeFocusSfidaId || timer.pendingFocusSfidaId || null,
+      false,
+      timer.activeFocusIntent || timer.pendingFocusIntent || null,
+      { minutes: 20 }
+    );
+  }, [timer]);
   const handleAnticipa = useCallback(() => {
     if (!anticipo) return;
     avviaVoce({ materiaId: anticipo.materiaId, sfidaId: anticipo.sfidaId, intent: anticipo.modo, kind: 'ANTICIPO' });
@@ -597,7 +709,7 @@ export default function MissionControl() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
       if (e.code === 'Space' && e.target instanceof Element && e.target.closest(INTERACTIVE)) return;
-      if (debriefOpen || questModalOpen || confirmInterruptOpen || confirmRestartOpen || closeDayOpen || manualModalOpen || bridgeModalOpen) return;
+      if (debriefOpen || questModalOpen || confirmInterruptOpen || confirmRestartOpen || closeDayOpen || manualModalOpen || bridgeModalOpen || triageOpen || shutdownOpen) return;
       // V37.0 — Escape è anche il tasto standard per chiudere una
       // modale o un menu. L'elenco esplicito di stati qui sopra copriva
       // solo i quattro modali di QUESTA pagina: un Dropdown aperto o un
@@ -621,7 +733,7 @@ export default function MissionControl() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [timer, handleStartNow, debriefOpen, questModalOpen, confirmInterruptOpen, confirmRestartOpen, closeDayOpen, manualModalOpen, bridgeModalOpen, zenOpen, sensoryZero, setSensoryZero, TIMER_STATUS]);
+  }, [timer, handleStartNow, debriefOpen, questModalOpen, confirmInterruptOpen, confirmRestartOpen, closeDayOpen, manualModalOpen, bridgeModalOpen, triageOpen, shutdownOpen, zenOpen, sensoryZero, setSensoryZero, TIMER_STATUS]);
 
   // V45 — Apre la modale di registrazione manuale dalla palette comandi.
   useIntent(INTENT.OPEN_MANUAL_SESSION, () => {
@@ -1037,8 +1149,8 @@ export default function MissionControl() {
       <PageHeader
         eyebrow={oggiLabel.charAt(0).toUpperCase() + oggiLabel.slice(1)}
         icon="calendar"
-        title="Stark-Web Terminal"
-        subtitle="Il centro di comando della giornata: cosa studiare adesso, per quanto, e come sta andando."
+        title="Oggi"
+        subtitle="Un solo passo chiaro alla volta: avvia in 5 minuti o sblocca subito l’attrito."
         actions={
           <>
             <HeaderStat icon="clock" label="studio oggi" value={minutiLabel(derived.todayMinutes)} tone="text-secondary" />
@@ -1088,20 +1200,21 @@ export default function MissionControl() {
           )}
 
           {idle ? (
-            <NowCard
-              seq={sequenza}
-              minutes={effectiveFocusMinutes}
+            <IgnitionHeroCard
+              target={zeroTarget}
+              streak={derived.streak}
               plan={derived.planToday}
-              todayMinutesByMode={derived.todayMinutesByMode}
-              onStart={handleStartNow}
-              onStartShort={handleStartShort}
-              onOpenDetails={handleToggleDetails}
+              todayMinutes={derived.todayMinutes}
+              onStartIgnition={handleStartIgnition}
+              onStartFull={handleStartZeroFull}
+              onOpenTriage={() => setTriageOpen(true)}
+              onOpenShutdown={() => setShutdownOpen(true)}
+              onSavePointer={(mId, sId, ptr) => {
+                actions.updateSfidaPointer(mId, sId, ptr);
+                pushToast('Puntatore risorsa salvato.', 'success');
+              }}
+              onToggleDetails={handleToggleDetails}
               detailsOpen={detailsOpen}
-              staminaCost={nowStaminaCost}
-              onCloseDay={handleOpenCloseDay}
-              dayClosed={derived.dayClosedToday}
-              anticipo={anticipo}
-              onAnticipa={handleAnticipa}
             />
           ) : (
             <SessionCard
@@ -1125,6 +1238,24 @@ export default function MissionControl() {
 
           {detailsOpen && (
             <>
+              {idle && (
+                <NowCard
+                  seq={sequenza}
+                  minutes={effectiveFocusMinutes}
+                  plan={derived.planToday}
+                  todayMinutesByMode={derived.todayMinutesByMode}
+                  onStart={handleStartNow}
+                  onStartShort={handleStartShort}
+                  onOpenDetails={handleToggleDetails}
+                  detailsOpen={detailsOpen}
+                  staminaCost={nowStaminaCost}
+                  onCloseDay={handleOpenCloseDay}
+                  dayClosed={derived.dayClosedToday}
+                  anticipo={anticipo}
+                  onAnticipa={handleAnticipa}
+                />
+              )}
+
               <MissionDetailsPanels
                 karenBriefingToday={karenBriefingToday}
                 karenDirectivesToday={karenDirectivesToday}
@@ -1226,11 +1357,11 @@ export default function MissionControl() {
         open={confirmInterruptOpen}
         onClose={() => setConfirmInterruptOpen(false)}
         onConfirm={confirmInterrupt}
-        title="Blood Pact"
-        message={`Interrompere ora la sessione di Focus costa ${derived.effectiveBloodPactPenalty} XP${
-          minutiSalvabili > 0 ? ` e butta via ${minutiSalvabili} minuti già fatti — per tenerli usa "Termina e salva"` : ''
-        }. Confermi il sacrificio?`}
-        confirmLabel="Sacrifica XP"
+        title="Interrompere la sessione?"
+        message={`Chiudere ora senza salvare scarta ${
+          minutiSalvabili > 0 ? `i ${minutiSalvabili} minuti già fatti` : 'il blocco in corso'
+        }. Per conservarli usa "Termina e salva" oppure l’uscita per sovraccarico dalla Modalità Tunnel.`}
+        confirmLabel="Chiudi senza salvare"
       />
 
       {/* V39 — eliminare un protocollo passa da una conferma. */}
@@ -1309,21 +1440,27 @@ export default function MissionControl() {
 
         {bridgeModalOpen && <IntelligenceBridgeModal open={bridgeModalOpen} onClose={() => setBridgeModalOpen(false)} />}
 
-        {zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa) && (
+        {zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa || (isIgnitionSession && timer.awaitingDebrief)) && (
           <FocusZenOverlay
-            open={zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa)}
+            open={zenOpen && (timer.status === TIMER_STATUS.FOCUS || focusInPausa || (isIgnitionSession && timer.awaitingDebrief))}
             onClose={() => setZenOpen(false)}
             remainingSeconds={timer.remainingSeconds}
             totalSeconds={timer.totalSeconds}
             isPaused={focusInPausa}
             isOverdrive={timer.isOverdriveActive}
-            materia={activeMateria}
-            sfida={activeSfida}
+            materia={activeMateria || zeroTargetMateria}
+            sfida={activeSfida || zeroTargetSfida}
             minutiSalvabili={minutiSalvabili}
+            isIgnition={isIgnitionSession}
+            onExtendIgnition={handleExtendIgnition}
+            onFinishIgnition={handleFinishIgnition}
+            onToggleMicroStep={(mId, sId, stepId) => actions.toggleSfidaMicroStep(mId, sId, stepId)}
+            onDecomposeNode={handleDecomposeInTunnel}
             onPause={timer.pause}
             onResume={timer.resume}
             onFinishAndSave={() => {
               setZenOpen(false);
+              setIsIgnitionSession(false);
               handleEndAndSave();
             }}
             onQuickExercise={() => {
@@ -1397,6 +1534,32 @@ export default function MissionControl() {
         open={questModalOpen}
         onClose={() => setQuestModalOpen(false)}
         onAddQuickQuest={actions.addQuickQuest}
+      />
+
+      <FrictionTriageModal
+        open={triageOpen}
+        onClose={() => setTriageOpen(false)}
+        target={zeroTarget}
+        materia={zeroTargetMateria}
+        sfida={zeroTargetSfida}
+        hasScritto={zeroTargetMateria ? haProvaScritta(zeroTargetMateria) : true}
+        onApplyPrescription={handleApplyPrescription}
+        onSaveDecomposedSteps={(mId, sId, steps) => {
+          actions.setSfidaMicroSteps(mId, sId, steps);
+          pushToast('Micro-step salvati sul capitolo.', 'success');
+        }}
+      />
+
+      <EveningShutdownModal
+        open={shutdownOpen}
+        onClose={() => setShutdownOpen(false)}
+        todayKey={todayKey}
+        todayMinutes={derived.todayMinutes}
+        streak={derived.streak}
+        materie={derived.materiePiano}
+        existingShutdown={state.profile?.eveningShutdown}
+        defaultTarget={zeroTarget}
+        onSave={handleSaveEveningShutdown}
       />
     </div>
   );
