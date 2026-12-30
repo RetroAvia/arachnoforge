@@ -116,6 +116,21 @@ export function useArachnoActions({
       deleteExamReminder: (materiaId, sfidaId, reminderId) =>
         dispatch({ type: 'DELETE_EXAM_REMINDER', payload: { materiaId, sfidaId, reminderId } }),
       setRecoveryDay: (dateKey) => dispatch({ type: 'SET_RECOVERY_DAY', payload: { dateKey } }),
+      saveEveningShutdown: (payload) => dispatch({ type: 'SAVE_EVENING_SHUTDOWN', payload }),
+      setSfidaMicroSteps: (materiaId, sfidaId, microSteps) =>
+        dispatch({ type: 'SET_SFIDA_MICRO_STEPS', payload: { materiaId, sfidaId, microSteps } }),
+      toggleSfidaMicroStep: (materiaId, sfidaId, stepId) =>
+        dispatch({ type: 'TOGGLE_SFIDA_MICRO_STEP', payload: { materiaId, sfidaId, stepId } }),
+      updateSfidaPointer: (materiaId, sfidaId, { nextStepHint, resourceRef } = {}) =>
+        dispatch({ type: 'UPDATE_SFIDA_POINTER', payload: { materiaId, sfidaId, nextStepHint, resourceRef } }),
+      upsertExerciseType: (materiaId, sfidaId, entry) =>
+        dispatch({ type: 'UPSERT_EXERCISE_TYPE', payload: { materiaId, sfidaId, entry } }),
+      deleteExerciseType: (materiaId, sfidaId, exerciseTypeId) =>
+        dispatch({ type: 'DELETE_EXERCISE_TYPE', payload: { materiaId, sfidaId, exerciseTypeId } }),
+      logIgnitionComplete: (payload) => {
+        dispatch({ type: 'LOG_IGNITION_COMPLETE', payload });
+        audio.playSuccessChime();
+      },
       updateGoogleCalendarSettings: (patch) => dispatch({ type: 'UPDATE_GCAL_SETTINGS', payload: patch }),
       saveGoogleCalendarSync: (payload) => dispatch({ type: 'SAVE_GCAL_SYNC', payload }),
       clearGoogleCalendarCache: () => dispatch({ type: 'CLEAR_GCAL_CACHE' }),

@@ -39,18 +39,11 @@ const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTe
 const NexusGate = lazyPage(() => import('./components/NexusGate.jsx'));
 const PasswordDialog = lazyPage(() => import('./components/PasswordDialog.jsx'));
 
-// Ordine del precaricamento: prima le pagine più usate.
+// V60 — Precarica solo i 3 pilastri primari al boot per ridurre banda e parse iniziale.
 const PAGINE_DA_PRECARICARE = [
   MissionControl,
   QuadrantHub,
-  SessionPlan,
-  Campus,
-  StarLog,
-  CoreConfig,
-  Armory,
-  MultiverseSimulator,
-  BossFight,
-  SuitTelemetryView
+  SessionPlan
 ];
 
 /**
