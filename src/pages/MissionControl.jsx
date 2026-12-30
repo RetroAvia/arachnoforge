@@ -29,8 +29,14 @@ const IntelligenceBridgeModal = lazyPage(() => import('../components/Intelligenc
 import { WORK_MODE, WORK_MODE_META, suggestedWorkMode } from '../utils/sintesiEngine.js';
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
-import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
-import { buildStudyRoomBrief, triggerPersonalOsStudyMacro } from '../utils/ecosystemBridge.js';
+import {
+  buildGoogleCalendarStudyUrl,
+  buildStudyRoomBrief,
+  computeCalendarSafeFocusWindow,
+  fetchPersonalOsCalendarContext,
+  pushEventsToPersonalOs,
+  triggerPersonalOsStudyMacro,
+} from '../utils/ecosystemBridge.js';
 import WebSlingChest from '../components/WebSlingChest.jsx';
 import { daysUntilDateOnly, getDateKey, todayDateOnlyKey } from '../utils/dateUtils.js';
 import { getBriefingForToday } from '../data/briefings.js';
@@ -79,7 +85,18 @@ export default function MissionControl() {
   const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
   const [zenOpen, setZenOpen] = useState(false);
   const [remindersBarOpen, setRemindersBarOpen] = useState(false);
+  const [personalOsCal, setPersonalOsCal] = useState(null);
   const sensoryZeroRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchPersonalOsCalendarContext().then((ctx) => {
+      if (active && ctx) setPersonalOsCal(ctx);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   useOverlayLayer({
     open: sensoryZero,
     onClose: () => setSensoryZero(false),
@@ -761,7 +778,25 @@ export default function MissionControl() {
   }, [actions]);
 
   const handleOpenQuestModal = useCallback(() => setQuestModalOpen(true), []);
-  const handleSyncGcalNow = useCallback(() => gcalSync?.syncNow({ silent: false }), [gcalSync]);
+  const handleSyncGcalNow = useCallback(async () => {
+    const res = await gcalSync?.syncNow({ silent: false });
+    const allEvs = [...(derived.googleCalendarTodayEvents || []), ...(derived.googleCalendarTomorrowEvents || [])];
+    if (allEvs.length > 0) {
+      void pushEventsToPersonalOs(allEvs);
+    }
+    return res;
+  }, [gcalSync, derived.googleCalendarTodayEvents, derived.googleCalendarTomorrowEvents]);
+
+  const calendarFocusFit = useMemo(() => {
+    const merged = [
+      ...(Array.isArray(derived.googleCalendarTodayEvents) ? derived.googleCalendarTodayEvents : []),
+      ...(Array.isArray(personalOsCal?.todayEvents) ? personalOsCal.todayEvents : []),
+    ];
+    return computeCalendarSafeFocusWindow({
+      todayEvents: merged,
+      defaultFocusMin: effectiveFocusMinutes || 50,
+    });
+  }, [derived.googleCalendarTodayEvents, personalOsCal, effectiveFocusMinutes]);
   const handleToggleDetails = useCallback(() => setDetailsOpen((v) => !v), []);
   const handleToggleRemindersBar = useCallback(() => setRemindersBarOpen((v) => !v), []);
   const handleOpenCloseDay = useCallback(() => setCloseDayOpen(true), []);
@@ -1080,11 +1115,44 @@ export default function MissionControl() {
             <Icon name="bolt" className="w-3.5 h-3.5" />
             <span>Prepara Stanza Studio</span>
           </button>
-          <span className="hidden sm:inline opacity-70" style={{ color: 'var(--af-fg, #fcf7f0)' }}>
-            Sincronizza luci &amp; modalità con Personal OS
-          </span>
+          {calendarFocusFit.activeEvent ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
+              style={{ borderColor: 'var(--af-line, rgba(255,255,255,0.12))', color: 'var(--af-fg, #fcf7f0)' }}
+            >
+              <Icon name="clock" className="w-3 h-3 text-cyan-400" />
+              <span className="truncate max-w-[180px]">Ora: {calendarFocusFit.activeEvent.title}</span>
+            </span>
+          ) : calendarFocusFit.nextEvent ? (
+            <span
+              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px]"
+              style={{ borderColor: 'var(--af-line, rgba(255,255,255,0.12))', color: 'var(--af-fg, #fcf7f0)' }}
+            >
+              <Icon name="clock" className="w-3 h-3 text-amber-300" />
+              <span className="truncate max-w-[190px]">
+                {calendarFocusFit.constrained
+                  ? `Focus sicuro ${calendarFocusFit.recommendedFocusMin}m prima di ${calendarFocusFit.nextEvent.title}`
+                  : `Prossimo tra ${calendarFocusFit.minutesUntilNext}m: ${calendarFocusFit.nextEvent.title}`}
+              </span>
+            </span>
+          ) : (
+            <span className="hidden sm:inline opacity-70" style={{ color: 'var(--af-fg, #fcf7f0)' }}>
+              Sincronizza luci &amp; modalità con Personal OS
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <a
+            href={buildGoogleCalendarStudyUrl({
+              materiaTitle: selectedMateria?.title || derived.nextExam?.title || 'Sessione Focus',
+              durationMin: calendarFocusFit.recommendedFocusMin,
+            })}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-400/12 px-2 py-1 text-[11px] font-medium text-cyan-300 transition hover:bg-cyan-400/20"
+          >
+            <Icon name="calendar" className="w-3 h-3" /> Blocca su Calendar
+          </a>
           <a
             href="https://personal-os-hub.vercel.app"
             target="_blank"

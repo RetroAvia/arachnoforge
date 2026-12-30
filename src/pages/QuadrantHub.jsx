@@ -47,7 +47,7 @@ import {
 } from '../data/vanvitelliCourseMap.js';
 import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields, haProvaScritta } from '../utils/appelli.js';
 import { MIN_VOTO, MAX_VOTO, LODE_VALUE } from '../utils/gpaEngine.js';
-import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, BADGE } from '../utils/designSystem.js';
+import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM } from '../utils/designSystem.js';
 import { KarenSuggestorPanel, BountyBoardPanel } from './quadrant-hub/KarenPanels.jsx';
 import { PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
