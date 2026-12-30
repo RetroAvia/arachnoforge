@@ -28,32 +28,28 @@
   --af-decay-rgb: 251 191 36;
   --af-on-decay: #1c1400;
 
-  --af-bg-rgb: 9 10 14;
-  --af-surface-rgb: 14 16 22;
-  --af-panel-rgb: 19 21 28;
-  --af-panel-2-rgb: 26 29 38;
-  --af-panel-3-rgb: 34 38 49;
+  --af-bg-rgb: 10 11 15;
+  --af-surface-rgb: 13 15 20;
+  --af-panel-rgb: 18 20 26;
+  --af-panel-2-rgb: 24 27 34;
+  --af-panel-3-rgb: 31 35 44;
 
-  --af-line: rgb(255 255 255 / 0.08);
-  --af-line-strong: rgb(255 255 255 / 0.15);
+  --af-line: rgb(255 255 255 / 0.075);
+  --af-line-strong: rgb(255 255 255 / 0.13);
   --af-track: rgb(255 255 255 / 0.085);
-  --af-track-strong: rgb(255 255 255 / 0.15);
+  --af-track-strong: rgb(255 255 255 / 0.14);
   --af-fg: #eceef3;
   --af-fg-muted: #a7aebb;
-  --af-fg-subtle: #7e8797;
+  --af-fg-subtle: #7d8696;
 
-  --af-radius-card: 12px;
-  --af-radius-control: 8px;
-  --af-shadow-card: 0 1px 0 0 rgb(255 255 255 / 0.04) inset, 0 10px 26px -20px rgb(0 0 0 / 0.85);
-  --af-shadow-elevated: 0 1px 0 0 rgb(255 255 255 / 0.06) inset, 0 18px 40px -22px rgb(0 0 0 / 0.92);
-  --af-scrollbar-thumb: rgb(255 255 255 / 0.16);
-  --af-scrollbar-track: transparent;
+  --af-radius-card: 14px;
+  --af-radius-control: 10px;
 
   accent-color: rgb(var(--af-refuel-rgb));
   color-scheme: dark;
 }
 
-:is(html, body)[data-theme='symbiote'] {
+[data-theme='symbiote'] {
   /* Symbiote Suit — nero inchiostro, argento, viola. */
   --af-attack-rgb: 157 116 250;
   --af-attack-solid-rgb: 124 77 233;
@@ -67,13 +63,13 @@
   --af-on-decay: #03170a;
 
   --af-bg-rgb: 6 6 8;
-  --af-surface-rgb: 11 11 15;
-  --af-panel-rgb: 16 16 22;
-  --af-panel-2-rgb: 23 23 31;
-  --af-panel-3-rgb: 31 31 41;
+  --af-surface-rgb: 9 9 12;
+  --af-panel-rgb: 14 14 18;
+  --af-panel-2-rgb: 20 20 26;
+  --af-panel-3-rgb: 27 27 35;
 }
 
-:is(html, body)[data-theme='2099'] {
+[data-theme='2099'] {
   /* 2099 Suit — ciano neon e magenta su viola notte. */
   --af-attack-rgb: 226 92 244;
   --af-attack-solid-rgb: 181 50 204;
@@ -87,10 +83,10 @@
   --af-on-decay: #1c1600;
 
   --af-bg-rgb: 10 7 17;
-  --af-surface-rgb: 14 10 23;
-  --af-panel-rgb: 20 15 32;
-  --af-panel-2-rgb: 28 21 43;
-  --af-panel-3-rgb: 36 28 54;
+  --af-surface-rgb: 13 9 21;
+  --af-panel-rgb: 19 14 30;
+  --af-panel-2-rgb: 26 20 40;
+  --af-panel-3-rgb: 34 26 51;
 }
 
 /* Maximum Carnage: batte sempre il costume attivo (specificità 0,1,1). */
@@ -133,9 +129,12 @@ html {
 
 body {
   background-color: rgb(var(--af-bg-rgb));
-  /* Aerospace Instrument V60: fondo opaco con una singola luce zenitale ultra-discreta. */
-  background-image: radial-gradient(980px 380px at 22% -12%, rgb(var(--af-refuel-rgb) / 0.045), transparent 64%);
-  background-repeat: no-repeat;
+  /* Stark-Web OS V45: profondità atmosferica calibrata sul tema attivo con micro-griglia tecnica. */
+  background-image: radial-gradient(1200px 540px at 18% -10%, rgb(var(--af-attack-rgb) / 0.075), transparent 62%),
+    radial-gradient(960px 500px at 100% 0%, rgb(var(--af-refuel-rgb) / 0.065), transparent 62%),
+    linear-gradient(to right, rgb(255 255 255 / 0.012) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.012) 1px, transparent 1px);
+  background-size: auto, auto, 44px 44px, 44px 44px;
   background-attachment: fixed;
   color: var(--af-fg);
   font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
@@ -196,7 +195,7 @@ input[type='time'] {
 .af-scroll,
 .af-viewport {
   scrollbar-width: thin;
-  scrollbar-color: var(--af-scrollbar-thumb) var(--af-scrollbar-track);
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
 }
 @supports not (scrollbar-color: auto) {
   .af-scroll,
@@ -210,18 +209,18 @@ input[type='time'] {
   }
   .af-scroll::-webkit-scrollbar-track,
   .af-viewport::-webkit-scrollbar-track {
-    background: var(--af-scrollbar-track);
+    background: transparent;
   }
   .af-scroll::-webkit-scrollbar-thumb,
   .af-viewport::-webkit-scrollbar-thumb {
-    background: var(--af-scrollbar-thumb);
+    background: rgb(255 255 255 / 0.1);
     border-radius: 999px;
     border: 3px solid transparent;
     background-clip: content-box;
   }
   .af-scroll::-webkit-scrollbar-thumb:hover,
   .af-viewport::-webkit-scrollbar-thumb:hover {
-    background: var(--af-line-strong);
+    background: rgb(255 255 255 / 0.18);
     border: 3px solid transparent;
     background-clip: content-box;
   }

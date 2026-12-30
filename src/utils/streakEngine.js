@@ -23,7 +23,6 @@
 import { addDaysToDateOnly, daysBetweenDateKeys, mondayOfDateKey, todayDateOnlyKey, getDateKey } from './dateUtils.js';
 
 export const STREAK_DAY_MIN_MINUTES = 25;
-export const IGNITION_MIN_MINUTES = 5;
 export const DEFAULT_REST_DAYS_PER_WEEK = 2;
 export const MAX_REST_DAYS_PER_WEEK = 3;
 
@@ -140,9 +139,6 @@ export function streakStatus(profile, { todayKey = todayDateOnlyKey(), todayMinu
     usati = profile?.streakWeekKey === settimana ? Math.max(0, Number(profile?.streakWeekMisses) || 0) : 0;
   }
   const riposiRimasti = Math.max(0, restDaysPerWeek - usati);
-  // V60 — Momentum flessibile senza sensi di colpa: anche un Ignition da 5 min protegge il ritmo.
-  const ignitionSavedToday = minuti >= IGNITION_MIN_MINUTES || profile?.lastIgnitionDateKey === todayKey;
-  const momentumProtected = valida || ignitionSavedToday;
   // Se oggi resta vuoto: basta un riposo avanzato (o uno scudo) a salvarla?
   const aRischio = viva && !valida && riposiRimasti === 0;
   return {
@@ -150,9 +146,6 @@ export function streakStatus(profile, { todayKey = todayDateOnlyKey(), todayMinu
     streakSalvata: streak,
     viva,
     validaOggi: valida,
-    ignitionSavedToday,
-    momentumProtected,
-    ignitionMinMinutes: IGNITION_MIN_MINUTES,
     minutiOggi: minuti,
     minutiMancanti: valida ? 0 : Math.max(0, STREAK_DAY_MIN_MINUTES - minuti),
     riposiUsati: Math.min(usati, restDaysPerWeek),

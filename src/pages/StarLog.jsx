@@ -708,8 +708,8 @@ export default function StarLog() {
       <PageHeader
         eyebrow="Storico e statistiche"
         icon="newspaper"
-        title="Analisi & Storico"
-        subtitle="Andamento di studio, bilancio settimanale, qualità del Focus, memoria e ripassi."
+        title="Daily Bugle Archives"
+        subtitle="Cosa hai fatto, quanto e come: attività giorno per giorno, qualità del Focus, memoria e ripassi."
         actions={
           <button type="button" onClick={() => setManualModalOpen(true)} className="ds-btn ds-btn-secondary ds-btn-sm">
             <Icon name="plus" className="w-4 h-4" />

@@ -32,9 +32,6 @@ import { plurale } from '../utils/format.js';
 import { CARD, CARD_NOPAD, BADGE, BTN_GHOST, BTN_SECONDARY, BTN_SM } from '../utils/designSystem.js';
 import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
 import { INTENT, requestIntent } from '../utils/uiIntents.js';
-import WhatIfLiveBar from '../components/planner/WhatIfLiveBar.jsx';
-import DependencyGraph from '../components/graphs/DependencyGraph.jsx';
-import { buildCareerGraph } from '../utils/dependencyGraph.js';
 
 const STATUS_BADGE = { OTTIMALE: BADGE.green, ATTENZIONE: BADGE.amber, CRITICO: BADGE.red, CONGELATA: BADGE.slate };
 const GIORNO_BREVE = ['', 'lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
@@ -159,7 +156,6 @@ export default function SessionPlan() {
   const [expandedDateKey, setExpandedDateKey] = useState(null);
   const [horizonMode, setHorizonMode] = useState('21');
   const [barColorMode, setBarColorMode] = useState('materia');
-  const [showCareerGraph, setShowCareerGraph] = useState(false);
   const gcalEnabled = state.settings?.googleCalendar?.enabled === true;
   const gcalEventsByDate = derived.googleCalendarEventsByDate;
   const gcalPreview = derived.googleCalendarExportPreview;
@@ -167,7 +163,6 @@ export default function SessionPlan() {
   // Il piano attuale nella forma che gli scenari confrontano.
   const basePlan = useMemo(() => ({ quotas, today: plan }), [quotas, plan]);
   const pressione = useMemo(() => planPressure(basePlan), [basePlan]);
-  const careerGraph = useMemo(() => (showCareerGraph ? buildCareerGraph(state.materie) : null), [showCareerGraph, state.materie]);
   const scenari = useMemo(
     () => computePlanScenarios(derived.materiePiano, derived.planInputs, basePlan, { todayKey: oggi }),
     [derived.materiePiano, derived.planInputs, basePlan, oggi]
@@ -247,19 +242,10 @@ export default function SessionPlan() {
       <PageHeader
         eyebrow="Piano della sessione"
         icon="calendar"
-        title="Piano & Calendario"
-        subtitle="Timeline unificata con lezioni, Google Calendar, blocchi ALAP/EDF, What-If Live e Mappa Carriera."
+        title="Web-Swing Route"
+        subtitle="Il percorso fino agli esami, giorno per giorno: quando iniziare, quando chiudere gli appunti, quando ripassare."
         actions={
           <>
-            <button
-              type="button"
-              aria-pressed={showCareerGraph}
-              onClick={() => setShowCareerGraph((v) => !v)}
-              className={`ds-btn ds-btn-sm ${showCareerGraph ? 'ds-btn-secondary' : 'ds-btn-ghost'}`}
-            >
-              <Icon name="map" className="w-3.5 h-3.5" />
-              Mappa Carriera
-            </button>
             <button
               type="button"
               aria-pressed={derived.recoveryDayActive}
@@ -327,38 +313,6 @@ export default function SessionPlan() {
         </div>
       ) : (
         <>
-          {/* V60 — What-If Live & Mappa Carriera Vanvitelli */}
-          <WhatIfLiveBar
-            materiePiano={derived.materiePiano}
-            planInputs={derived.planInputs}
-            basePlan={basePlan}
-            todayKey={oggi}
-            onApplyDailyHours={(hours) => {
-              actions.updateSettings({ capacitaManuale: hours });
-              pushToast(`Capacità manuale aggiornata a ${formatHoursMinutes(hours)}/giorno.`, 'success');
-            }}
-            onApplyExamDate={(mat, newDate) => {
-              actions.updateMateria(mat.id, { examDate: newDate });
-              pushToast(`${mat.nome}: nuova data d’esame salvata (${newDate}).`, 'success');
-            }}
-          />
-
-          {showCareerGraph && careerGraph && (
-            <DependencyGraph
-              graph={careerGraph}
-              title="Mappa Carriera · Ingegneria Aerospaziale (Vanvitelli)"
-              actionLabel="Apri in Materie"
-              onNodeAction={(node) => {
-                goTo(ROUTES.QUADRANT_HUB);
-                if (node.materiaId) {
-                  requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: node.materiaId });
-                } else {
-                  requestIntent(INTENT.WEBMATRIX_NEW_MATERIA);
-                }
-              }}
-            />
-          )}
-
           {/* Stato del piano e scenari. */}
           {pressione.critiche > 0 || pressione.lateHours >= 0.5 ? (
             <section className="ds-card ds-card-alert space-y-4" aria-label="Scenari">

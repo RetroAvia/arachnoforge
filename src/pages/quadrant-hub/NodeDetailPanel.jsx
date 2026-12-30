@@ -18,7 +18,6 @@ import { BADGE, BTN_GHOST, BTN_SECONDARY, BTN_SUCCESS, BTN_SM, INPUT, INPUT_SM, 
 import { FontiEditor, NodeWorkSummary } from './ForgiaAppunti.jsx';
 import { STATUS_META, ReviewButtons } from './SkillTreeNodes.jsx';
 import NodeDossierCard from './NodeDossierCard.jsx';
-import NodeResourcePointer from './NodeResourcePointer.jsx';
 import NoteViewer from './NoteViewer.jsx';
 import { NodeQuizPanel, EserciziLogger } from './StudyTools.jsx';
 import {
@@ -87,10 +86,6 @@ export default function NodeDetailPanel({
   onLinkAnkiDecks = null,
   onOpenAnkiReview = null,
   onOpenAnkiAddCard = null,
-  onUpdatePointer = null,
-  onSetMicroSteps = null,
-  onToggleMicroStep = null,
-  onStartQuickFocus = null,
   showCloseButton = true
 }) {
   const [activeTab, setActiveTab] = useState('overview');
@@ -509,15 +504,6 @@ export default function NodeDetailPanel({
       {activeTab === 'overview' && (
         <div role="tabpanel" aria-labelledby="ndp-tab-overview" className="space-y-4">
           {node.obiettivo && <p className="text-sm text-slate-200 leading-relaxed">{node.obiettivo}</p>}
-
-          <NodeResourcePointer
-            node={node}
-            materia={materia}
-            onUpdatePointer={onUpdatePointer}
-            onSetMicroSteps={onSetMicroSteps}
-            onToggleMicroStep={onToggleMicroStep}
-            onStartQuickFocus={onStartQuickFocus}
-          />
 
           <NodeDossierCard sfida={node} materia={materia} calibration={calibration} sessionStats={sessionStats} />
 

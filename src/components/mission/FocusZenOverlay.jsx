@@ -45,13 +45,7 @@ export default function FocusZenOverlay({
   allMateriaNodes = [],
   liveTopicSeconds = {},
   onSwitchTopic = null,
-  onAddAndSwitchTopic = null,
-  // V60 — Modalità Tunnel (Ignition 5m, micro-step interattivi, Scompositore K.A.R.E.N.)
-  isIgnition = false,
-  onExtendIgnition = null,
-  onFinishIgnition = null,
-  onToggleMicroStep = null,
-  onDecomposeNode = null
+  onAddAndSwitchTopic = null
 }) {
   const [noteOpen, setNoteOpen] = useState(false);
   const [parkOpen, setParkOpen] = useState(false);
@@ -61,8 +55,6 @@ export default function FocusZenOverlay({
   const [breathOpen, setBreathOpen] = useState(false);
   const [breathPhaseIdx, setBreathPhaseIdx] = useState(0);
   const [remindersOpen, setRemindersOpen] = useState(false);
-  const [helpDrawerOpen, setHelpDrawerOpen] = useState(false);
-  const [decomposing, setDecomposing] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [pulseFeedback, setPulseFeedback] = useState('');
   const [wakeLockActive, setWakeLockActive] = useState(false);
@@ -220,7 +212,7 @@ export default function FocusZenOverlay({
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <span className="inline-block w-2 h-2 rounded-full bg-primary animate-pulse" />
           <span className="uppercase tracking-[0.14em] font-semibold">
-            {isIgnition ? 'Tunnel · Avvio 5m' : 'Modalità Tunnel'}{isOverdrive ? ' · Overdrive' : isPaused ? ' · In pausa' : ''}
+            Focus Zen{isOverdrive ? ' · Overdrive' : isPaused ? ' · In pausa' : ''}
           </span>
           {showWakeBadge && (
             <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
@@ -230,29 +222,18 @@ export default function FocusZenOverlay({
         </div>
         <button type="button" onClick={onClose} className={`${BTN_GHOST} ${BTN_SM}`}>
           <Icon name="minimize" className="w-4 h-4" />
-          Esci (Esc)
+          Esci da Zen (Esc)
         </button>
       </div>
 
       {/* Centro: materia, argomento, cronometro gigante, azioni primarie */}
-      <div className="relative max-w-2xl w-full mx-auto my-auto py-6 sm:py-8 flex flex-col items-center text-center space-y-5 sm:space-y-6">
+      <div className="relative max-w-2xl w-full mx-auto my-auto py-8 flex flex-col items-center text-center space-y-6">
         {materia && (
           <div className="space-y-2 w-full">
             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-secondary">{materia.nome}</p>
             <h2 className="text-xl sm:text-2xl font-bold text-white leading-snug max-w-xl mx-auto">
               {sfida ? sfida.nome : 'Sessione libera sulla materia'}
             </h2>
-            {(sfida?.resourceRef || sfida?.nextStepHint) && (
-              <p className="text-xs text-slate-300 bg-panel/80 border border-line rounded-lg px-3 py-1.5 inline-flex flex-wrap items-center justify-center gap-2 max-w-lg mx-auto">
-                {sfida.resourceRef && (
-                  <span className="inline-flex items-center gap-1 text-slate-400">
-                    <Icon name="book" className="w-3.5 h-3.5" />
-                    {sfida.resourceRef}
-                  </span>
-                )}
-                {sfida.nextStepHint && <span className="font-medium text-slate-100">{sfida.nextStepHint}</span>}
-              </p>
-            )}
             <div className="flex flex-wrap items-center justify-center gap-2 text-xs">
               {effectiveSrc?.inherited && effectiveSrc?.owner && (
                 <span className="ds-badge ds-badge-slate">
@@ -331,75 +312,13 @@ export default function FocusZenOverlay({
         )}
 
         <div className="w-full max-w-md space-y-3">
-          <p className="text-6xl sm:text-8xl font-mono font-bold tracking-tight text-white ds-num leading-none">
+          <p className="text-7xl sm:text-8xl font-mono font-bold tracking-tight text-white ds-num leading-none">
             {formatClock(remainingSeconds)}
           </p>
           <div className="ds-progress !h-2">
             <span className={isOverdrive ? 'bg-accent' : 'bg-primary'} style={{ width: `${pct}%` }} />
           </div>
         </div>
-
-        {/* V60 — Banner completamento Ignition 5m */}
-        {isIgnition && remainingSeconds <= 0 && (
-          <div className="w-full max-w-md ds-well !border-emerald-400/40 p-4 space-y-3 text-left">
-            <p className="text-sm font-semibold text-emerald-300 flex items-center gap-2">
-              <Icon name="check" className="w-4 h-4" />
-              Primi 5 minuti completati · Momentum salvo
-            </p>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Hai già superato l’attrito iniziale. Scegli liberamente: continua nel blocco pieno oppure fermati senza alcun senso di colpa.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {onExtendIgnition && (
-                <button type="button" onClick={onExtendIgnition} className={`${BTN_PRIMARY} ${BTN_SM} flex-1`}>
-                  Continua (+20m)
-                </button>
-              )}
-              {onFinishIgnition && (
-                <button type="button" onClick={onFinishIgnition} className={`${BTN_SECONDARY} ${BTN_SM} flex-1`}>
-                  Fermati · Momentum salvo
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* V60 — Micro-step interattivi dentro Modalità Tunnel */}
-        {sfida && Array.isArray(sfida.microSteps) && sfida.microSteps.length > 0 && (
-          <div className="w-full max-w-lg ds-well p-3.5 text-left space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] uppercase tracking-[0.12em] text-slate-400 font-semibold">
-                Micro-step del capitolo
-              </p>
-              <span className="text-[11px] text-slate-400 ds-num">
-                {sfida.microSteps.filter((st) => st.done).length}/{sfida.microSteps.length}
-              </span>
-            </div>
-            <ul className="space-y-1.5 max-h-40 overflow-y-auto af-scroll">
-              {sfida.microSteps.map((st) => (
-                <li key={st.id}>
-                  <button
-                    type="button"
-                    onClick={() => onToggleMicroStep?.(materia.id, sfida.id, st.id)}
-                    className={`w-full text-left flex items-start gap-2.5 rounded-lg px-2 py-1.5 transition-colors text-xs ${
-                      st.done ? 'text-slate-500 line-through bg-transparent' : 'text-slate-100 hover:bg-panel-2'
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
-                        st.done ? 'border-emerald-400 bg-emerald-500/20 text-emerald-300' : 'border-line-strong'
-                      }`}
-                    >
-                      {st.done && <Icon name="check" className="w-3 h-3" />}
-                    </span>
-                    <span className="flex-1 min-w-0 leading-snug">{st.label}</span>
-                    <span className="text-[11px] text-slate-500 ds-num shrink-0">{st.estMin}m</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
 
         {/* Controlli principali touch-friendly (48px) */}
         <div className="flex flex-wrap items-center justify-center gap-3 w-full max-w-md">
@@ -471,19 +390,8 @@ export default function FocusZenOverlay({
                 className={`${BTN_GHOST} !min-h-[44px]`}
               >
                 <Icon name="pin" className="w-4 h-4 text-accent" />
-                Segna dubbio / errore
+                + Nota d’esame
               </button>
-              {onDecomposeNode && (
-                <button
-                  type="button"
-                  aria-expanded={helpDrawerOpen}
-                  onClick={() => setHelpDrawerOpen((v) => !v)}
-                  className={`${BTN_GHOST} !min-h-[44px]`}
-                >
-                  <Icon name="sparkles" className="w-4 h-4 text-secondary" />
-                  Aiuto Anti-Blocco
-                </button>
-              )}
               {pinnedNodeReminders.length > 0 && (
                 <button
                   type="button"
@@ -498,30 +406,6 @@ export default function FocusZenOverlay({
             </div>
 
             {pulseFeedback && <p className="text-xs font-medium text-emerald-300">{pulseFeedback}</p>}
-
-            {helpDrawerOpen && onDecomposeNode && (
-              <div className="ds-well p-3.5 text-left max-w-md mx-auto space-y-2">
-                <p className="text-xs font-semibold text-white">Ti sei bloccato su questo punto?</p>
-                <p className="text-xs text-slate-400 leading-relaxed">
-                  K.A.R.E.N. può dividere subito il capitolo in micro-step da 10–15 min così non devi tenere tutto in testa.
-                </p>
-                <button
-                  type="button"
-                  disabled={decomposing}
-                  onClick={async () => {
-                    setDecomposing(true);
-                    await onDecomposeNode(materia, sfida);
-                    setDecomposing(false);
-                    setHelpDrawerOpen(false);
-                    flash('Micro-step aggiornati');
-                  }}
-                  className={`${BTN_SECONDARY} ${BTN_SM}`}
-                >
-                  <Icon name="sparkles" className={`w-3.5 h-3.5 ${decomposing ? 'animate-spin' : ''}`} />
-                  {decomposing ? 'Scomposizione…' : 'Genera micro-step'}
-                </button>
-              </div>
-            )}
 
             {remindersOpen && pinnedNodeReminders.length > 0 && (
               <div className="ds-well p-3.5 text-left max-w-md mx-auto space-y-1.5">

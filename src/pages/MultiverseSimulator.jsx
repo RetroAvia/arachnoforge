@@ -18,9 +18,6 @@ import {
   CAREER_MIN_EXAMS
 } from '../utils/gpaEngine.js';
 import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
-import { INTENT, requestIntent } from '../utils/uiIntents.js';
-import DependencyGraph from '../components/graphs/DependencyGraph.jsx';
-import { buildCareerGraph } from '../utils/dependencyGraph.js';
 import { formatDateOnlyHuman, formatMonthYearHuman, monthKeyFromDateKey, dateOnlyToUtcMs, formatHoursMinutes } from '../utils/dateUtils.js';
 import { CARD, CARD_NOPAD, BADGE } from '../utils/designSystem.js';
 import PageHeader from '../components/PageHeader.jsx';
@@ -442,8 +439,8 @@ export default function MultiverseSimulator() {
       <PageHeader
         eyebrow="Media e laurea"
         icon="multiverse"
-        title="Scenari What-If & Media"
-        subtitle="La tua media vera, il voto di partenza alla laurea, le simulazioni e la mappa delle propedeuticità."
+        title="Multiverse Simulator"
+        subtitle="La tua media vera, il voto di partenza alla laurea, quando ti laurei e cosa cambierebbe con i prossimi esami."
       />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -668,18 +665,6 @@ export default function MultiverseSimulator() {
           </>
         )}
       </section>
-
-      {/* V60 — Mappa Carriera Vanvitelli interattiva */}
-      <DependencyGraph
-        graph={buildCareerGraph(state.materie)}
-        title="Mappa Carriera · Ingegneria Aerospaziale (Vanvitelli)"
-        actionLabel="Apri in Materie"
-        onNodeAction={(node) => {
-          goTo(ROUTES.QUADRANT_HUB);
-          if (node.materiaId) requestIntent(INTENT.WEBMATRIX_OPEN, { materiaId: node.materiaId });
-          else requestIntent(INTENT.WEBMATRIX_NEW_MATERIA);
-        }}
-      />
     </div>
   );
 }

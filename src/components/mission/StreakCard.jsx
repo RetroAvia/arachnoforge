@@ -1,17 +1,24 @@
 import React, { memo } from 'react';
 import { Icon } from '../Icons.jsx';
-import { BADGE } from '../../utils/designSystem.js';
+import { BADGE, BTN_PRIMARY, BTN_SM } from '../../utils/designSystem.js';
 import { plurale } from '../../utils/format.js';
-import { STREAK_DAY_MIN_MINUTES, IGNITION_MIN_MINUTES } from '../../utils/streakEngine.js';
+import { CRITICAL_ACTION_THRESHOLD, CARNAGE_HOUR_START, CARNAGE_HOUR_END, isCarnageHour } from '../../utils/maxCarnage.js';
+import { STREAK_DAY_MIN_MINUTES } from '../../utils/streakEngine.js';
 
 /**
- * V60 — MOMENTUM FLESSIBILE (zero sensi di colpa):
- *  - Anche 5 minuti di Ignition proteggono il ritmo giornaliero.
- *  - Un blocco pieno da 25 min allunga la serie vera di studio.
- *  - Riposi settimanali liberi inclusi senza penalità.
+ * V42 — LA SERIE e LA CARICA DEL SIMBIONTE, in una card.
+ *
+ * La serie conta i giorni di studio veri (almeno 25 minuti di Focus) e
+ * concede giorni di riposo ogni settimana: la card dice se oggi conta
+ * già, quanto manca, quanti riposi restano e se saltare oggi la
+ * spezzerebbe. Sotto, Maximum Carnage: le azioni critiche di oggi verso
+ * la prossima carica, o il pulsante per attivarla quando vuoi.
  */
-function StreakCard({ streak }) {
+function StreakCard({ streak, profile, todayKey, carnageActive = false, onActivateCarnage }) {
   if (!streak) return null;
+  const cariche = Number(profile?.carnageCharges) || 0;
+  const azioniOggi = profile?.criticalActionDateKey === todayKey ? Math.min(CRITICAL_ACTION_THRESHOLD, Number(profile?.criticalActionStreak) || 0) : 0;
+  const giorno = isCarnageHour();
   const dots = Array.from({ length: streak.riposiSettimana }, (_, i) => i < streak.riposiUsati);
 
   return (
@@ -22,7 +29,7 @@ function StreakCard({ streak }) {
             <Icon name="flame" className="w-[18px] h-[18px]" />
           </span>
           <div>
-            <p className="ds-eyebrow">Momentum</p>
+            <p className="ds-eyebrow">Serie di studio</p>
             <p className="text-xl font-bold text-white ds-num leading-tight">
               {plurale(streak.streak, 'giorno', 'giorni')}
             </p>
@@ -31,15 +38,10 @@ function StreakCard({ streak }) {
         {streak.validaOggi ? (
           <span className={BADGE.green}>
             <Icon name="check" className="w-3 h-3" />
-            Giorno pieno
-          </span>
-        ) : streak.ignitionSavedToday ? (
-          <span className={BADGE.cyan}>
-            <Icon name="rocket" className="w-3 h-3" />
-            Momentum salvo
+            Oggi conta
           </span>
         ) : (
-          <span className={BADGE.slate}>
+          <span className={streak.aRischio ? BADGE.amber : BADGE.slate}>
             {streak.minutiMancanti} min a {STREAK_DAY_MIN_MINUTES}
           </span>
         )}
@@ -60,13 +62,51 @@ function StreakCard({ streak }) {
         </span>
       </div>
 
-      <p className="text-xs text-slate-400 leading-relaxed pt-3 border-t border-line">
-        {streak.validaOggi
-          ? 'Ritmo consolidato per oggi. Anche nei giorni difficili, bastano 5 minuti di Avvio per mantenere il contatto.'
-          : streak.ignitionSavedToday
-            ? `Hai già salvato il ritmo con almeno ${IGNITION_MIN_MINUTES} minuti di Avvio. Se vuoi puoi proseguire verso i ${STREAK_DAY_MIN_MINUTES} min, altrimenti va benissimo così.`
-            : `Anche solo ${IGNITION_MIN_MINUTES} minuti di Avvio salvano il Momentum di oggi senza sensi di colpa. I giorni di riposo settimanali restano protetti.`}
-      </p>
+      {!streak.validaOggi && (
+        <p className={`text-xs leading-relaxed ${streak.aRischio ? 'text-accent' : 'text-slate-500'}`}>
+          {streak.aRischio
+            ? `Riposi finiti: se oggi resta sotto i ${STREAK_DAY_MIN_MINUTES} minuti ${streak.coperturaScudo ? 'domani si consuma uno Streak Shield.' : 'la serie riparte da capo.'}`
+            : `Se oggi resta vuoto vale come riposo: nessuna penalità, la serie non si spezza.`}
+        </p>
+      )}
+
+      <div className="pt-3 border-t border-line">
+        {carnageActive ? (
+          <p className="text-xs text-primary flex items-center gap-2">
+            <Icon name="skull" className="w-3.5 h-3.5" />
+            Maximum Carnage attivo: XP ×2 fino allo scadere del timer.
+          </p>
+        ) : cariche > 0 ? (
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <p className="text-xs text-slate-300 leading-relaxed min-w-0">
+              <span className="font-semibold text-primary">Carica del simbionte pronta.</span> Attivala per due ore di XP ×2
+              {giorno ? ', quando hai davanti un blocco serio.' : `: di giorno, fra le ${CARNAGE_HOUR_START} e le ${CARNAGE_HOUR_END}.`}
+            </p>
+            <button type="button" onClick={onActivateCarnage} disabled={!giorno} className={`${BTN_PRIMARY} ${BTN_SM}`}>
+              <Icon name="skull" className="w-3.5 h-3.5" />
+              Attiva
+            </button>
+          </div>
+        ) : (
+          <div>
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+              <span className="flex items-center gap-1.5">
+                <Icon name="skull" className="w-3.5 h-3.5 text-primary/70" />
+                Azioni critiche di oggi
+              </span>
+              <span className="ds-num text-slate-300">
+                {azioniOggi}/{CRITICAL_ACTION_THRESHOLD}
+              </span>
+            </div>
+            <div className="ds-progress mt-2">
+              <span className="bg-primary/70" style={{ width: `${Math.round((azioniOggi / CRITICAL_ACTION_THRESHOLD) * 100)}%` }} />
+            </div>
+            <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+              Argomenti Hard completati, Overdrive da 20 minuti, simulazioni vinte: a {CRITICAL_ACTION_THRESHOLD} in un giorno guadagni una carica di Maximum Carnage.
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

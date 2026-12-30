@@ -145,13 +145,7 @@ const PATHS = {
   // V50 — fix icona mancante `wave` (Brown Noise in Focus Zen) + multi-argomento
   wave: ['M2 12c2-4 4-4 6 0s4 4 6 0 4-4 6 0'],
   swap: ['M7 16l-4-4 4-4', 'M3 12h18', 'M17 8l4 4-4 4'],
-  plusCircle: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 8v8', 'M8 12h8'],
-  // V60 — Grafi interattivi, Ignition e Navigazione
-  zoomIn: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'M20 20l-4-4', 'M11 8v6', 'M8 11h6'],
-  zoomOut: ['M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Z', 'M20 20l-4-4', 'M8 11h6'],
-  map: ['M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z', 'M9 3v15', 'M15 6v15'],
-  rocket: ['M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09Z', 'M12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2Z', 'M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0', 'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5'],
-  compass: ['M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Z', 'M16.24 7.76l-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12Z']
+  plusCircle: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z', 'M12 8v8', 'M8 12h8']
 };
 
 function IconBase({ name, className = 'w-5 h-5', strokeWidth = 1.8 }) {

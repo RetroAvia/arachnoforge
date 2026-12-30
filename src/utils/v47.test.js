@@ -14,9 +14,9 @@ import { WORK_MODE } from './sintesiEngine.js';
 import { FATIGUE_STAMINA_THRESHOLD } from './xpEngine.js';
 import reducer from '../state/reducer.js';
 
-describe('V47 · 1. Schema 16.0.0+ & Retro-compatibilità', () => {
-  test('SCHEMA_VERSION è >= 16.0.0 e hydrateState migra un profilo V46 (15.0.0) senza perdere dati', () => {
-    assert.ok(Number.parseInt(SCHEMA_VERSION.split('.')[0], 10) >= 16);
+describe('V47 · 1. Schema 16.0.0 & Retro-compatibilità', () => {
+  test('SCHEMA_VERSION è 16.0.0 e hydrateState migra un profilo V46 (15.0.0) senza perdere dati', () => {
+    assert.equal(SCHEMA_VERSION, '16.0.0');
 
     const v46Raw = {
       metadata: { version: '15.0.0' },
@@ -42,7 +42,7 @@ describe('V47 · 1. Schema 16.0.0+ & Retro-compatibilità', () => {
     };
 
     const h = hydrateState(v46Raw);
-    assert.equal(h.metadata.version, SCHEMA_VERSION);
+    assert.equal(h.metadata.version, '16.0.0');
     assert.equal(h.profile.username, 'Pilota');
     assert.equal(h.materie[0].sfide[0].pagineAppunti, 12);
     assert.equal(h.settings.googleCalendar.enabled, false);

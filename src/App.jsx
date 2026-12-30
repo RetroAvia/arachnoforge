@@ -3,13 +3,14 @@ import { ArachnoForgeProvider, useArachnoForge } from './context/ArachnoForgeCon
 import { KarenBrainProvider, useKarenBrain } from './context/KarenBrainContext.jsx';
 import { readinessBand, isBriefingReadinessKnown } from './services/karenEngine/useSuitTelemetry.js';
 import { useAuthContext } from './context/AuthContext.jsx';
-import { useArachnoForgeRouter, ROUTES, getRouteMeta } from './hooks/useArachnoForgeRouter.js';
+import { useArachnoForgeRouter, ROUTES } from './hooks/useArachnoForgeRouter.js';
 import Sidebar from './components/Sidebar.jsx';
-import PillarSubNav from './components/PillarSubNav.jsx';
 import CyberToastStack from './components/CyberToast.jsx';
 import PageErrorBoundary from './components/PageErrorBoundary.jsx';
 import BootScreen from './components/BootScreen.jsx';
+import MaxCarnageBanner from './components/MaxCarnageBanner.jsx';
 import CommandPalette from './components/CommandPalette.jsx';
+import { NAV_ITEMS } from './components/Sidebar.jsx';
 import { useFocusTimerContext } from './context/ArachnoForgeContext.jsx';
 import { formatClock } from './utils/dateUtils.js';
 import { APP_BG } from './utils/designSystem.js';
@@ -38,11 +39,18 @@ const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTe
 const NexusGate = lazyPage(() => import('./components/NexusGate.jsx'));
 const PasswordDialog = lazyPage(() => import('./components/PasswordDialog.jsx'));
 
-// V60 — Precarica solo i 3 pilastri primari al boot per ridurre banda e parse iniziale.
+// Ordine del precaricamento: prima le pagine più usate.
 const PAGINE_DA_PRECARICARE = [
   MissionControl,
   QuadrantHub,
-  SessionPlan
+  SessionPlan,
+  Campus,
+  StarLog,
+  CoreConfig,
+  Armory,
+  MultiverseSimulator,
+  BossFight,
+  SuitTelemetryView
 ];
 
 /**
@@ -122,9 +130,10 @@ function PageLoadingFallback() {
  * Nessuna UI: vive qui perché è l'unico punto che conosce sia la rotta sia
  * il timer.
  */
+const PAGE_TITLES = new Map(NAV_ITEMS.map((i) => [i.route, i.label]));
 function DocumentTitle({ currentPage }) {
   const timer = useFocusTimerContext();
-  const page = getRouteMeta(currentPage).title || 'Oggi';
+  const page = PAGE_TITLES.get(currentPage) || 'Stark-Web Terminal';
   let title = `${page} · ArachnoForge`;
   if (timer.status === 'FOCUS') title = `▶ ${formatClock(timer.remainingSeconds)} ${timer.isOverdriveActive ? 'Overdrive' : 'Focus'} · ArachnoForge`;
   else if (timer.status === 'BREAK') title = `● ${formatClock(timer.remainingSeconds)} Pausa · ArachnoForge`;
@@ -197,15 +206,13 @@ function Shell() {
   useEffect(() => {
     const suit = state.settings.suit || 'classic';
     const isPaper = suit === 'paper';
-    document.documentElement.dataset.theme = suit;
     document.body.dataset.theme = suit;
     document.documentElement.style.colorScheme = isPaper ? 'light' : 'dark';
     const themeMeta = document.querySelector('meta[name="theme-color"]');
-    if (themeMeta) themeMeta.setAttribute('content', isPaper ? '#f5f7fa' : '#090a0e');
+    if (themeMeta) themeMeta.setAttribute('content', isPaper ? '#f6f7f9' : '#0b0d14');
     const schemeMeta = document.querySelector('meta[name="color-scheme"]');
     if (schemeMeta) schemeMeta.setAttribute('content', isPaper ? 'light' : 'dark');
     return () => {
-      delete document.documentElement.dataset.theme;
       delete document.body.dataset.theme;
       document.documentElement.style.colorScheme = 'dark';
     };
@@ -242,10 +249,7 @@ function Shell() {
     };
   }, [state.settings.heavyEffects]);
 
-  const subNavBadges = {
-    [ROUTES.QUADRANT_HUB]: derived.upcomingReviews?.length || 0,
-    [ROUTES.CAMPUS]: derived.campus?.lezioniInCoda || 0
-  };
+  const showInterference = derived.fatigued && !state.settings.calmMode;
 
   // V37.0 — Scroll-to-top al cambio pagina.
   //
@@ -280,16 +284,32 @@ function Shell() {
       {/* V36.0 — la grana esiste solo quando gli effetti pesanti sono
           attivi: è un <div> fisso a schermo intero con una texture SVG,
           ripagato in fluidità appena lo si toglie. */}
-      {/* V60 — Shell pulita senza banner/overlay punitivi */}
+      {/* V27.0 — Pillar 3: vignette simbionte a schermo intero, sopra ogni
+          pagina ma sotto toast/modali — Feedback Sensoriale Completo. */}
+      {derived.isMaxCarnageActive && <div className="af-carnage-overlay" />}
+      {/* V39 — interferenza da fatica a livello di Shell (fixed), non più
+          dentro <main>: prima copriva solo il primo schermo e scorreva
+          via col contenuto. */}
+      {showInterference && <div className="af-interference" />}
       <Sidebar currentPage={currentPage} navigate={navigate} />
       <main
         ref={mainScrollRef}
         tabIndex={-1}
-        className="flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport af-stage-container pt-4 lg:pt-8 transition-shadow duration-500 relative outline-none"
+        // V37.0 — il padding orizzontale e inferiore vive ora TUTTO in
+        // `.af-viewport` (index.css) con `max(…, env(safe-area-*))`: due
+        // fonti in conflitto azzeravano il gutter su ogni dispositivo
+        // senza notch. Qui resta solo il padding superiore.
+        className={`flex-1 min-w-0 h-[100dvh] overflow-y-auto af-viewport pt-4 lg:pt-8 transition-shadow duration-500 relative outline-none ${
+          // V36.0 — vedi .af-fatigued in index.css: il segnale di fatica
+          // resta (vignette + bordo interno) ma smette di desaturare e
+          // scurire l'INTERA pagina, cioè di rendere più difficile leggere
+          // proprio quando hai meno risorse per farlo.
+          derived.fatigued ? 'af-fatigued' : ''
+        }`}
       >
-        <div className="max-w-[1280px] mx-auto pt-14 lg:pt-0">
+        <div className="max-w-[1320px] mx-auto pt-14 lg:pt-0">
           <KarenTrophyBridge />
-          <PillarSubNav currentPage={currentPage} navigate={navigate} badges={subNavBadges} />
+          <MaxCarnageBanner />
           <PageErrorBoundary key={currentPage} onRecover={() => navigate(ROUTES.MISSION_CONTROL)}>
             <Suspense fallback={<PageLoadingFallback />}>
               <div id="af-stage" key={currentPage} className="af-page-enter">

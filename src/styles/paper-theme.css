@@ -2,7 +2,7 @@
  * V46 — Tema Chiaro "Paper Lab" ([data-theme='paper'] su <body>)
  * Ottimizzato per sessioni lunghe su iPad Air 11" & PC in luce diurna.
  * ================================================================== */
-:is(html, body)[data-theme='paper'] {
+body[data-theme='paper'] {
   --af-attack-rgb: 220 38 38;
   --af-attack-solid-rgb: 220 38 38;
   --af-attack-dark-rgb: 153 27 27;
@@ -14,28 +14,26 @@
   --af-decay-rgb: 217 119 6;
   --af-on-decay: #ffffff;
 
-  --af-bg-rgb: 245 247 250;
-  --af-surface-rgb: 238 242 247;
+  --af-bg-rgb: 244 246 250;
+  --af-surface-rgb: 238 242 248;
   --af-panel-rgb: 255 255 255;
   --af-panel-2-rgb: 248 250 252;
   --af-panel-3-rgb: 232 238 247;
 
-  --af-line: rgb(15 23 42 / 0.1);
-  --af-line-strong: rgb(15 23 42 / 0.18);
-  --af-track: rgb(15 23 42 / 0.11);
-  --af-track-strong: rgb(15 23 42 / 0.2);
+  --af-line: rgb(15 23 42 / 0.11);
+  --af-line-strong: rgb(15 23 42 / 0.2);
+  --af-track: rgb(15 23 42 / 0.12);
+  --af-track-strong: rgb(15 23 42 / 0.22);
   --af-fg: #0f172a;
   --af-fg-muted: #475569;
   --af-fg-subtle: #526074;
-  --af-shadow-card: 0 1px 2px rgb(15 23 42 / 0.045), 0 8px 20px -18px rgb(15 23 42 / 0.14);
-  --af-shadow-elevated: 0 1px 3px rgb(15 23 42 / 0.06), 0 14px 28px -20px rgb(15 23 42 / 0.16);
-  --af-scrollbar-thumb: rgb(15 23 42 / 0.22);
-  --af-scrollbar-track: transparent;
 
   accent-color: rgb(var(--af-refuel-rgb));
   color-scheme: light;
-  background-image: radial-gradient(960px 360px at 18% -10%, rgb(37 99 235 / 0.04), transparent 64%);
-  background-repeat: no-repeat;
+  background-image:
+    radial-gradient(1000px 440px at 14% -8%, rgb(37 99 235 / 0.055), transparent 65%),
+    radial-gradient(880px 440px at 100% 0%, rgb(220 38 38 / 0.04), transparent 65%);
+  background-size: auto, auto;
 }
 
 body[data-theme='paper'] .ds-card,
@@ -340,18 +338,10 @@ body[data-theme='paper'] .ds-switch:not([data-on='true']) {
 body[data-theme='paper'] .ds-switch::after {
   background: #ffffff;
 }
-:is(html, body)[data-theme='paper'] .af-nav-item-active {
-  background-color: #ffffff;
+body[data-theme='paper'] .af-nav-item-active {
+  background: linear-gradient(90deg, rgb(220 38 38 / 0.1), rgb(37 99 235 / 0.05) 65%, transparent);
   color: #0f172a;
-  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.1), 0 1px 2px rgb(15 23 42 / 0.04);
-}
-:is(html, body)[data-theme='paper'] .af-subnav-tab:hover {
-  background-color: rgb(15 23 42 / 0.045);
-  color: #0f172a;
-}
-:is(html, body)[data-theme='paper'] .af-bottom-nav {
-  background-color: rgb(255 255 255 / 0.96);
-  border-top-color: rgb(15 23 42 / 0.1);
+  box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.08);
 }
 body[data-theme='paper'] .text-red-300 {
   color: #b91c1c;

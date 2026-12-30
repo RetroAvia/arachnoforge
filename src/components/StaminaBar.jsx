@@ -45,9 +45,9 @@ function StaminaBar({ stamina, readinessScore = null, readinessBand = null, comp
               <Icon name="drop" className="w-[18px] h-[18px]" />
             </span>
             <span>
-              <span className="block ds-eyebrow">Energia & capacità cognitiva</span>
-              <span className={`block text-sm font-semibold ${fatigued ? 'text-accent' : 'text-slate-100'}`}>
-                {fatigued ? 'Consigliata una pausa' : safeStamina > 60 ? 'Energia alta' : 'Ritmo moderato'}
+              <span className="block ds-eyebrow">Stamina mentale</span>
+              <span className={`block text-sm font-semibold ${fatigued ? 'text-primary' : 'text-slate-100'}`}>
+                {fatigued ? 'Fatigue attiva' : safeStamina > 60 ? 'In forma' : 'In calo'}
               </span>
             </span>
           </span>
@@ -57,13 +57,14 @@ function StaminaBar({ stamina, readinessScore = null, readinessBand = null, comp
           <span className={barColor} style={{ width: `${safeStamina}%` }} />
         </div>
         {fatigued ? (
-          <p className="text-xs text-accent mt-2 leading-relaxed">
-            Energia bassa: una pausa breve, un protocollo di recupero o la modalità Giornata No (35%) proteggono la costanza senza sforzarti.
+          <p className="text-xs text-primary mt-2 leading-relaxed">
+            XP dimezzati finché la Stamina resta sotto il {FATIGUE_STAMINA_THRESHOLD}%. Una pausa vera o un Daily Protocol la ricaricano.
           </p>
         ) : (
           <p className="text-xs text-slate-500 mt-2 leading-relaxed">
-            Scende gradualmente con lo studio intenso e risale con pause, protocolli giornalieri e sonno. È un indicatore di ritmo sostenibile, non una penalità.
-            {!showReadiness && ' Con la Readiness di oggi (Energia) si adatta anche ai tuoi dati biometrici.'}
+            Scende con le sessioni di Focus (in proporzione alla tua giornata), risale con le pause, i Daily Protocol e alle 03:00. Sotto il{' '}
+            {FATIGUE_STAMINA_THRESHOLD}% gli XP vengono dimezzati.
+            {!showReadiness && ' Con la Readiness di oggi (Suit Telemetry) il consumo si adatta a come hai dormito e a come stai.'}
           </p>
         )}
       </div>
