@@ -30,6 +30,7 @@ import { WORK_MODE, WORK_MODE_META, suggestedWorkMode } from '../utils/sintesiEn
 import { resolveEffectiveSources } from '../utils/nodeGraph.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
 import { goTo, ROUTES } from '../hooks/useArachnoForgeRouter.js';
+import { buildStudyRoomBrief, triggerPersonalOsStudyMacro } from '../utils/ecosystemBridge.js';
 import WebSlingChest from '../components/WebSlingChest.jsx';
 import { daysUntilDateOnly, getDateKey, todayDateOnlyKey } from '../utils/dateUtils.js';
 import { getBriefingForToday } from '../data/briefings.js';
@@ -1049,6 +1050,70 @@ export default function MissionControl() {
       />
 
       <CampusStrip campus={derived.campus} />
+
+      <div
+        className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs"
+        style={{
+          borderColor: 'var(--af-line, rgba(255,255,255,0.12))',
+          backgroundColor: 'rgba(var(--af-panel-rgb, 18 16 17) / 0.72)',
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={async () => {
+              const nextExam = derived.nextExam || null;
+              const brief = buildStudyRoomBrief({
+                activeMateriaTitle: nextExam?.title || '',
+                daysToNextExam: typeof nextExam?.daysLeft === 'number' ? nextExam.daysLeft : null,
+                readinessScore: typeof readinessScore === 'number' ? readinessScore : null,
+              });
+              const res = await triggerPersonalOsStudyMacro(brief.macroId);
+              if (res.ok) {
+                pushToast(`Stanza pronta: ${brief.label}`, 'success');
+              } else {
+                pushToast('Personal OS locale non raggiungibile su questo dispositivo.', 'info');
+              }
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-400/12 px-2.5 py-1.5 font-semibold text-amber-300 transition hover:bg-amber-400/20"
+          >
+            <Icon name="bolt" className="w-3.5 h-3.5" />
+            <span>Prepara Stanza Studio</span>
+          </button>
+          <span className="hidden sm:inline opacity-70" style={{ color: 'var(--af-fg, #fcf7f0)' }}>
+            Sincronizza luci &amp; modalità con Personal OS
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <a
+            href="https://personal-os-hub.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] opacity-85 hover:opacity-100"
+            style={{ borderColor: 'var(--af-line, rgba(255,255,255,0.12))', color: 'var(--af-fg, #fcf7f0)' }}
+          >
+            <Icon name="grid" className="w-3 h-3" /> Personal OS
+          </a>
+          <a
+            href="https://vitruvian-omega.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] opacity-85 hover:opacity-100"
+            style={{ borderColor: 'var(--af-line, rgba(255,255,255,0.12))', color: 'var(--af-fg, #fcf7f0)' }}
+          >
+            <Icon name="heart" className="w-3 h-3" /> Vitruvian
+          </a>
+          <a
+            href="https://retroavia-os.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] opacity-85 hover:opacity-100"
+            style={{ borderColor: 'var(--af-line, rgba(255,255,255,0.12))', color: 'var(--af-fg, #fcf7f0)' }}
+          >
+            <Icon name="chip" className="w-3 h-3" /> RetroAvia-OS
+          </a>
+        </div>
+      </div>
 
       <CalendarAgendaStrip
         gcalSettings={state.settings?.googleCalendar}

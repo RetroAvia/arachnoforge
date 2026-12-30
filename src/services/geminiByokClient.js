@@ -16,8 +16,10 @@ export const FALLBACK_BYOK_MODEL = 'gemini-2.5-flash-lite';
 export const DEFAULT_BYOK_TIMEOUT_MS = 30_000;
 
 export const BYOK_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (ultra-veloce, €0)' },
   { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (consigliato)' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (veloce / riserva)' }
+  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (riserva veloce)' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash (bilanciato)' },
 ];
 
 export function getGeminiByokKey() {
@@ -154,11 +156,15 @@ export async function callGeminiByok({
 
   let res;
   let usedModel = model;
+  const fallbackChain = [...new Set([model, FALLBACK_BYOK_MODEL, 'gemini-3.5-flash-lite'])];
   try {
-    res = await postGenerate({ apiKey: key, model, body, signal: controller.signal });
-    if (res.status === 404 && model !== FALLBACK_BYOK_MODEL) {
-      usedModel = FALLBACK_BYOK_MODEL;
-      res = await postGenerate({ apiKey: key, model: FALLBACK_BYOK_MODEL, body, signal: controller.signal });
+    for (let i = 0; i < fallbackChain.length; i++) {
+      const candidate = fallbackChain[i];
+      usedModel = candidate;
+      res = await postGenerate({ apiKey: key, model: candidate, body, signal: controller.signal });
+      if (res.ok) break;
+      const canRetry = (res.status === 404 || res.status === 429) && i < fallbackChain.length - 1;
+      if (!canRetry) break;
     }
   } catch (err) {
     if (timedOut) {
