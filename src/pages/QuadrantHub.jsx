@@ -60,6 +60,8 @@ import MateriaHeader from './quadrant-hub/MateriaHeader.jsx';
 import NodeDetailPanel from './quadrant-hub/NodeDetailPanel.jsx';
 import ExamRemindersPanel from './quadrant-hub/ExamRemindersPanel.jsx';
 import ExerciseGymPanel from './quadrant-hub/ExerciseGymPanel.jsx';
+import DependencyGraph from '../components/graphs/DependencyGraph.jsx';
+import { buildSubjectTopicGraph } from '../utils/dependencyGraph.js';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
 import StartFocusButton from '../components/quadrant/StartFocusButton.jsx';
@@ -1181,16 +1183,16 @@ export default function QuadrantHub() {
                 }
               />
 
-              {/* V60 — Workspace tabs: Skill Tree, Palestra Esercizi, Note d'esame (WAI-ARIA Tabs) */}
+              {/* V60 — Workspace tabs: Argomenti, Palestra, Mappa, Da ricordare (WAI-ARIA Tabs) */}
               <div
-                className="ds-segmented !grid grid-cols-3 max-w-xl"
+                className="ds-segmented !grid grid-cols-2 sm:grid-cols-4 max-w-2xl"
                 role="tablist"
                 aria-label="Vista materia"
                 onKeyDown={(e) => {
                   const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
                   if (!keys.includes(e.key)) return;
                   e.preventDefault();
-                  const ids = ['tree', 'gym', 'reminders'];
+                  const ids = ['tree', 'gym', 'graph', 'reminders'];
                   const i = ids.indexOf(workspaceTab);
                   const next =
                     e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[ids.length - 1] : ids[(i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
@@ -1223,6 +1225,18 @@ export default function QuadrantHub() {
                   Palestra ({computeExerciseGymSummary(selectedMateria).total})
                 </button>
                 <button
+                  id="wm-tab-graph"
+                  type="button"
+                  role="tab"
+                  tabIndex={workspaceTab === 'graph' ? 0 : -1}
+                  aria-selected={workspaceTab === 'graph'}
+                  onClick={() => setWorkspaceTab('graph')}
+                  className="justify-center"
+                >
+                  <Icon name="map" className="w-3.5 h-3.5 text-cyan-300" />
+                  Mappa
+                </button>
+                <button
                   id="wm-tab-reminders"
                   type="button"
                   role="tab"
@@ -1232,11 +1246,27 @@ export default function QuadrantHub() {
                   className="justify-center"
                 >
                   <Icon name="pin" className="w-3.5 h-3.5 text-accent" />
-                  Da ricordare ({activeRemindersCount})
+                  Note ({activeRemindersCount})
                 </button>
               </div>
 
-              {workspaceTab === 'gym' ? (
+              {workspaceTab === 'graph' ? (
+                <div role="tabpanel" aria-labelledby="wm-tab-graph">
+                  <DependencyGraph
+                    graph={buildSubjectTopicGraph(selectedMateria)}
+                    title={`Mappa argomenti · ${selectedMateria.nome}`}
+                    actionLabel="Apri argomento"
+                    emptyMessage="Aggiungi almeno un argomento per visualizzare la mappa delle dipendenze."
+                    onNodeAction={(gNode) => {
+                      const target = selectedSfide.find((s) => s.id === gNode.sfidaId);
+                      if (target) {
+                        setWorkspaceTab('tree');
+                        openNodeDetail(target);
+                      }
+                    }}
+                  />
+                </div>
+              ) : workspaceTab === 'gym' ? (
                 <div role="tabpanel" aria-labelledby="wm-tab-gym">
                   <ExerciseGymPanel
                     materia={selectedMateria}
