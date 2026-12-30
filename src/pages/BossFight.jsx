@@ -13,6 +13,7 @@ import PageHeader from '../components/PageHeader.jsx';
 import { formatInt, minutiLabel } from '../utils/format.js';
 import { SIMULATION_MIN_MINUTES } from '../state/reducer.js';
 import { haProvaScritta } from '../utils/appelli.js';
+import { buildPreExam48hChecklist, AUTONOMY_META } from '../utils/exerciseGym.js';
 
 const PHASES = { SETUP: 'SETUP', FIGHTING: 'FIGHTING', WON: 'WON', LOST: 'LOST' };
 const HP_PENALTY = 20;
@@ -439,8 +440,8 @@ export default function BossFight() {
       <PageHeader
         eyebrow="Simulazione d'esame"
         icon="crosshair"
-        title="Sinister Six Simulator"
-        subtitle="Una prova d'esame a tempo, come quella vera. Ogni soluzione sbirciata è un colpo del Villain."
+        title="Simulatore Esami"
+        subtitle="Una prova d’esame a tempo, come quella vera. Ogni soluzione sbirciata riduce il punteggio."
       />
 
       {phase === PHASES.SETUP && (
@@ -526,6 +527,38 @@ export default function BossFight() {
           </section>
 
           <div className="xl:col-span-2 space-y-5">
+            {materia && (() => {
+              const cl = buildPreExam48hChecklist(materia);
+              if (cl.weakTypes.length === 0 && cl.topErrors.length === 0) return null;
+              return (
+                <section className={`${CARD} space-y-3`} aria-label="Focus Palestra Esercizi">
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-[15px] font-semibold text-white">Focus Palestra Esercizi</h2>
+                    <span className="ds-badge ds-badge-cyan ds-num">{cl.masteryPct}%</span>
+                  </div>
+                  {cl.weakTypes.length > 0 && (
+                    <ul className="space-y-1.5 text-xs text-slate-200">
+                      {cl.weakTypes.slice(0, 3).map((wt) => (
+                        <li key={`${wt.sfidaId}-${wt.id}`} className="flex items-center justify-between gap-2">
+                          <span className="truncate">{wt.name}</span>
+                          <span className={AUTONOMY_META[wt.autonomy].badge}>{AUTONOMY_META[wt.autonomy].shortLabel}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {cl.topErrors.length > 0 && (
+                    <div className="pt-2 border-t border-line flex flex-wrap gap-1.5">
+                      {cl.topErrors.slice(0, 2).map((err) => (
+                        <span key={err.id} className={BADGE.amber}>
+                          {err.label} ({err.count}x)
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
+
             <section className={`${CARD} space-y-3`} aria-label="Regole">
               <h2 className="text-[15px] font-semibold text-white">Regole dello scontro</h2>
               <ul className="space-y-2.5">

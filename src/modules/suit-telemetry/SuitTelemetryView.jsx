@@ -386,8 +386,8 @@ export default function SuitTelemetryView() {
     <PageHeader
       eyebrow="Readiness e dati biometrici"
       icon="heart"
-      title="Suit Telemetry & Neural Diagnostics"
-      subtitle="Quanto sei pronto oggi, dai dati del tuo iPhone e da come ti senti. Karen usa il Readiness per calibrare timer e carico della giornata."
+      title="Readiness & Energia"
+      subtitle="Quanto sei pronto oggi dai dati del tuo iPhone e da come ti senti: K.A.R.E.N. adatta carico e timer di conseguenza."
       actions={actions}
     />
   );

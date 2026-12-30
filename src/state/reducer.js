@@ -121,6 +121,15 @@ import {
   handleAutoLinkAnkiDecks,
   handleImportAnkiReviews
 } from './v51AnkiHandlers.js';
+import {
+  handleSaveEveningShutdown,
+  handleSetSfidaMicroSteps,
+  handleToggleSfidaMicroStep,
+  handleUpdateSfidaPointer,
+  handleUpsertExerciseType,
+  handleDeleteExerciseType,
+  handleLogIgnitionComplete
+} from './v60Handlers.js';
 
 export {
   MAX_COMBAT_LOG,
@@ -342,6 +351,21 @@ export function reducer(state, action) {
         todayFocusMinutes,
         applyStudyDayStreak
       });
+
+    case 'SAVE_EVENING_SHUTDOWN':
+      return handleSaveEveningShutdown(state, action);
+    case 'SET_SFIDA_MICRO_STEPS':
+      return handleSetSfidaMicroSteps(state, action);
+    case 'TOGGLE_SFIDA_MICRO_STEP':
+      return handleToggleSfidaMicroStep(state, action);
+    case 'UPDATE_SFIDA_POINTER':
+      return handleUpdateSfidaPointer(state, action);
+    case 'UPSERT_EXERCISE_TYPE':
+      return handleUpsertExerciseType(state, action);
+    case 'DELETE_EXERCISE_TYPE':
+      return handleDeleteExerciseType(state, action);
+    case 'LOG_IGNITION_COMPLETE':
+      return handleLogIgnitionComplete(state, action);
 
     default:
       return state;

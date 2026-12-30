@@ -6,16 +6,16 @@ const OPEN_EVENT = 'af:command-palette';
 const LazyPaletteDialog = lazy(() => import('./CommandPaletteDialog.jsx'));
 
 export const NAV = [
-  { route: ROUTES.MISSION_CONTROL, label: 'Stark-Web Terminal', hint: 'Home, timer e piano del giorno', icon: 'terminal', key: '1', kw: 'home timer oggi piano quota adesso' },
-  { route: ROUTES.QUADRANT_HUB, label: 'The Web-Matrix', hint: 'Materie, nodi e Skill Tree', icon: 'web', key: '2', kw: 'materie esami nodi argomenti skill tree' },
-  { route: ROUTES.PIANO, label: 'Web-Swing Route', hint: 'Piano della sessione giorno per giorno', icon: 'trendUp', key: '3', kw: 'piano sessione calendario scadenze appelli settimane scenari' },
-  { route: ROUTES.CAMPUS, label: 'Empire State University', hint: 'Semestre, orario e lezioni', icon: 'calendar', key: '4', kw: 'lezioni orario semestre campus sintesi' },
-  { route: ROUTES.BOSS_FIGHT, label: 'Sinister Six Simulator', hint: 'Simulazione d’esame a tempo', icon: 'crosshair', key: '5', kw: 'boss fight simulazione esame villain' },
-  { route: ROUTES.STAR_LOG, label: 'Daily Bugle Archives', hint: 'Storico, heatmap e statistiche', icon: 'newspaper', key: '6', kw: 'storico statistiche heatmap sessioni star log' },
-  { route: ROUTES.ARMORY, label: 'Suit Lab & Trophies', hint: 'Premi, trofei e Skill Tree', icon: 'flask', key: '7', kw: 'premi shop trofei inventario skill token armory' },
-  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Multiverse Simulator', hint: 'Media, laurea e scenari', icon: 'multiverse', key: '8', kw: 'media voto laurea gpa what if' },
-  { route: ROUTES.SUIT_TELEMETRY, label: 'Suit Telemetry', hint: 'Readiness e dati biometrici', icon: 'heart', key: '9', kw: 'salute sonno battito readiness telemetria' },
-  { route: ROUTES.CORE_CONFIG, label: 'Karen OS Settings', hint: 'Impostazioni, backup e dati', icon: 'chip', key: '0', kw: 'impostazioni settings backup esporta importa timer suoni tema' }
+  { route: ROUTES.MISSION_CONTROL, label: 'Oggi', hint: 'Focus, timer e piano del giorno', icon: 'target', key: '1', kw: 'home oggi stark terminal timer piano quota adesso' },
+  { route: ROUTES.QUADRANT_HUB, label: 'Materie · Argomenti & Risorse', hint: 'Argomenti, risorse e ripassi FSRS', icon: 'web', key: '2', kw: 'materie web matrix esami nodi argomenti skill tree fsrs' },
+  { route: ROUTES.PIANO, label: 'Piano · Tabella di Marcia', hint: 'Piano della sessione giorno per giorno', icon: 'trendUp', key: '3', kw: 'piano route web swing calendario scadenze appelli settimane' },
+  { route: ROUTES.CAMPUS, label: 'Piano · Lezioni & Appelli', hint: 'Semestre, orario e lezioni', icon: 'calendar', key: '4', kw: 'lezioni orario semestre campus empire sintesi appelli' },
+  { route: ROUTES.BOSS_FIGHT, label: 'Materie · Simulatore Esami', hint: 'Simulazione d’esame a tempo', icon: 'crosshair', key: '5', kw: 'boss fight sinister six simulazione esame villain' },
+  { route: ROUTES.STAR_LOG, label: 'Analisi · Storico & Bilancio', hint: 'Storico, heatmap e bilancio S/T/E/R', icon: 'newspaper', key: '6', kw: 'analisi storico statistiche heatmap sessioni star log daily bugle' },
+  { route: ROUTES.ARMORY, label: 'Analisi · Traguardi & Suit', hint: 'Trofei, badge e temi estetici', icon: 'flask', key: '7', kw: 'premi shop trofei inventario skill token armory suit lab' },
+  { route: ROUTES.MULTIVERSE_SIMULATOR, label: 'Piano · Scenari What-If', hint: 'Media, laurea e scenari', icon: 'multiverse', key: '8', kw: 'multiverse media voto laurea gpa what if scenari' },
+  { route: ROUTES.SUIT_TELEMETRY, label: 'Analisi · Readiness & Energia', hint: 'Readiness e dati biometrici', icon: 'heart', key: '9', kw: 'energia salute sonno battito readiness telemetria suit' },
+  { route: ROUTES.CORE_CONFIG, label: 'Impostazioni', hint: 'Cloud, Anki, Calendar, backup e AI', icon: 'chip', key: '0', kw: 'impostazioni settings karen config backup esporta importa timer suoni tema' }
 ];
 
 export function openCommandPalette(section = null) {

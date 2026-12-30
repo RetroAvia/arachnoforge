@@ -677,7 +677,7 @@ main .backdrop-blur-3xl {
 .af-viewport {
   padding-left: max(1rem, env(safe-area-inset-left));
   padding-right: max(1rem, env(safe-area-inset-right));
-  padding-bottom: max(1.5rem, env(safe-area-inset-bottom));
+  padding-bottom: max(5.5rem, calc(4.75rem + env(safe-area-inset-bottom)));
 }
 @media (min-width: 768px) {
   .af-viewport {

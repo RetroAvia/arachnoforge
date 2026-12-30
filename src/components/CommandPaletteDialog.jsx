@@ -17,11 +17,11 @@ function normalize(s) {
 
 const SHORTCUTS = [
   { keys: [shortcutLabel('K')], label: 'Apri la palette comandi' },
-  { keys: ['Alt', '1…0'], label: 'Vai alle sezioni della barra laterale in ordine (Alt+0: Settings)' },
+  { keys: ['Alt', '1…0'], label: 'Vai rapidamente a ogni vista o pilastro (Alt+0: Impostazioni)' },
   { keys: ['?'], label: 'Mostra queste scorciatoie' },
-  { keys: ['Spazio'], label: 'Timer: avvia, metti in pausa, riprendi (Stark-Web Terminal)' },
-  { keys: ['Esc'], label: 'Sensory Zero on/off (Stark-Web Terminal)' },
-  { keys: ['D'], label: 'Mostra/nascondi briefing, quota e missioni (Stark-Web Terminal)' },
+  { keys: ['Spazio'], label: 'Timer: avvia, metti in pausa, riprendi (Oggi)' },
+  { keys: ['Esc'], label: 'Sensory Zero on/off (Oggi)' },
+  { keys: ['D'], label: 'Mostra/nascondi briefing, quota e missioni (Oggi)' },
   { keys: ['1', '2', '3'], label: 'Debriefing: Flow, Normale o Distratta, a fine sessione' }
 ];
 

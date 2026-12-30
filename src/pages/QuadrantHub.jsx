@@ -47,17 +47,21 @@ import {
 } from '../data/vanvitelliCourseMap.js';
 import { FORMATO_ESAME, normalizeAppelli, planningExamDate, derivedExamFields, haProvaScritta } from '../utils/appelli.js';
 import { MIN_VOTO, MAX_VOTO, LODE_VALUE } from '../utils/gpaEngine.js';
-import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM, BADGE } from '../utils/designSystem.js';
+import { CARD, BTN_PRIMARY, BTN_SECONDARY, BTN_GHOST, BTN_SM } from '../utils/designSystem.js';
 import { KarenSuggestorPanel, BountyBoardPanel } from './quadrant-hub/KarenPanels.jsx';
 import { PianoAppuntiPanel } from './quadrant-hub/ForgiaAppunti.jsx';
 import { normalizeFonti } from '../utils/sintesiEngine.js';
 import { collectMateriaReminders } from '../utils/errorNotebook.js';
+import { computeExerciseGymSummary } from '../utils/exerciseGym.js';
 import { indexStarLogBySfida } from '../utils/nodeTelemetry.js';
 import { ParentModuleCard } from './quadrant-hub/SkillTreeNodes.jsx';
 import MateriaListPanel from './quadrant-hub/MateriaList.jsx';
 import MateriaHeader from './quadrant-hub/MateriaHeader.jsx';
 import NodeDetailPanel from './quadrant-hub/NodeDetailPanel.jsx';
 import ExamRemindersPanel from './quadrant-hub/ExamRemindersPanel.jsx';
+import ExerciseGymPanel from './quadrant-hub/ExerciseGymPanel.jsx';
+import DependencyGraph from '../components/graphs/DependencyGraph.jsx';
+import { buildSubjectTopicGraph } from '../utils/dependencyGraph.js';
 import { VERDICT_META } from '../utils/examReadiness.js';
 import ExamReadinessCard from './quadrant-hub/ExamReadiness.jsx';
 import StartFocusButton from '../components/quadrant/StartFocusButton.jsx';
@@ -988,6 +992,16 @@ export default function QuadrantHub() {
         onToggleReminderPin={(remId) => actions.toggleExamReminderPin(selectedMateria.id, liveNodeDetail.id, remId)}
         onToggleReminderDone={(remId) => actions.toggleExamReminderDone(selectedMateria.id, liveNodeDetail.id, remId)}
         onDeleteReminder={(remId) => actions.deleteExamReminder(selectedMateria.id, liveNodeDetail.id, remId)}
+        onUpdatePointer={(mId, sId, ptr) => {
+          actions.updateSfidaPointer(mId, sId, ptr);
+          pushToast('Puntatore risorsa salvato.', 'success');
+        }}
+        onSetMicroSteps={(mId, sId, steps) => actions.setSfidaMicroSteps(mId, sId, steps)}
+        onToggleMicroStep={(mId, sId, stepId) => actions.toggleSfidaMicroStep(mId, sId, stepId)}
+        onStartQuickFocus={(mId, sId) => {
+          goTo(ROUTES.MISSION_CONTROL);
+          requestIntent(INTENT.TIMER_FOCUS_ON, { materiaId: mId, sfidaId: sId, minutes: 5 });
+        }}
       />
     );
   };
@@ -1072,8 +1086,8 @@ export default function QuadrantHub() {
       <PageHeader
         eyebrow="Piano di studi"
         icon="web"
-        title="The Web-Matrix"
-        subtitle="Le tue materie in ordine di priorità. Per ognuna: l'albero degli argomenti, la prontezza d'esame e i ripassi."
+        title="Materie"
+        subtitle="Programma, puntatori UNI leggeri, micro-step K.A.R.E.N., Palestra Esercizi e ripassi."
         actions={
           <>
             <button type="button" onClick={() => setSpiderSenseDrawerOpen(true)} className={BTN_GHOST}>
@@ -1169,19 +1183,19 @@ export default function QuadrantHub() {
                 }
               />
 
-              {/* V46 — Workspace tabs: Skill Tree vs Da ricordare & Errori (WAI-ARIA Tabs) */}
+              {/* V60 — Workspace tabs: Argomenti, Palestra, Mappa, Da ricordare (WAI-ARIA Tabs) */}
               <div
-                className="ds-segmented !grid grid-cols-2 max-w-md"
+                className="ds-segmented !grid grid-cols-2 sm:grid-cols-4 max-w-2xl"
                 role="tablist"
                 aria-label="Vista materia"
                 onKeyDown={(e) => {
                   const keys = ['ArrowRight', 'ArrowLeft', 'Home', 'End'];
                   if (!keys.includes(e.key)) return;
                   e.preventDefault();
-                  const ids = ['tree', 'reminders'];
+                  const ids = ['tree', 'gym', 'graph', 'reminders'];
                   const i = ids.indexOf(workspaceTab);
                   const next =
-                    e.key === 'Home' ? 'tree' : e.key === 'End' ? 'reminders' : ids[(i + 1) % ids.length];
+                    e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[ids.length - 1] : ids[(i + (e.key === 'ArrowRight' ? 1 : -1) + ids.length) % ids.length];
                   setWorkspaceTab(next);
                   requestAnimationFrame(() => document.getElementById(`wm-tab-${next}`)?.focus());
                 }}
@@ -1196,7 +1210,31 @@ export default function QuadrantHub() {
                   className="justify-center"
                 >
                   <Icon name="layers" className="w-3.5 h-3.5" />
-                  Skill Tree ({selectedSfide.length})
+                  Argomenti ({selectedSfide.length})
+                </button>
+                <button
+                  id="wm-tab-gym"
+                  type="button"
+                  role="tab"
+                  tabIndex={workspaceTab === 'gym' ? 0 : -1}
+                  aria-selected={workspaceTab === 'gym'}
+                  onClick={() => setWorkspaceTab('gym')}
+                  className="justify-center"
+                >
+                  <Icon name="target" className="w-3.5 h-3.5 text-secondary" />
+                  Palestra ({computeExerciseGymSummary(selectedMateria).total})
+                </button>
+                <button
+                  id="wm-tab-graph"
+                  type="button"
+                  role="tab"
+                  tabIndex={workspaceTab === 'graph' ? 0 : -1}
+                  aria-selected={workspaceTab === 'graph'}
+                  onClick={() => setWorkspaceTab('graph')}
+                  className="justify-center"
+                >
+                  <Icon name="map" className="w-3.5 h-3.5 text-cyan-300" />
+                  Mappa
                 </button>
                 <button
                   id="wm-tab-reminders"
@@ -1208,11 +1246,36 @@ export default function QuadrantHub() {
                   className="justify-center"
                 >
                   <Icon name="pin" className="w-3.5 h-3.5 text-accent" />
-                  Da ricordare ({activeRemindersCount})
+                  Note ({activeRemindersCount})
                 </button>
               </div>
 
-              {workspaceTab === 'reminders' ? (
+              {workspaceTab === 'graph' ? (
+                <div role="tabpanel" aria-labelledby="wm-tab-graph">
+                  <DependencyGraph
+                    graph={buildSubjectTopicGraph(selectedMateria)}
+                    title={`Mappa argomenti · ${selectedMateria.nome}`}
+                    actionLabel="Apri argomento"
+                    emptyMessage="Aggiungi almeno un argomento per visualizzare la mappa delle dipendenze."
+                    onNodeAction={(gNode) => {
+                      const target = selectedSfide.find((s) => s.id === gNode.sfidaId);
+                      if (target) {
+                        setWorkspaceTab('tree');
+                        openNodeDetail(target);
+                      }
+                    }}
+                  />
+                </div>
+              ) : workspaceTab === 'gym' ? (
+                <div role="tabpanel" aria-labelledby="wm-tab-gym">
+                  <ExerciseGymPanel
+                    materia={selectedMateria}
+                    onUpsertExerciseType={actions.upsertExerciseType}
+                    onDeleteExerciseType={actions.deleteExerciseType}
+                    onCopySuccess={(msg) => pushToast(msg, 'success')}
+                  />
+                </div>
+              ) : workspaceTab === 'reminders' ? (
                 <div role="tabpanel" aria-labelledby="wm-tab-reminders">
                 <ExamRemindersPanel
                   materia={selectedMateria}

@@ -67,7 +67,17 @@ import {
 // tema chiaro `PAPER` e recupero giornaliero (`recoveryDayKey`).
 // V47 (16.0.0): integrazione bidirezionale Google Calendar
 // (`settings.googleCalendar` e cache locale `googleCalendar`).
-export const SCHEMA_VERSION = '16.0.0';
+// V60 (17.0.0): motore anti-procrastinazione e Palestra Esercizi
+// (`sfida.nextStepHint`, `sfida.resourceRef`, `sfida.microSteps`,
+// `sfida.exerciseTypes`, `profile.eveningShutdown`,
+// `profile.lastIgnitionDateKey`, `profile.ignitionsCompleted`).
+export const SCHEMA_VERSION = '17.0.0';
+export const EXERCISE_AUTONOMY = {
+  BLOCKED: 'BLOCKED',
+  AIDED: 'AIDED',
+  SOLO: 'SOLO',
+  TIMED: 'TIMED'
+};
 // V39.0 (12.0.0): `campus` — semestri, orario settimanale, fase di
 // studio (lezioni/sessione). Vedi utils/campusEngine.js. `sfida.
 // chiusoDaVerbale` marca i nodi chiusi d'ufficio dall'esame verbalizzato,
@@ -168,7 +178,11 @@ export function createDefaultState() {
       // V42 — tetto giornaliero di Stamina e XP dai Daily Protocols.
       protocolDayKey: null,
       protocolStaminaToday: 0,
-      protocolXpToday: 0
+      protocolXpToday: 0,
+      // V60 — Rituale di chiusura serale 30s & Avvio Ignition 5m
+      eveningShutdown: null,
+      lastIgnitionDateKey: null,
+      ignitionsCompleted: 0
     },
     settings: {
       focusTime: 25,
@@ -299,8 +313,75 @@ const MAX_SIMULAZIONI_PER_MATERIA = 20;
 const MAX_NOTE_LOG_PER_NODO = 12;
 const MAX_RELATED_PER_NODO = 12;
 const MAX_REMINDERS_PER_NODO = 30;
+const MAX_MICRO_STEPS_PER_NODO = 20;
+const MAX_EXERCISE_TYPES_PER_NODO = 30;
 const VALID_ERROR_TAGS = new Set(['IPOTESI', 'SEGNO', 'UNITA', 'IMPOSTAZIONE', 'CALCOLO']);
+const VALID_AUTONOMY = new Set(Object.values(EXERCISE_AUTONOMY));
 export const MAX_DAY_CLOSURES = 90;
+
+export function normalizeMicroSteps(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  raw.forEach((step, idx) => {
+    if (!step || typeof step !== 'object') return;
+    const label = typeof step.label === 'string' ? step.label.trim().slice(0, 140) : '';
+    if (!label) return;
+    let id = typeof step.id === 'string' && step.id.trim() ? step.id.trim() : `ms_${idx}_${label.slice(0, 8).replace(/\W+/g, '')}`;
+    let n = 1;
+    const base = id;
+    while (seen.has(id)) {
+      n += 1;
+      id = `${base}_${n}`;
+    }
+    seen.add(id);
+    const estRaw = Math.round(Number(step.estMin));
+    const estMin = Number.isFinite(estRaw) && estRaw > 0 ? Math.max(5, Math.min(60, estRaw)) : 10;
+    out.push({ id, label, estMin, done: step.done === true });
+  });
+  return out.slice(0, MAX_MICRO_STEPS_PER_NODO);
+}
+
+export function normalizeExerciseTypes(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  const seen = new Set();
+  raw.forEach((item, idx) => {
+    if (!item || typeof item !== 'object') return;
+    const name = typeof item.name === 'string' ? item.name.trim().slice(0, 120) : '';
+    if (!name) return;
+    let id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `ex_${idx}_${name.slice(0, 8).replace(/\W+/g, '')}`;
+    let n = 1;
+    const base = id;
+    while (seen.has(id)) {
+      n += 1;
+      id = `${base}_${n}`;
+    }
+    seen.add(id);
+    const rawAutonomy = typeof item.autonomy === 'string' ? item.autonomy.trim().toUpperCase() : '';
+    const autonomy = VALID_AUTONOMY.has(rawAutonomy) ? rawAutonomy : EXERCISE_AUTONOMY.BLOCKED;
+    const countRaw = Math.round(Number(item.count));
+    const count = Number.isFinite(countRaw) && countRaw >= 0 ? countRaw : 0;
+    const lastPracticedAt = typeof item.lastPracticedAt === 'string' && item.lastPracticedAt ? item.lastPracticedAt : null;
+    out.push({ id, name, autonomy, count, lastPracticedAt });
+  });
+  return out.slice(0, MAX_EXERCISE_TYPES_PER_NODO);
+}
+
+export function normalizeEveningShutdown(raw) {
+  if (!raw || typeof raw !== 'object' || !isValidDateKey(raw.dateKey)) return null;
+  const nextAction = typeof raw.nextAction === 'string' ? raw.nextAction.trim().slice(0, 240) : '';
+  const moodRaw = Number(raw.mood);
+  const mood = Number.isInteger(moodRaw) && moodRaw >= 1 && moodRaw <= 5 ? moodRaw : null;
+  return {
+    dateKey: raw.dateKey,
+    nextAction,
+    materiaId: typeof raw.materiaId === 'string' && raw.materiaId ? raw.materiaId : null,
+    sfidaId: typeof raw.sfidaId === 'string' && raw.sfidaId ? raw.sfidaId : null,
+    mood,
+    savedAt: typeof raw.savedAt === 'string' && raw.savedAt ? raw.savedAt : new Date().toISOString()
+  };
+}
 
 function nonNegInt(v) {
   const n = Math.round(Number(v));
@@ -605,6 +686,11 @@ function migrateSfida(raw, index, arr, { isPreV14 = false } = {}) {
     examReminders: normalizeExamReminders(raw.examReminders),
     // V51 — Mazzi Anki collegati a questo argomento (supporta scritto + orale).
     ankiDecks: sanitizeSfidaAnkiDecks(raw.ankiDecks),
+    // V60 — Puntatore chirurgico UNI leggero, micro-step e Palestra Esercizi.
+    nextStepHint: typeof raw.nextStepHint === 'string' ? raw.nextStepHint.trim().slice(0, 200) : '',
+    resourceRef: typeof raw.resourceRef === 'string' ? raw.resourceRef.trim().slice(0, 160) : '',
+    microSteps: normalizeMicroSteps(raw.microSteps),
+    exerciseTypes: normalizeExerciseTypes(raw.exerciseTypes),
     // V42 — XP del completamento: `null` su un nodo completato prima della
     // V42 (importo non noto: riaprirlo non ritira niente).
     xpAwarded: Number.isFinite(Number(raw.xpAwarded)) && raw.xpAwarded !== null ? Math.max(0, Number(raw.xpAwarded)) : status === PERSISTED_STATUS.COMPLETED ? null : 0,
@@ -802,7 +888,11 @@ export function hydrateState(rawState) {
     carnageActivations: nonNegInt(rawProfile.carnageActivations),
     protocolDayKey: typeof rawProfile.protocolDayKey === 'string' ? rawProfile.protocolDayKey : null,
     protocolStaminaToday: nonNegInt(rawProfile.protocolStaminaToday),
-    protocolXpToday: nonNegInt(rawProfile.protocolXpToday)
+    protocolXpToday: nonNegInt(rawProfile.protocolXpToday),
+    // V60 — Rituale chiusura serale 30s & Avvio Ignition 5m
+    eveningShutdown: normalizeEveningShutdown(rawProfile.eveningShutdown),
+    lastIgnitionDateKey: isValidDateKey(rawProfile.lastIgnitionDateKey) ? rawProfile.lastIgnitionDateKey : null,
+    ignitionsCompleted: nonNegInt(rawProfile.ignitionsCompleted)
   };
   // V42 — la vecchia finestra Maximum Carnage dava Stamina gratis e
   // partiva da sola; una finestra rimasta aperta dal salvataggio resta
