@@ -53,7 +53,9 @@ export function handleAddMateria(state, action) {
     simulazioni: [],
     focusMinutesLibere: 0,
     ricostruzione: null,
-    tipoPiano: p.tipoPiano || (p.courseId ? 'PIANO' : 'SCELTA')
+    tipoPiano: p.tipoPiano || (p.courseId ? 'PIANO' : 'SCELTA'),
+    professore: typeof p.professore === 'string' ? p.professore.trim().slice(0, 120) : '',
+    schedaUrl: typeof p.schedaUrl === 'string' ? p.schedaUrl.trim().slice(0, 500) : ''
   };
   bozza.formatoEsame = p.formatoEsame || (isUngradedMateria(bozza) ? 'IDONEITA' : 'SCRITTO_ORALE');
   if (!isUngradedMateria(bozza) && Number.isFinite(p.voto) && p.voto >= 18 && p.voto <= 30) {

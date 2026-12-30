@@ -420,8 +420,8 @@ export default function Sidebar({ currentPage, navigate }) {
           </button>
         </div>
 
-        {/* Ricerca rapida / palette comandi */}
-        <div className="px-3 pb-2.5">
+        {/* Ricerca rapida / palette comandi + Formulario KaTeX */}
+        <div className="px-3 pb-2.5 space-y-1.5">
           <button
             type="button"
             onClick={() => {
@@ -433,6 +433,17 @@ export default function Sidebar({ currentPage, navigate }) {
             <Icon name="search" className="w-4 h-4" />
             <span className="flex-1 truncate">Cerca o vai a…</span>
             <span className="ds-kbd">{shortcutLabel('K')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMobileOpen(false);
+              window.dispatchEvent(new CustomEvent('af:open-formulary'));
+            }}
+            className="w-full flex items-center gap-2.5 rounded-lg border border-line bg-panel/40 hover:bg-panel-2 hover:border-secondary/40 px-3 py-1.5 text-left text-xs text-slate-300 transition-colors"
+          >
+            <Icon name="book" className="w-3.5 h-3.5 text-secondary" />
+            <span className="flex-1 truncate">Formulario KaTeX</span>
           </button>
         </div>
 

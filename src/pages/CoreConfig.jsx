@@ -25,6 +25,7 @@ import { Panel, Section, SettingRow, Switch } from './core-config/CorePrimitives
 import AppearanceSection from './core-config/AppearanceSection.jsx';
 import GoogleCalendarSection from './core-config/GoogleCalendarSection.jsx';
 import AnkiSection from './core-config/AnkiSection.jsx';
+import NotionSyncSection from './core-config/NotionSyncSection.jsx';
 import { validateAdminPassphrase, isAdminPassphraseConfigured } from '../utils/adminOverride.js';
 import { validateImportedProfile } from '../utils/storage.js';
 import { oldestDetailedMonth } from '../utils/starLogMaintenance.js';
@@ -50,6 +51,7 @@ const SECTIONS = [
   { id: 'cfg-piano', label: 'Piano di studio', icon: 'calendar' },
   { id: 'cfg-gcal', label: 'Google Calendar', icon: 'calendar' },
   { id: 'cfg-anki', label: 'Anki · Flashcard', icon: 'layers' },
+  { id: 'cfg-notion', label: 'Piano Notion', icon: 'book' },
   { id: 'cfg-avvisi', label: 'Suoni e notifiche', icon: 'speaker' },
   { id: 'cfg-calibrazione', label: 'Calibrazione', icon: 'gauge' },
   { id: 'cfg-bridge', label: 'Intelligence Bridge', icon: 'sparkles' },
@@ -904,6 +906,9 @@ export default function CoreConfig() {
             onAutoLink={actions.autoLinkAnkiDecks}
             pushToast={pushToast}
           />
+
+          {/* ------------------------------------------------ PIANO NOTION */}
+          <NotionSyncSection />
 
           {/* ------------------------------------------------ AVVISI */}
           <Section id="cfg-avvisi" title="Suoni e notifiche">

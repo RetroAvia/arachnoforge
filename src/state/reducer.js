@@ -29,6 +29,14 @@ import {
   applyReviewSfida
 } from './reducerShared.js';
 import {
+  handleAddCustomFormula,
+  handleDeleteCustomFormula,
+  handleAddCompito,
+  handleToggleCompito,
+  handleDeleteCompito,
+  handleSyncNotionMetadata
+} from './v56NotionHandlers.js';
+import {
   handleAddMateria,
   handleUpdateMateria,
   handleSetAppelloEsito,
@@ -342,6 +350,19 @@ export function reducer(state, action) {
         todayFocusMinutes,
         applyStudyDayStreak
       });
+
+    case 'ADD_CUSTOM_FORMULA':
+      return handleAddCustomFormula(state, action);
+    case 'DELETE_CUSTOM_FORMULA':
+      return handleDeleteCustomFormula(state, action);
+    case 'ADD_COMPITO':
+      return handleAddCompito(state, action);
+    case 'TOGGLE_COMPITO':
+      return handleToggleCompito(state, action);
+    case 'DELETE_COMPITO':
+      return handleDeleteCompito(state, action);
+    case 'SYNC_NOTION_METADATA':
+      return handleSyncNotionMetadata(state, action, { pushLog });
 
     default:
       return state;

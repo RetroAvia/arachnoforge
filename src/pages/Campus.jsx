@@ -29,6 +29,7 @@ import {
 } from '../utils/campusEngine.js';
 import { pagineLabel } from '../utils/format.js';
 import { colorFor } from '../utils/materiaColors.js';
+import CompitiBoard from './campus/CompitiBoard.jsx';
 
 /**
  * V39.0 — EMPIRE STATE UNIVERSITY.
@@ -1307,6 +1308,8 @@ export default function Campus() {
             />
         </>
       )}
+
+      <CompitiBoard />
 
       {lezioneModal && semestre && (
         <LezioneModal

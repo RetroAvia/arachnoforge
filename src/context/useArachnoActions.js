@@ -204,6 +204,12 @@ export function useArachnoActions({
         });
       },
       updateMateria: (id, patch) => dispatch({ type: 'UPDATE_MATERIA', payload: { id, patch } }),
+      addCustomFormula: (formula) => dispatch({ type: 'ADD_CUSTOM_FORMULA', payload: formula }),
+      deleteCustomFormula: (id) => dispatch({ type: 'DELETE_CUSTOM_FORMULA', payload: { id } }),
+      addCompito: (compito) => dispatch({ type: 'ADD_COMPITO', payload: compito }),
+      toggleCompito: (id) => dispatch({ type: 'TOGGLE_COMPITO', payload: { id } }),
+      deleteCompito: (id) => dispatch({ type: 'DELETE_COMPITO', payload: { id } }),
+      syncNotionMetadata: (opts = {}) => dispatch({ type: 'SYNC_NOTION_METADATA', payload: opts }),
       deleteMateria: (id) => {
         const prev = stateRef.current;
         const list = Array.isArray(prev.materie) ? prev.materie : [];

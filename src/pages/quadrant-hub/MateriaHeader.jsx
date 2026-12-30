@@ -15,6 +15,7 @@ import {
   semestreLabel
 } from '../../data/vanvitelliCourseMap.js';
 import { materiaWorkBreakdown } from '../../utils/sintesiEngine.js';
+import { NOTION_COURSE_META } from '../../data/notionUniversitySeed.js';
 
 // =====================================================================
 // V41 — Testata della materia aperta nel Web-Matrix: chi è, quando è
@@ -171,6 +172,9 @@ export default function MateriaHeader({
     : tipo === TIPO_PIANO.EXTRA
     ? 'Sovrannumerario · fuori dalla laurea'
     : TIPO_PIANO_META[tipo]?.label || 'Materia libera';
+  const notionMeta = materia.courseId ? NOTION_COURSE_META[materia.courseId] : null;
+  const professore = (materia.professore || notionMeta?.professore || '').trim();
+  const schedaUrl = (materia.schedaUrl || notionMeta?.schedaUrl || '').trim();
   const eyebrow = annoSem ? `${annoSem} · ${baseLabel}` : baseLabel;
   const vMeta = readiness && verdictMeta ? verdictMeta[readiness.verdict] || verdictMeta.UNKNOWN : null;
   const readinessLabel = vMeta ? vMeta.short : '';
@@ -224,6 +228,35 @@ export default function MateriaHeader({
                 </span>
               )}
             </div>
+            {(professore || schedaUrl) && (
+              <div className="mt-2 flex items-center gap-3 flex-wrap text-xs text-slate-400">
+                {professore && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Icon name="user" className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Prof. {professore}</span>
+                  </span>
+                )}
+                {schedaUrl && (
+                  <a
+                    href={schedaUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-secondary hover:underline"
+                  >
+                    <Icon name="link" className="w-3.5 h-3.5" />
+                    <span>Scheda Corso Vanvitelli</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('af:open-formulary'))}
+                  className="inline-flex items-center gap-1 text-slate-400 hover:text-secondary transition-colors"
+                >
+                  <Icon name="book" className="w-3.5 h-3.5" />
+                  <span>Formulario</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-1 shrink-0">

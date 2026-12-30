@@ -38,6 +38,22 @@ const MultiverseSimulator = lazyPage(() => import('./pages/MultiverseSimulator.j
 const SuitTelemetryView = lazyPage(() => import('./modules/suit-telemetry/SuitTelemetryView.jsx'));
 const NexusGate = lazyPage(() => import('./components/NexusGate.jsx'));
 const PasswordDialog = lazyPage(() => import('./components/PasswordDialog.jsx'));
+const FormularyDrawer = lazyPage(() => import('./components/FormularyDrawer.jsx'));
+
+function FormularyHost() {
+  const [open, setOpen] = React.useState(false);
+  useEffect(() => {
+    const onOpen = () => setOpen(true);
+    window.addEventListener('af:open-formulary', onOpen);
+    return () => window.removeEventListener('af:open-formulary', onOpen);
+  }, []);
+  if (!open) return null;
+  return (
+    <Suspense fallback={null}>
+      <FormularyDrawer open={open} onClose={() => setOpen(false)} />
+    </Suspense>
+  );
+}
 
 // Ordine del precaricamento: prima le pagine più usate.
 const PAGINE_DA_PRECARICARE = [
@@ -321,6 +337,7 @@ function Shell() {
       </main>
       <CyberToastStack toasts={toasts} onDismiss={dismissToast} />
       <CommandPalette />
+      <FormularyHost />
       <PasswordRecoveryPrompt />
       <DocumentTitle currentPage={currentPage} />
     </div>

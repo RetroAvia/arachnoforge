@@ -382,6 +382,15 @@ export default function CommandPaletteDialog({ onClose, initialSection }) {
         });
       });
     });
+    out.push({
+      id: 'open-formulary',
+      group: 'Strumenti',
+      label: 'Apri Formulario Aerospaziale (KaTeX)',
+      hint: 'Formule rapide di Meccanica del Volo, Analisi, Strutture e Propulsione',
+      icon: 'book',
+      kw: 'formulario formule katex latex breguet bredt analisi meccanica',
+      action: () => window.dispatchEvent(new CustomEvent('af:open-formulary'))
+    });
     return out;
   }, [
     state.materie,

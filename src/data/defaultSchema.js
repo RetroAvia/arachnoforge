@@ -23,6 +23,7 @@ import {
   normalizeAnkiState,
   sanitizeSfidaAnkiDecks
 } from '../utils/ankiBridge.js';
+import { NOTION_COMPITI_SEED } from './notionUniversitySeed.js';
 
 /**
  * Schema di default ArachnoForge — versione dati 10.0.0 "Piano Reale"
@@ -286,7 +287,10 @@ export function createDefaultState() {
     // V47 — Cache eventi, calendari e stato sync Google Calendar.
     googleCalendar: createDefaultGoogleCalendarState(),
     // V51 — Telemetria mazzi FSRS & diario review Anki (idempotente).
-    anki: createDefaultAnkiState()
+    anki: createDefaultAnkiState(),
+    // V56 — Bacheca Compiti & Esercizi (pre-popolata da Notion) & Formule KaTeX custom.
+    compiti: NOTION_COMPITI_SEED.map((c) => ({ ...c })),
+    customFormulas: []
   };
 }
 
@@ -902,7 +906,13 @@ export function hydrateState(rawState) {
     dayClosures: normalizeDayClosures(rawState.dayClosures),
     karenWeekly: rawState.karenWeekly && typeof rawState.karenWeekly === 'object' && typeof rawState.karenWeekly.weekKey === 'string' ? rawState.karenWeekly : null,
     googleCalendar: normalizeGoogleCalendarState(rawState.googleCalendar),
-    anki: normalizeAnkiState(rawState.anki)
+    anki: normalizeAnkiState(rawState.anki),
+    compiti: Array.isArray(rawState.compiti)
+      ? rawState.compiti.filter((c) => isRecord(c) && typeof c.title === 'string')
+      : defaults.compiti,
+    customFormulas: Array.isArray(rawState.customFormulas)
+      ? rawState.customFormulas.filter((f) => isRecord(f) && typeof f.title === 'string' && typeof f.latex === 'string')
+      : []
   };
 }
 
